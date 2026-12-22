@@ -26,14 +26,46 @@ pub async fn run(
     raw: Value,
     host_cancel: &CancellationToken,
 ) -> Result<Receipt> {
-    let request = Request::parse(raw)?;
-    let requested_model = request
-        .model
-        .as_deref()
-        .map(crate::compat::value::Value::from);
+    run_bound(generation, raw, host_cancel, None).await
+}
+
+pub(crate) async fn run_bound(
+    generation: &Generation,
+    raw: Value,
+    host_cancel: &CancellationToken,
+    expected_identity: Option<&str>,
+) -> Result<Receipt> {
     let (name, selected) = generation
         .config
-        .select_for_model(request.connection.as_deref(), requested_model.as_ref())?;
+        .select_for_model(raw["connection"].as_str(), raw.get("model"))?;
+    let extended = selected["adapter"] == "generator";
+    let mut raw = raw;
+    if raw["mode"] == "auto" {
+        let catalog = crate::router::catalog::get()?;
+        let model = raw["model"]
+            .as_str()
+            .or_else(|| selected["defaultModel"].as_str());
+        let source = selected["provider"]
+            .as_str()
+            .or_else(|| (selected["adapter"] == "fal-queue").then_some("fal"));
+        let row = source
+            .zip(model)
+            .and_then(|(p, m)| catalog.model(p, m).ok());
+        let mut hint = json!({"prompt":raw["prompt"],"parameters":raw["parameters"]});
+        if let Some(refs) = raw.get("references") {
+            hint["references"] = json!(
+                crate::error::array(refs)
+                    .iter()
+                    .map(|v| json!({"kind":v["kind"],"role":v["role"]}))
+                    .collect::<Vec<_>>()
+            );
+        }
+        raw["mode"] = json!(crate::router::plan::propose_mode(
+            &crate::router::typed(&hint)?,
+            row
+        )?);
+    }
+    let request = Request::parse_with_limits(raw, extended)?;
     let model = request
         .model
         .as_deref()
@@ -54,7 +86,12 @@ pub async fn run(
             "Selected model does not declare this media mode.",
         ));
     }
-    if selected["adapter"] != "fal-queue" {
+    if selected["adapter"] != "fal-queue" && selected["adapter"] != "generator" {
+        if expected_identity.is_some() {
+            return Err(media_request::invalid(
+                "This test requires a provider contract.",
+            ));
+        }
         return legacy(generation, request, host_cancel).await;
     }
     if selected["allowedModels"]
@@ -74,13 +111,26 @@ pub async fn run(
     let fal_contract_preflight = selected["modelOverrides"]
         .get(model.as_str())
         .and_then(|entry| entry.get("falContract"));
-    media_request::preflight_with_contract(
-        &model,
-        &request,
-        &effective,
-        &generation.config.value,
-        fal_contract_preflight,
-    )?;
+    let provider = if selected["adapter"] == "generator" {
+        let row = super::provider::lookup(&selected, &model)?;
+        super::provider::preflight(
+            &selected,
+            row,
+            &request,
+            &effective,
+            &generation.config.value,
+        )?;
+        Some(row)
+    } else {
+        media_request::preflight_with_contract(
+            &model,
+            &request,
+            &effective,
+            &generation.config.value,
+            fal_contract_preflight,
+        )?;
+        None
+    };
     let cancel = host_cancel.child_token();
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(selected["requestTimeoutMs"].as_u64().unwrap_or(300000));
@@ -90,28 +140,68 @@ pub async fn run(
     )
     .await
     .map_err(|_| media_wire::deadline_error())??;
+    let identity = connection_identity(&name, &pinned)?;
+    if expected_identity.is_some_and(|expected| expected != identity) {
+        return Err(NumeraError::new(
+            "permission_denied",
+            "The service or credential changed. Check access again.",
+        ));
+    }
     let connection = pinned.value();
     let (references, hashes) = tokio::time::timeout_at(
         deadline,
-        media_request::references(generation, &request, &cancel),
+        media_request::references(
+            generation,
+            provider.or_else(|| {
+                crate::router::catalog::get()
+                    .ok()?
+                    .model("fal", &model)
+                    .ok()
+            }),
+            &request,
+            &cancel,
+        ),
     )
     .await
     .map_err(|_| media_wire::deadline_error())??;
     let fal_contract = pinned.value()["modelOverrides"]
         .get(model.as_str())
         .and_then(|entry| entry.get("falContract"));
-    let body = fal::prepare_with_override(
-        &model,
-        &request.mode,
-        fal_contract,
-        request.prompt.as_deref(),
-        &references,
-        &effective,
-    )?;
-    let identity = connection_identity(&name, &pinned)?;
+    let (submission, body) = if let Some(row) = provider {
+        let input = crate::router::wire::Input {
+            model: row,
+            request: &request,
+            refs: &references,
+            parameters: &effective,
+            connection,
+        };
+        let operation = input.prepare()?;
+        let binding = operation.identity();
+        (
+            Some(super::provider::Submission { input, operation }),
+            binding,
+        )
+    } else {
+        (
+            None,
+            fal::prepare_with_override(
+                &model,
+                &request.mode,
+                fal_contract,
+                request.prompt.as_deref(),
+                &references,
+                &effective,
+            )?,
+        )
+    };
     let parameters = Value::from_serde(&body)?;
+    let contract = if provider.is_some() {
+        "provider-media-v2"
+    } else {
+        "fal-media-v1"
+    };
     let hash = fingerprint(
-        &json!({"contract":"fal-media-v1","identity":identity,"model":model,"mode":request.mode,"effective":parameters,"reference_hashes":Value::from_serde(&hashes)?,"output_subdirectory":request.output_subdirectory,"filename_prefix":request.filename_prefix}),
+        &json!({"contract":contract,"identity":identity,"model":model,"mode":request.mode,"effective":parameters,"reference_hashes":Value::from_serde(&hashes)?,"output_subdirectory":request.output_subdirectory,"filename_prefix":request.filename_prefix}),
     )?;
     let id = request
         .request_id
@@ -120,7 +210,7 @@ pub async fn run(
     let now = crate::time_utc::rfc3339_millis();
     let expected_media = media_requirements::snapshot(&model, &effective)?;
     let initial = Receipt::new(
-        json!({"request_id":id,"connection":name,"adapter":"fal-queue","operation":"media","mode":request.mode,
+        json!({"request_id":id,"connection":name,"adapter":selected["adapter"],"operation":"media","mode":request.mode,
         "requested_model":model,"status":"prepared","outputs":[],"errors":[],"warnings":["Provider retention and billing are independent of local waiting; no refund is implied."],"deviations":[],
         "generation_outcome":"not_submitted","storage_outcome":"not_started","another_submission_may_charge":false,
         "output_requirements":{"output_subdirectory":request.output_subdirectory.as_deref().unwrap_or(&now[..10]),"filename_prefix":request.filename_prefix,"media":expected_media},"created_at":now,"updated_at":now}),
@@ -180,6 +270,13 @@ pub async fn run(
             "Media submission intent persisted.",
             json!({"mode":request.mode}),
         );
+        if let Some(submit) = submission {
+            receipt = submit
+                .run(generation, receipt.clone(), &pinned, &cancel)
+                .await?;
+            lease.update(&receipt);
+            return Ok(());
+        }
         let omniroute = media_wire::is_omniroute(connection);
         let mut submit_headers = pinned.headers();
         if omniroute {
@@ -201,6 +298,7 @@ pub async fn run(
         let (_, response) = media_wire::request_until(
             connection,
             &submit_headers,
+            pinned.proxy_auth(),
             Operation {
                 operation: if omniroute { "fal/run" } else { &model },
                 prefix: "",
@@ -317,7 +415,10 @@ pub async fn run(
     locked(&generation.store)?.release(&id, Some(&receipt))?;
     let receipt = result?;
     if request.wait
-        && receipt.value["upstream_job"]["kind"] == "fal"
+        && matches!(
+            receipt.value["upstream_job"]["kind"].as_str(),
+            Some("fal" | "generator")
+        )
         && receipt.status() != "outcome_unknown"
     {
         let mut last_errors = crate::error::array(&receipt.value["errors"]).len();
@@ -328,6 +429,13 @@ pub async fn run(
                 || locked(&generation.store)?.cancelled(&id)?
             {
                 return locked(&generation.store)?.get(&id);
+            }
+            if let Some(row) = provider {
+                let delay = Duration::from_millis(crate::router::wire::minimum_poll_ms(
+                    &row.engine,
+                    attempt,
+                ));
+                tokio::select! {_=host_cancel.cancelled()=>return locked(&generation.store)?.get(&id), _=tokio::time::sleep_until((tokio::time::Instant::now()+delay).min(deadline))=>{}}
             }
             let current = super::media_jobs::get_until_pinned(
                 generation,
@@ -348,6 +456,10 @@ pub async fn run(
                 return Ok(current);
             }
             last_errors = current_errors;
+            if provider.is_some() {
+                attempt = attempt.saturating_add(1);
+                continue;
+            }
             let delay = Duration::from_millis(super::polling::backoff_ms(attempt, 250, 2_000));
             attempt = attempt.saturating_add(1);
             tokio::select! {_=host_cancel.cancelled()=>return Ok(current),_=tokio::time::sleep_until((tokio::time::Instant::now()+delay).min(deadline))=>{}}
@@ -411,7 +523,9 @@ async fn legacy(
     args["wait"] = json!(request.wait);
     let mut references = Vec::new();
     for reference in request.references {
-        if reference.kind != crate::media::Kind::Image || reference.role != "image" {
+        if reference.kind != crate::media::Kind::Image
+            || !matches!(reference.role.as_str(), "image" | "mask")
+        {
             return Err(media_request::invalid(
                 "Legacy image reference role/kind cannot be forwarded.",
             ));
@@ -430,7 +544,16 @@ async fn legacy(
         };
         let mut source = json!({"type":kind});
         source[kind] = json!(value);
-        references.push(source);
+        if reference.role == "mask" {
+            if references.is_empty() || args.get("mask").is_some() {
+                return Err(media_request::invalid(
+                    "Supply one mask after the source image.",
+                ));
+            }
+            args["mask"] = source;
+        } else {
+            references.push(source);
+        }
     }
     args["reference_images"] = json!(references);
     generation

@@ -252,24 +252,24 @@ fn file_reload_retains_initial_arc_for_unchanged_storage_change_and_snapshot_ref
 const FAL_SECTION: &str = "FAL_API_ENDPOINT=https://queue.fal.run\nFAL_API_KEY=\"synthetic-fal-key\"\nFAL_MODEL_4_ID=fal-ai/flux/dev\nFAL_MODEL_4_NAME=FLUX\nFAL_MODEL_4_ENABLED=true\nFAL_MODEL_4_OUTPUT_TYPES=image\nFAL_MODEL_4_MODES=text-to-image\n";
 
 #[test]
-fn shipped_env_example_loads_as_documented() {
+fn legacy_import_preserves_active_slots_and_ignores_unconfigured_fal() {
     let workspace = Workspace::new();
-    let template = include_str!("../../.env.example");
-    // The main endpoint placeholder is replaced like the media template contract does; the fal
-    // section ships disabled (empty FAL_API_ENDPOINT/FAL_API_KEY) with its model list intact.
-    let text = template.replace(
-        "https://YOUR_API_HOST/YOUR_API_PREFIX",
-        "https://example.invalid/v1",
-    );
-    assert_ne!(text, template, "template placeholder endpoint changed");
+    let mut text = format!("{VALID}FAL_API_ENDPOINT=\nFAL_API_KEY=\n");
+    for n in 1..=12 {
+        text.push_str(&format!(
+            "FAL_MODEL_{n}_ID=fal-ai/test-{n}\nFAL_MODEL_{n}_NAME=Fixture {n}\n"
+        ));
+    }
     let config = load_file(&workspace, ".env", text.as_bytes()).unwrap();
     assert_eq!(config.value["defaultConnection"], "default");
     assert!(config.value["connections"].get("fal").is_none());
-    // Every fal endpoint of the former fal.env.example survives under FAL_MODEL_<N>_*.
-    for n in 1..=11 {
-        assert!(template.contains(&format!("\nFAL_MODEL_{n}_ID=\"fal-ai/")));
-    }
-    assert!(!template.contains("\nMODEL_4_ID=\"fal-ai/"));
+    assert_eq!(
+        config.value["connections"]["default"]["configuredModels"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

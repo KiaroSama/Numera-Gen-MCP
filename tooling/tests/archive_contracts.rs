@@ -6,7 +6,7 @@ use zip::HasZipMetadata;
 fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
     let entries = BTreeMap::from([
         (
-            "bin/numera-gen-mcp".to_owned(),
+            "bin/Numera-Gen".to_owned(),
             b"synthetic; never executed".to_vec(),
         ),
         (
@@ -25,7 +25,7 @@ fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
             entries
         );
         let expected_names = [
-            "fixture-x86_64/bin/numera-gen-mcp",
+            "fixture-x86_64/bin/Numera-Gen",
             "fixture-x86_64/docs/東京.txt",
         ];
         if zip {
@@ -100,13 +100,13 @@ fn member_policy_rejects_private_escape_device_and_ambiguous_names() {
         "docs/secrets.md",
         "docs/state/receipt",
         ".env",
+        ".env.example",
         "node_modules/file",
         "manifest.sig/extra",
     ] {
         assert!(validate_name(name).is_err(), "accepted {name:?}");
     }
     for name in [
-        ".env.example",
         "README.md",
         "manifest.json",
         "manifest.sig",

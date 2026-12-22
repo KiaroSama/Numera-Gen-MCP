@@ -16,6 +16,9 @@ pub fn prepare(
     references: &[Reference],
     parameters: &Value,
 ) -> Result<Value> {
+    if let Some(row) = super::fal_extended::model(endpoint) {
+        return super::fal_extended::prepare(row, mode, prompt, references, parameters);
+    }
     let c = contract(endpoint, mode)?;
     let s = spec(endpoint)?;
     if references.len() > 16 {

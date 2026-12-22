@@ -12,7 +12,7 @@ async fn run(
     input: &[u8],
     env: &HashMap<String, String>,
 ) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_numera-gen-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     command
         .args(args)
         .current_dir(root)
@@ -64,7 +64,7 @@ async fn actual_native_menu_maintenance_and_invalid_http_flags_preserve_host_con
             assert!(
                 String::from_utf8(output.stdout)
                     .unwrap()
-                    .contains("numera-gen-mcp")
+                    .contains("Numera-Gen")
             );
         }
         let output = run(&workspace.0, &["menu".into()], b"4\n", &HashMap::new()).await;
@@ -90,7 +90,7 @@ async fn actual_native_menu_maintenance_and_invalid_http_flags_preserve_host_con
         assert!(output.status.success());
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(report["generation_verified"], false);
-        assert_eq!(report["tool_count"], 13);
+        assert_eq!(report["tool_count"], 20);
         for args in [
             vec!["http".into(), "--port=0".into()],
             vec!["readiness".into(), "--unknown".into()],

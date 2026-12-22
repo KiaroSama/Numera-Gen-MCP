@@ -21,7 +21,7 @@ pub fn public_identity() -> io::Result<Value> {
         &identity,
         include_bytes!("../../docs/signing/publisher-key.der"),
         include_bytes!("../../docs/signing/publisher-cert.der"),
-        chrono::Utc::now(),
+        numera_gen_mcp::time_utc::now(),
     )?;
     Ok(identity)
 }
@@ -29,7 +29,7 @@ pub fn validate_public_identity(
     identity: &Value,
     key: &[u8],
     certificate: &[u8],
-    now: chrono::DateTime<chrono::Utc>,
+    now: numera_gen_mcp::time_utc::Timestamp,
 ) -> io::Result<()> {
     if sha(key) != "31ccb588ae7e529535dcccd94f06d8d39ae1b8847b7003e884ad8f44cd340c80"
         || sha(certificate) != CERT_PIN
@@ -44,7 +44,7 @@ pub fn validate_public_identity(
     let date = |key: &str| {
         identity[key]
             .as_str()
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .and_then(numera_gen_mcp::time_utc::parse_rfc3339)
             .ok_or_else(|| fail("Invalid signer validity."))
     };
     if now < date("not_before")? || now > date("not_after")? {
@@ -266,10 +266,7 @@ pub fn sign(context: &Context, target: &str) -> io::Result<()> {
         } else {
             ""
         };
-        let files = [
-            prepared.join(format!("bin/numera-gen-mcp{suffix}")),
-            prepared.join(format!("bin/numera-dev{suffix}")),
-        ];
+        let files = [prepared.join(format!("bin/Numera-Gen{suffix}"))];
         if target.contains("windows") {
             for file in &files {
                 let signed = file.with_file_name(format!(

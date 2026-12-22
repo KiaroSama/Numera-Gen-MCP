@@ -1,0 +1,289 @@
+//! NovelAI's image API requires a deliberate human action for each submission.
+use super::{Input, Operation, data, invalid, media_role};
+use crate::{error::Result, media::Kind};
+use serde_json::{Value, json};
+
+pub const FIELDS: &str = "human_confirmed width height n_samples steps scale sampler seed negative_prompt image_format noise_schedule params_version cfg_rescale dynamic_thresholding qualityToggle sm sm_dyn ucPreset prefer_brownian deliberate_euler_ancestral_bug skip_cfg_above_sigma legacy legacy_v3_extend add_original_image strength noise extra_noise_seed color_correct straight_alpha tag_hint_qt tag_hint_transparent_background tag_hint_uc_preset v4_prompt v4_negative_prompt characters director_reference_descriptions director_reference_strength_values director_reference_secondary_strength_values director_reference_information_extracted controlnet_model controlnet_strength reference_image_multiple reference_information_extracted_multiple reference_strength_multiple upscale upscaled_enhance img2img";
+
+fn points(value: &Value) -> bool {
+    value.as_array().is_some_and(|list| {
+        !list.is_empty()
+            && list.len() <= 16
+            && list.iter().all(|point| {
+                point.as_object().is_some_and(|o| o.len() == 2)
+                    && ["x", "y"].iter().all(|axis| unit(&point[*axis]))
+            })
+    })
+}
+fn unit(v: &Value) -> bool {
+    v.as_f64().is_some_and(|x| (0.0..=1.0).contains(&x))
+}
+fn text(v: &Value) -> bool {
+    v.as_str()
+        .is_some_and(|s| s.len() <= 65536 && !s.contains('\0'))
+}
+
+fn captions(value: &Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    object.iter().all(|(key, v)| match key.as_str() {
+        "use_coords" | "use_order" | "legacy_uc" => v.is_boolean(),
+        "caption" => v.as_object().is_some_and(|cap| {
+            cap.iter().all(|(key, v)| match key.as_str() {
+                "base_caption" => text(v),
+                "char_captions" => v.as_array().is_some_and(|a| {
+                    a.len() <= 16
+                        && a.iter().all(|item| {
+                            text(&item["char_caption"])
+                                && points(&item["centers"])
+                                && item.as_object().is_some_and(|o| o.len() == 2)
+                        })
+                }),
+                _ => false,
+            })
+        }),
+        _ => false,
+    }) && value["caption"].is_object()
+}
+
+fn expand_characters(params: &mut Value, prompt: &str) -> Result<()> {
+    let Some(people) = params
+        .as_object_mut()
+        .and_then(|map| map.remove("characters"))
+    else {
+        return Ok(());
+    };
+    let people = people
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= 16)
+        .ok_or_else(|| invalid("Add between 1 and 16 distinct character descriptions."))?;
+    if params.get("v4_prompt").is_some() || params.get("v4_negative_prompt").is_some() {
+        return Err(invalid(
+            "Supply character cards or native caption objects, not both.",
+        ));
+    }
+    let mut positive = vec![];
+    let mut negative = vec![];
+    for person in people {
+        if !text(&person["description"])
+            || !points(&person["centers"])
+            || person.get("avoid").is_some_and(|v| !text(v))
+            || person.as_object().is_none_or(|v| {
+                v.keys()
+                    .any(|k| !matches!(k.as_str(), "description" | "centers" | "avoid"))
+            })
+        {
+            return Err(invalid(
+                "Give each character a description and a center with x and y between 0 and 1.",
+            ));
+        }
+        positive.push(json!({"char_caption":person["description"],"centers":person["centers"]}));
+        negative.push(json!({"char_caption":person["avoid"].as_str().unwrap_or_default(),"centers":person["centers"]}));
+    }
+    params["v4_prompt"] = json!({"caption":{"base_caption":prompt,"char_captions":positive},"use_coords":true,"use_order":true});
+    params["v4_negative_prompt"] = json!({"caption":{"base_caption":params["negative_prompt"].as_str().unwrap_or_default(),"char_captions":negative},"use_coords":true,"use_order":true});
+    Ok(())
+}
+
+fn validate(key: &str, value: &Value) -> bool {
+    let int = |min, max| value.as_u64().is_some_and(|n| (min..=max).contains(&n));
+    match key {
+        "width" | "height" => int(1, 16384),
+        "steps" => int(1, 250),
+        "n_samples" => int(1, 8),
+        "seed" | "extra_noise_seed" | "params_version" | "ucPreset" | "tag_hint_qt"
+        | "tag_hint_uc_preset" => value.is_u64(),
+        "scale" | "skip_cfg_above_sigma" => {
+            value.as_f64().is_some_and(|n| (0.0..=100.0).contains(&n))
+        }
+        "strength" | "noise" | "cfg_rescale" | "controlnet_strength" => unit(value),
+        "image_format" => matches!(value.as_str(), Some("png" | "webp")),
+        "sampler" | "noise_schedule" | "negative_prompt" | "controlnet_model" => text(value),
+        "v4_prompt" | "v4_negative_prompt" => captions(value),
+        "director_reference_descriptions" => {
+            value.as_array().is_some_and(|vs| vs.iter().all(captions))
+        }
+        "director_reference_strength_values"
+        | "director_reference_secondary_strength_values"
+        | "director_reference_information_extracted"
+        | "reference_strength_multiple"
+        | "reference_information_extracted_multiple" => {
+            value.as_array().is_some_and(|vs| vs.iter().all(unit))
+        }
+        "reference_image_multiple" => value.as_array().is_some_and(|vs| {
+            !vs.is_empty()
+                && vs.len() <= 16
+                && vs.iter().all(|item| {
+                    item.as_str().is_some_and(|s| {
+                        !s.is_empty()
+                            && s.len() <= 2_000_000
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+                    })
+                })
+        }),
+        "upscale" => value
+            .as_object()
+            .is_some_and(|o| o.len() == 1 && value["declared_blur_sigma"].is_number()),
+        "img2img" => value.as_object().is_some_and(|o| {
+            o.iter().all(|(k, v)| {
+                matches!(
+                    k.as_str(),
+                    "strength" | "noise" | "extra_noise_seed" | "color_correct"
+                ) && validate(k, v)
+            })
+        }),
+        _ => value.is_boolean(),
+    }
+}
+
+fn tool(input: &Input<'_>, mut params: Value) -> Result<Operation> {
+    let model = &input.model.id;
+    let source = input.one(Kind::Image, &["image", "base"])?;
+    let allowed = match model.as_str() {
+        "augment-image" => "req_type width height defry",
+        "remove-background" => "model seed effort",
+        "upscale" => "model declared_blur_sigma",
+        _ => return Err(invalid("Choose an image tool.")),
+    };
+    if params.as_object().is_none_or(|m| {
+        m.iter().any(|(k, v)| {
+            !allowed.split_ascii_whitespace().any(|key| key == k)
+                || !(super::valid_field(k, v) || k == "effort" && v.is_u64())
+        })
+    }) {
+        return Err(invalid("Check the settings for the selected image tool."));
+    }
+    if model == "augment-image" {
+        if !matches!(
+            params["req_type"].as_str(),
+            Some("lineart" | "sketch" | "declutter" | "colorize" | "emotion" | "bg-removal")
+        ) {
+            return Err(invalid("Select an available Director Tool."));
+        }
+        for key in ["width", "height"] {
+            super::field(&params, key)?;
+        }
+        if let Some(prompt) = &input.request.prompt {
+            params["prompt"] = json!(prompt);
+        }
+    } else {
+        super::field(&params, "model")?;
+        if input.request.prompt.is_some() {
+            return Err(invalid("This operation cannot receive a prompt."));
+        }
+    }
+    params["image"] = json!(data(&source.url)?);
+    Ok(Operation::new(format!("ai/{model}"), params))
+}
+
+pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
+    if input.request.parameters["human_confirmed"] != true || input.request.request_id.is_none() {
+        return Err(invalid(
+            "A person must start each NovelAI request. Confirm this request and keep its ID.",
+        ));
+    }
+    let mut params = input.parameters.clone();
+    params
+        .as_object_mut()
+        .ok_or_else(|| invalid("Expected a settings object."))?
+        .remove("human_confirmed");
+    let mut op = if input.model.engine == "novel-tool" {
+        tool(input, params)?
+    } else {
+        let id = &input.model.id;
+        let prompt = input.prompt()?;
+        expand_characters(&mut params, prompt)?;
+        if !params.as_object().is_some_and(|m| {
+            m.iter().all(|(k, v)| {
+                FIELDS.split_ascii_whitespace().any(|field| field == k) && validate(k, v)
+            })
+        }) {
+            return Err(invalid(
+                "Check the NovelAI setting names, caption fields and numeric ranges.",
+            ));
+        }
+        for (key, value) in [
+            ("width", json!(832)),
+            ("height", json!(1216)),
+            ("n_samples", json!(1)),
+            ("steps", json!(28)),
+            ("scale", json!(5.)),
+            ("image_format", json!("png")),
+        ] {
+            if params.get(key).is_none() {
+                params[key] = value;
+            }
+        }
+        let mut directors = vec![];
+        for r in input.refs {
+            media_role(
+                r,
+                Kind::Image,
+                &["image", "base", "mask", "director", "control"],
+            )?;
+            let field = match r.role.as_str() {
+                "mask" => "mask",
+                "control" => "controlnet_condition",
+                "director" => {
+                    directors.push(data(&r.url)?);
+                    continue;
+                }
+                _ => "image",
+            };
+            if params.get(field).is_some() {
+                return Err(invalid(
+                    "Use one base image, mask and control image at most.",
+                ));
+            }
+            params[field] = json!(data(&r.url)?);
+        }
+        for (prefix, count) in [
+            ("director_reference_", directors.len()),
+            (
+                "reference_",
+                params["reference_image_multiple"]
+                    .as_array()
+                    .map_or(0, Vec::len),
+            ),
+        ] {
+            for (key, value) in params
+                .as_object()
+                .ok_or_else(|| invalid("Check NovelAI controls."))?
+            {
+                if key.starts_with(prefix) && value.as_array().is_some_and(|a| a.len() != count) {
+                    return Err(invalid(
+                        "Keep reference descriptions and weights in source order, one per reference.",
+                    ));
+                }
+            }
+        }
+        if !directors.is_empty() {
+            params["director_reference_images"] = json!(directors);
+        }
+        let inpaint = id.ends_with("-inpainting");
+        let base = params.get("image").is_some();
+        if (inpaint && (!base || params.get("mask").is_none()))
+            || (!inpaint && params.get("mask").is_some())
+        {
+            return Err(invalid(
+                "Use an inpainting model with both a base image and a mask.",
+            ));
+        }
+        let action = if inpaint {
+            "infill"
+        } else if base {
+            "img2img"
+        } else {
+            "generate"
+        };
+        Operation::new(
+            "ai/generate-image",
+            json!({"model":id,"input":prompt,"action":action,"parameters":params}),
+        )
+    };
+    op.headers
+        .insert("Accept".into(), "application/json".into());
+    Ok(op)
+}

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 #[test]
 fn json_host_merge_rejects_invalid_shapes_and_preserves_unrelated_unicode_fields() {
     let workspace = Workspace::new();
-    let binary = workspace.0.join("bin/numera-gen-mcp");
+    let binary = workspace.0.join("bin/Numera-Gen");
     let config = workspace.0.join("config.json");
     for text in [
         "{broken",
@@ -63,7 +63,7 @@ fn json_host_merge_rejects_invalid_shapes_and_preserves_unrelated_unicode_fields
 #[test]
 fn current_registration_owns_only_the_exact_numera_gen_mcp_entry() {
     let workspace = Workspace::new();
-    let binary = workspace.0.join("bin/numera-gen-mcp");
+    let binary = workspace.0.join("bin/Numera-Gen");
     let config = workspace.0.join("config.json");
     let retained = json!({"numera-gen":{"command":"old"},
         "numera-image-gen":{"command":"legacy"},

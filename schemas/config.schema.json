@@ -105,7 +105,7 @@
           "default": 14,
           "type": "integer",
           "exclusiveMinimum": 0,
-          "maximum": 32
+          "maximum": 50
         },
         "previewMaxBytes": {
           "default": 262144,
@@ -174,9 +174,14 @@
               "openrouter-images",
               "chat-images",
               "comfyui",
-              "fal-queue"
+              "fal-queue",
+              "generator"
             ]
           },
+          "provider": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "location": { "type": "string", "minLength": 1, "maxLength": 50 },
+          "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },
           "gateway": {
             "type": "string",
             "enum": ["omniroute", "9router"]
@@ -353,13 +358,13 @@
                 "modes": {
                   "type": "array",
                   "minItems": 1,
-                  "maxItems": 11,
+                  "maxItems": 12,
                   "items": {
                     "type": "string",
                     "enum": [
                       "text-to-image", "image-to-image", "text-to-video", "image-to-video",
                       "video-to-video", "text-to-audio", "audio-to-audio", "video-to-audio",
-                      "text-to-3d", "image-to-3d", "3d-to-3d"
+                      "text-to-3d", "image-to-3d", "3d-to-3d", "audio-to-video"
                     ]
                   }
                 },
@@ -374,7 +379,7 @@
                 "maxReferences": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
-                  "maximum": 32
+                  "maximum": 50
                 },
                 "maxCount": {
                   "type": "integer",
@@ -461,7 +466,7 @@
                 "default": 1,
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 32
+                "maximum": 50
               },
               "masks": {
                 "default": false,
@@ -482,6 +487,10 @@
           "proxy": {
             "type": "object",
             "properties": {
+              "family": {
+                "type": "string",
+                "enum": ["auto", "ipv4", "ipv6"]
+              },
               "url": {
                 "type": "string",
                 "format": "uri"

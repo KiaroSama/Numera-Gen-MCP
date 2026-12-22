@@ -14,39 +14,41 @@ impl Config {
         name: Option<&str>,
         model: Option<&Value>,
     ) -> Result<(String, Value)> {
-        let enabled: Vec<(String, &Value)> = self.value["connections"]
-            .as_object()
-            .map(|all| {
-                all.iter()
-                    .filter(|(_, c)| c["enabled"] == true)
-                    .filter_map(|(id, c)| id.as_str().map(|id| (id.to_owned(), c)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let Some(model) = model.filter(|m| m.is_string()) else {
-            return self.select(name);
-        };
-        if name.is_some() || enabled.len() < 2 {
+        if name.is_some() {
             return self.select(name);
         }
-        let owners: Vec<&str> = enabled
-            .iter()
-            .filter(|(_, c)| {
-                c["configuredModels"]
+        let Some(model) = model.filter(|m| m.is_string()) else {
+            return self.select(None);
+        };
+        let mut count = 0;
+        let mut owner = None;
+        if let Some(connections) = self.value["connections"].as_object() {
+            for (id, connection) in connections {
+                if connection["enabled"] != true {
+                    continue;
+                }
+                let Some(id) = id.as_str() else { continue };
+                count += 1;
+                if connection["configuredModels"]
                     .as_array()
                     .is_some_and(|models| models.iter().any(|m| m["id"] == *model))
-            })
-            .map(|(id, _)| id.as_str())
-            .collect();
-        match owners.as_slice() {
-            [only] => self.select(Some(only)),
-            [] => Err(NumeraError::new(
+                    && owner.replace(id).is_some()
+                {
+                    return Err(NumeraError::new(
+                        "invalid_input",
+                        "Model id is configured on more than one connection; pass connection.",
+                    ));
+                }
+            }
+        }
+        if count < 2 {
+            return self.select(None);
+        }
+        match owner {
+            Some(id) => self.select(Some(id)),
+            None => Err(NumeraError::new(
                 "invalid_input",
                 "Model is not configured on any connection; pass connection or check the id.",
-            )),
-            _ => Err(NumeraError::new(
-                "invalid_input",
-                "Model id is configured on more than one connection; pass connection.",
             )),
         }
     }

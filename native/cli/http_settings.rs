@@ -146,7 +146,7 @@ fn validate_token(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn config_directory(root: &Path) -> Result<PathBuf> {
+pub(crate) fn config_directory(root: &Path) -> Result<PathBuf> {
     if root
         .components()
         .any(|component| matches!(component, std::path::Component::ParentDir))
@@ -274,7 +274,7 @@ fn opened_private(path: &Path, write: bool, create: bool) -> Result<Option<File>
     Ok(Some(file))
 }
 
-fn read_private(path: &Path, limit: usize) -> Result<Option<String>> {
+pub(crate) fn read_private(path: &Path, limit: usize) -> Result<Option<String>> {
     let Some(file) = opened_private(path, false, false)? else {
         return Ok(None);
     };
@@ -293,7 +293,7 @@ fn read_private(path: &Path, limit: usize) -> Result<Option<String>> {
         .map_err(|_| invalid("HTTP settings must be valid UTF-8."))
 }
 
-fn settings_lock(directory: &Path) -> Result<File> {
+pub(crate) fn settings_lock(directory: &Path) -> Result<File> {
     let path = directory.join(".http-settings.lock");
     let existing = opened_private(&path, true, false)?;
     let file = match existing {
@@ -319,14 +319,19 @@ impl Drop for Temporary {
     }
 }
 
-fn atomic_write(directory: &Path, target: &Path, text: &str, expected: Option<&str>) -> Result<()> {
+pub(crate) fn atomic_write(
+    directory: &Path,
+    target: &Path,
+    text: &str,
+    expected: Option<&str>,
+) -> Result<()> {
     if fs::canonicalize(directory).map_err(|_| denied())? != directory {
         return Err(denied());
     }
     let temporary = Temporary(directory.join(format!(".http-{}.tmp", Uuid::new_v4())));
     #[cfg(windows)]
-    let mut file =
-        crate::devtools::private_files::create_private_file(&temporary.0).map_err(|_| denied())?;
+    let mut file = crate::devtools::private_files::create_private_file(&temporary.0)
+        .map_err(|_| denied().stage("configuration_create"))?;
     #[cfg(not(windows))]
     let mut file = {
         let f = opened_private(&temporary.0, true, true)?.ok_or_else(denied)?;
@@ -340,10 +345,16 @@ fn atomic_write(directory: &Path, target: &Path, text: &str, expected: Option<&s
     if fs::canonicalize(directory).map_err(|_| denied())? != directory {
         return Err(denied());
     }
-    if read_private(target, SETTINGS_LIMIT)?.as_deref() != expected {
+    if read_private(
+        target,
+        expected.map_or(SETTINGS_LIMIT, |s| s.len().max(SETTINGS_LIMIT)),
+    )?
+    .as_deref()
+        != expected
+    {
         return Err(NumeraError::new(
             "configuration_changed",
-            "HTTP settings changed concurrently; no file was replaced.",
+            "Settings changed in another session. Reload before saving.",
         ));
     }
     if expected.is_none() {
@@ -351,7 +362,7 @@ fn atomic_write(directory: &Path, target: &Path, text: &str, expected: Option<&s
         fs::hard_link(&temporary.0, target).map_err(|_| NumeraError::storage())?;
         fs::remove_file(&temporary.0).map_err(|_| NumeraError::storage())?;
     } else {
-        replace(&temporary.0, target)?;
+        replace(&temporary.0, target, expected).map_err(|e| e.stage("configuration_replace"))?;
     }
     #[cfg(unix)]
     {
@@ -367,7 +378,7 @@ fn restrict(_path: &Path) -> Result<()> {
     Ok(())
 }
 #[cfg(not(windows))]
-fn replace(source: &Path, target: &Path) -> Result<()> {
+fn replace(source: &Path, target: &Path, _expected: Option<&str>) -> Result<()> {
     fs::rename(source, target).map_err(|_| NumeraError::storage())
 }
 
@@ -426,14 +437,35 @@ mod windows {
         }
         Ok(())
     }
-    pub(super) fn replace(source: &Path, target: &Path) -> Result<()> {
-        let source = wide(source);
-        let target = wide(target);
-        // SAFETY: both strings stay live and NUL-terminated; REPLACE_EXISTING|WRITE_THROUGH.
-        if unsafe { MoveFileExW(source.as_ptr(), target.as_ptr(), 0x9) } == 0 {
-            return Err(NumeraError::storage());
+    pub(super) fn replace(source: &Path, target: &Path, expected: Option<&str>) -> Result<()> {
+        let from = wide(source);
+        let to = wide(target);
+        // A scanner can briefly hold a handle that denies replacement. Keep both files
+        // intact and verify the reviewed revision again before each bounded attempt.
+        for delay in [0, 8, 16, 32, 64, 128] {
+            if delay != 0 {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                if read_private(target, expected.map_or(SETTINGS_LIMIT, str::len))?.as_deref()
+                    != expected
+                {
+                    return Err(NumeraError::new(
+                        "configuration_changed",
+                        "Settings changed in another session. Reload before saving.",
+                    ));
+                }
+            }
+            // SAFETY: both strings stay live and NUL-terminated. Use REPLACE_EXISTING and WRITE_THROUGH.
+            if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x9) } != 0 {
+                return Ok(());
+            }
+            if !matches!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(5 | 32 | 33)
+            ) {
+                break;
+            }
         }
-        Ok(())
+        Err(NumeraError::storage())
     }
 }
 #[cfg(windows)]

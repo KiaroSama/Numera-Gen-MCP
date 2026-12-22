@@ -233,19 +233,19 @@ fn actual_promotion_stage_and_sign_refuse_changed_original_bytes_before_private_
             fs::write(root.join("native/lib.rs"), b"inert fixture; never compiled").unwrap();
             let mut entries = BTreeMap::from([
                 (
-                    format!("bin/numera-gen-mcp{suffix}"),
+                    format!("bin/Numera-Gen{suffix}"),
                     b"inert original binary".to_vec(),
                 ),
                 (
-                    format!("bin/numera-dev{suffix}"),
-                    b"inert original developer".to_vec(),
+                    "docs/CONFIGURATION.md".into(),
+                    b"inert original guide".to_vec(),
                 ),
                 (
                     "docs/assets/logo.png".into(),
                     numera_gen_mcp::build_identity::LOGO.to_vec(),
                 ),
             ]);
-            let manifest = json!({"version":"1.0.0","target":target,"source_sha":"a".repeat(40),
+            let manifest = json!({"version":"2.0.0","target":target,"source_sha":"a".repeat(40),
                 "publisher":"KiaroSama","binary_sha256":sha(b"inert original binary"),
                 "files":entries.iter().map(|(path,bytes)|json!({"path":path,
                     "bytes":bytes.len(),"sha256":sha(bytes)})).collect::<Vec<_>>()});
@@ -322,15 +322,11 @@ fn actual_promotion_stage_and_sign_refuse_changed_original_bytes_before_private_
                 );
                 if case == "tree" {
                     let mut changed = manifest.clone();
-                    fs::write(
-                        prepared.join(format!("bin/numera-dev{suffix}")),
-                        b"changed developer",
-                    )
-                    .unwrap();
+                    fs::write(prepared.join("docs/CONFIGURATION.md"), b"changed guide").unwrap();
                     for row in changed["files"].as_array_mut().unwrap() {
-                        if row["path"] == format!("bin/numera-dev{suffix}") {
-                            row["bytes"] = json!(b"changed developer".len());
-                            row["sha256"] = json!(sha(b"changed developer"));
+                        if row["path"] == "docs/CONFIGURATION.md" {
+                            row["bytes"] = json!(b"changed guide".len());
+                            row["sha256"] = json!(sha(b"changed guide"));
                         }
                     }
                     fs::write(

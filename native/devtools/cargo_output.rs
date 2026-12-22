@@ -10,15 +10,13 @@ const MAX_BYTES: usize = 256 * 1024 * 1024;
 #[derive(Clone, Copy)]
 pub enum Binary {
     Server,
-    Developer,
 }
 impl Binary {
     pub fn filename(self) -> &'static str {
-        match (self, cfg!(windows)) {
-            (Self::Server, false) => "numera-gen-mcp",
-            (Self::Server, true) => "numera-gen-mcp.exe",
-            (Self::Developer, false) => "numera-dev",
-            (Self::Developer, true) => "numera-dev.exe",
+        if cfg!(windows) {
+            "Numera-Gen.exe"
+        } else {
+            "Numera-Gen"
         }
     }
 }

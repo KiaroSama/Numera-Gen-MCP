@@ -48,6 +48,27 @@ _Avoid_: File format, assumed single output.
 _Avoid_: Automatically discovered entitlement.
 
 **Display name**: A readable label for a configured model; not a substitute for its native identifier.
+
+**Provider profile**: A packaged catalog entry describing a provider's documentation URL, default
+origin, credential style, optional free probe path, and manual-only notes.
+_Avoid_: Guaranteed account entitlement, cross-provider capability inheritance.
+
+**Plan**: A free, non-submitting proposal binding a resolved mode, exact connection and model,
+input roles, sourced limits, and price uncertainty.
+_Avoid_: Implicit generation authorization.
+
+**Approval**: A single-use confirmation bound to one exact plan and `request_id` before any paid
+test or submission.
+_Avoid_: Standing blanket permission for retries or provider switching.
+
+**Handoff profile**: A source-fidelity contract for a downstream creative tool (`comic-builder`,
+`comic-colorizer`, `revayat-comic`, `revayat-novel`, `revayat-scientific`) that checks dimensions,
+slot budgets, or binary masks without rewriting original artwork.
+_Avoid_: Automatic upload or lossy re-encoding.
+
+**Studio session**: An expiring loopback-only web workspace session authenticated by a one-time
+entry URL and protected by `Host`, `Origin`, CSRF, and CSP checks.
+_Avoid_: Unauthenticated local server or shared provider token.
 _Avoid_: Routing alias, model fallback.
 
 **Local cancellation**: Stopping Numera's waiting, distinct from upstream cancellation or refund.

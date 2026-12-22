@@ -42,7 +42,7 @@ pub async fn tools() {
     let catalog = host::bounded(5000, host.client().list_tools(None))
         .await
         .unwrap();
-    assert_eq!(catalog.tools.len(), 13);
+    assert_eq!(catalog.tools.len(), 20);
     let mut names = catalog
         .tools
         .iter()
@@ -63,6 +63,13 @@ pub async fn tools() {
         "get_output_info",
         "generate_media",
         "get_media_output_info",
+        "router_catalog",
+        "plan_generation",
+        "configure_connection",
+        "check_route",
+        "confirm_test",
+        "cleanup_storage",
+        "plan_handoff",
     ];
     expected.sort_unstable();
     assert_eq!(names, expected);

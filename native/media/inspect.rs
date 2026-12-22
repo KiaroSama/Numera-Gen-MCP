@@ -19,7 +19,8 @@ pub fn inspect(kind: Kind, bytes: &[u8], max_bytes: usize, max_pixels: u64) -> R
                 metadata: json!({"width":image.width,"height":image.height,"alpha":image.alpha}),
             });
         }
-        Kind::Audio => ("audio/wav", "wav", wav::inspect(bytes)?),
+        Kind::Audio if bytes.starts_with(b"RIFF") => ("audio/wav", "wav", wav::inspect(bytes)?),
+        Kind::Audio => super::compressed::inspect(bytes)?,
         Kind::Video => ("video/mp4", "mp4", mp4::inspect(bytes, max_pixels)?),
         Kind::Model3d => ("model/gltf-binary", "glb", glb::inspect(bytes, max_pixels)?),
     };

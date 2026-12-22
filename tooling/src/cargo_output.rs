@@ -5,8 +5,7 @@ use std::io;
 
 pub fn read(context: &Context, name: &str) -> io::Result<Vec<u8>> {
     let binary = match name {
-        "numera-gen-mcp" => Binary::Server,
-        "numera-dev" => Binary::Developer,
+        "Numera-Gen" => Binary::Server,
         _ => return Err(fail("Unknown first-party Cargo release output.")),
     };
     cargo_output::read(&context.root, binary)

@@ -49,16 +49,9 @@ pub fn public_environment(context: &Context) -> io::Result<()> {
     }
     Ok(())
 }
-fn binary(root: &Path, developer: bool) -> PathBuf {
-    root.join("bin").join(format!(
-        "{}{}",
-        if developer {
-            "numera-dev"
-        } else {
-            "numera-gen-mcp"
-        },
-        if cfg!(windows) { ".exe" } else { "" }
-    ))
+fn binary(root: &Path) -> PathBuf {
+    root.join("bin")
+        .join(numera_gen_mcp::devtools::cargo_output::Binary::Server.filename())
 }
 fn setup(
     context: &Context,
@@ -219,7 +212,7 @@ pub fn activation(context: &Context, prepared: &Path) -> io::Result<()> {
         target.join("config.local.json"),
         b"private fixture unchanged",
     )?;
-    let developer = binary(prepared, true);
+    let developer = binary(prepared);
     if setup(
         context,
         &developer,
@@ -290,7 +283,7 @@ pub fn activation(context: &Context, prepared: &Path) -> io::Result<()> {
     )?;
     let registered: Value = serde_json::from_slice(&fs::read(&host)?)
         .map_err(|_| fail("Invalid registered fixture."))?;
-    let expected = binary(&target, false).canonicalize()?;
+    let expected = binary(&target).canonicalize()?;
     if registered["retained"] != true
         || registered["mcpServers"]["other"] != before["mcpServers"]["other"]
         || registered["mcpServers"]["numera-gen-mcp"]["args"] != json!(["bridge"])
@@ -348,7 +341,7 @@ pub fn sdk(context: &Context, executable: &Path, phase: &str) -> io::Result<()> 
     }
     let binary_bytes = || {
         if phase == "release" {
-            crate::cargo_output::read(context, "numera-gen-mcp")
+            crate::cargo_output::read(context, "Numera-Gen")
         } else {
             read_regular(&executable, MAX_BYTES)
         }
@@ -463,11 +456,9 @@ pub fn extract(context: &Context, target: &str, intermediate: bool) -> io::Resul
             .map_err(|_| fail("Extracted signature rejected."))?;
         activation(context, &installed)?;
     }
-    for developer in [false, true] {
+    {
         let output = context.capture(
-            context
-                .command(binary(&installed, developer))
-                .arg("--version"),
+            context.command(binary(&installed)).arg("--version"),
             10000,
             5000,
             1024 * 1024,
@@ -482,7 +473,7 @@ pub fn extract(context: &Context, target: &str, intermediate: bool) -> io::Resul
     }
     sdk(
         context,
-        &binary(&installed, false),
+        &binary(&installed),
         if intermediate {
             "extracted-intermediate"
         } else {

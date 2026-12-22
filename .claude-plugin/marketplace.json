@@ -1,9 +1,9 @@
 {
   "$schema": "https://code.claude.com/schemas/marketplace.json",
   "name": "numera-gen",
-  "description": "Optional workflow skill for Numera Gen MCP covering image, animated GIF, edit, video, audio, soundtrack, and 3D generation.",
+  "description": "Workflow skill for Numera Gen 2.0 media router covering image, animated GIF, edit, video, audio, soundtrack, 3D, ComfyUI, and creative handoff profiles.",
   "metadata": {
-    "description": "Optional workflow skill for Numera Gen MCP covering image, animated GIF, edit, video, audio, soundtrack, and 3D generation."
+    "description": "Workflow skill for Numera Gen 2.0 media router covering image, animated GIF, edit, video, audio, soundtrack, 3D, ComfyUI, and creative handoff profiles."
   },
   "owner": {
     "name": "KiaroSama",
@@ -13,8 +13,9 @@
   "plugins": [
     {
       "name": "numera-gen",
+      "version": "2.0.0",
       "source": "./",
-      "description": "Optional workflow guidance skill for Numera Gen MCP: still images, animated GIFs, edits, video, audio, video-to-audio, 3D meshes, and safe job recovery.",
+      "description": "Workflow skill for Numera Gen 2.0 media router, local web studio, CLI, and MCP server: image, video, audio, 3D, ComfyUI, and five creative handoff profiles.",
       "author": {
         "name": "KiaroSama",
         "email": "Kiaro.Sama.Dev@gmail.com",
@@ -25,12 +26,14 @@
       "license": "GPL-3.0-or-later",
       "keywords": [
         "numera",
+        "media-router",
         "mcp",
         "image-generation",
         "animated-gif",
         "video",
         "audio",
         "3d",
+        "novelai",
         "fal"
       ]
     }

@@ -68,6 +68,7 @@ pub(crate) fn cross_validate(config: &mut Value, timeout: Option<&str>) -> Resul
             return Err(invalid("Configured model IDs must be unique."));
         }
         if let Some(proxy) = connection.get("proxy") {
+            crate::router::proxy_binding(proxy)?;
             let url = Url::parse(&String::from_utf16_lossy(
                 proxy["url"]
                     .as_utf16()

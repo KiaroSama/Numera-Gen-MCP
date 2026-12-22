@@ -50,6 +50,9 @@ pub fn invalid(message: &str) -> NumeraError {
 }
 impl Request {
     pub fn parse(raw: Value) -> Result<Self> {
+        Self::parse_with_limits(raw, false)
+    }
+    pub fn parse_with_limits(raw: Value, provider: bool) -> Result<Self> {
         static RAW: std::sync::OnceLock<Json> = std::sync::OnceLock::new();
         static SCHEMA: std::sync::OnceLock<crate::compat::js_schema::Schema<'static>> =
             std::sync::OnceLock::new();
@@ -64,7 +67,13 @@ impl Request {
         schema
             .default_and_validate(&mut authoritative)
             .map_err(|_| invalid("Media request does not match its public schema."))?;
-        let request: Self = serde_json::from_value(Value::from_js(&authoritative).to_serde()?)
+        let typed = Value::from_js(&authoritative);
+        let plain = if provider {
+            crate::router::typed(&typed)?
+        } else {
+            typed.to_serde()?
+        };
+        let request: Self = serde_json::from_value(plain)
             .map_err(|_| invalid("Media request does not match its public schema."))?;
         if !crate::config::media::MODES.contains(&request.mode.as_str())
             || request.request_id.as_ref().is_some_and(|id| {
@@ -85,8 +94,8 @@ impl Request {
             || request
                 .prompt
                 .as_ref()
-                .is_some_and(|s| s.encode_utf16().count() > 32768)
-            || request.references.len() > 16
+                .is_some_and(|s| s.encode_utf16().count() > if provider { 60_000 } else { 32_768 })
+            || request.references.len() > if provider { 50 } else { 16 }
             || request.parameters.as_object().is_none_or(|v| v.len() > 32)
         {
             return Err(invalid("Invalid or oversized media request fields."));
@@ -159,7 +168,7 @@ pub fn decode_data(raw: &str, kind: Kind, limit: usize) -> Result<Vec<u8>> {
         .ok_or_else(|| invalid("Media data URI must use explicit base64 encoding."))?;
     let allowed = match kind {
         Kind::Image => ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime),
-        Kind::Audio => mime == "audio/wav",
+        Kind::Audio => matches!(mime, "audio/wav" | "audio/mpeg" | "audio/flac"),
         Kind::Video => mime == "video/mp4",
         Kind::Model3d => mime == "model/gltf-binary",
     };
@@ -190,7 +199,11 @@ pub fn effective_parameters(connection: &Value, model: &str, request: &Request) 
                 "Configured media defaults exceed their bounded object contract.",
             ));
         }
-        let defaults = defaults.to_serde()?;
+        let defaults = if connection["adapter"] == "generator" {
+            crate::router::typed(defaults)?
+        } else {
+            defaults.to_serde()?
+        };
         let defaults = defaults
             .as_object()
             .ok_or_else(|| invalid("Configured media defaults must be an object."))?;
@@ -242,6 +255,7 @@ pub fn preflight_with_contract(
 
 pub async fn references(
     generation: &Generation,
+    row: Option<&crate::router::catalog::Model>,
     request: &Request,
     cancel: &CancellationToken,
 ) -> Result<(Vec<fal::Reference>, Json)> {
@@ -264,6 +278,7 @@ pub async fn references(
                 .ok_or_else(NumeraError::runtime)
         })
         .collect::<Result<Vec<_>>>()?;
+    let mut geometry = super::provider::Geometry::default();
     let mut total = 0usize;
     let mut wire = Vec::new();
     let mut hashes = Vec::new();
@@ -301,6 +316,9 @@ pub async fn references(
             .filter(|n| *n <= aggregate)
             .ok_or_else(|| invalid("Aggregate media reference limit exceeded."))?;
         let info = media::inspect(reference.kind, &bytes, limit, pixels)?;
+        if let Some(model) = row {
+            geometry.check(model, &info, &reference.role, bytes.len())?;
+        }
         if let Some(raw) = &reference.data_url {
             let mime = raw
                 .split_once(',')

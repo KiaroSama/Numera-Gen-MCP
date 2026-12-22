@@ -83,7 +83,7 @@ pub async fn run() {
                 let tools = host::bounded(5000, host.client().list_tools(None))
                     .await
                     .unwrap();
-                assert_eq!(tools.tools.len(), 13);
+                assert_eq!(tools.tools.len(), 20);
                 for name in [
                     "health_check",
                     "list_connections",
@@ -97,6 +97,13 @@ pub async fn run() {
                     "get_output_info",
                     "generate_media",
                     "get_media_output_info",
+                    "router_catalog",
+                    "plan_generation",
+                    "configure_connection",
+                    "check_route",
+                    "confirm_test",
+                    "cleanup_storage",
+                    "plan_handoff",
                 ] {
                     assert!(
                         tools.tools.iter().any(|tool| tool.name == name),

@@ -131,12 +131,24 @@ pub(super) async fn get_until_pinned(
         }
         let pinned = pinned.as_ref().ok_or_else(NumeraError::runtime)?;
         let connection = pinned.value();
+        if connection["adapter"] == "generator" {
+            return super::provider::refresh(
+                generation,
+                receipt.clone(),
+                pinned,
+                &cancel,
+                !cancelled_before,
+                deadline,
+            )
+            .await;
+        }
         let headers = pinned.headers();
         let handle = media_wire::stored(&receipt)?;
         let status_path = media_wire::tracking(connection, &handle, &handle.status_url, "status")?;
         let (_, status) = media_wire::request_until(
             connection,
             &headers,
+            pinned.proxy_auth(),
             Operation {
                 operation: &status_path,
                 prefix: "",
@@ -199,6 +211,7 @@ pub(super) async fn get_until_pinned(
                 let (_, result) = media_wire::request_until(
                     connection,
                     &headers,
+                    pinned.proxy_auth(),
                     Operation {
                         operation: &result_path,
                         prefix: "",
@@ -214,6 +227,15 @@ pub(super) async fn get_until_pinned(
                 let fal_contract = pinned.value()["modelOverrides"]
                     .get(handle.endpoint.as_str())
                     .and_then(|entry| entry.get("falContract"));
+                if handle.endpoint.contains("kling-video/v4.5-preview")
+                    && let Some(draft) = result["draft_id"].as_str().filter(|s| {
+                        s.len() <= 256
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                    })
+                {
+                    receipt.value["draft_id"] = json!(draft);
+                }
                 let artifacts = if omniroute {
                     fal::gateway_outputs_with_override(&handle.endpoint, fal_contract, &result)?
                 } else {
@@ -322,12 +344,33 @@ pub async fn cancel(
             "Existing media cancellation destination/account changed.",
         ));
     }
+    if pinned.value()["adapter"] == "generator" {
+        let model = receipt.value["requested_model"]
+            .as_str()
+            .ok_or_else(NumeraError::storage)?;
+        let row = super::provider::lookup(pinned.value(), model)?;
+        let mut result = tokio::time::timeout_at(
+            deadline,
+            crate::router::wire::cancel(
+                row,
+                &receipt.value["upstream_job"].to_serde()?,
+                &pinned,
+                host_cancel,
+            ),
+        )
+        .await
+        .map_err(|_| media_wire::deadline_error())??;
+        result["request_id"] = json!(id);
+        result["local_wait_cancelled"] = json!(true);
+        return Ok(result);
+    }
     let handle = media_wire::stored(&receipt)?;
     let omniroute = media_wire::is_omniroute(pinned.value());
     let path = media_wire::tracking(pinned.value(), &handle, &handle.cancel_url, "cancel")?;
     let (status, value) = media_wire::request_until(
         pinned.value(),
         &pinned.headers(),
+        pinned.proxy_auth(),
         Operation {
             operation: &path,
             prefix: "",

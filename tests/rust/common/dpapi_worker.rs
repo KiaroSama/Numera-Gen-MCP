@@ -181,7 +181,7 @@ pub fn run(mode: &str) -> io::Result<i32> {
         descendant("branch")?
     } else {
         assert_eq!(mode, "script");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
         command.args(["bounded", "15000", "8000", "--exec"]);
         let file = std::env::var_os("NUMERA_FIXTURE_DPAPI").unwrap();
         if std::env::var("NUMERA_FIXTURE_DPAPI_WRAPPER").unwrap() == "1" {
@@ -191,7 +191,7 @@ pub fn run(mode: &str) -> io::Result<i32> {
                 .env("NUMERA_FIXTURE_DPAPI_MODE", "protect");
         } else {
             command
-                .arg(env!("CARGO_BIN_EXE_numera-dev"))
+                .arg(env!("CARGO_BIN_EXE_Numera-Gen"))
                 .args(["protect-secret", "--path"])
                 .arg(file);
         }

@@ -1,0 +1,329 @@
+//! Packaged provider evidence and model-level limits. No credentials or network access.
+use crate::error::{NumeraError, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::OnceLock};
+
+pub const CHECKED: &str = "2026-12-22";
+
+#[derive(Deserialize, Serialize, Debug)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub docs: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+pub struct Model {
+    #[serde(default)]
+    pub provider: String,
+    pub id: String,
+    pub name: String,
+    pub modes: Vec<String>,
+    pub engine: String,
+    pub limits: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl Model {
+    pub fn availability(&self) -> &'static str {
+        match self.engine.as_str() {
+            "catalog" => "needs_contract",
+            "offline" => "unavailable",
+            "manual" => "website",
+            "comfy" => "local_workflow",
+            _ => "api",
+        }
+    }
+
+    pub fn require(&self, mode: &str) -> Result<()> {
+        if !matches!(self.availability(), "api" | "local_workflow") {
+            return Err(NumeraError::new(
+                "manual_step",
+                "Open the provider instructions. This route has no active submission contract.",
+            ));
+        }
+        if !self.modes.iter().any(|m| m == mode) {
+            return Err(invalid(
+                "This route does not accept the requested input and output types.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn info(&self) -> Value {
+        let mut value = json!(self);
+        value["availability"] = self.availability().into();
+        value
+    }
+
+    pub fn outputs(&self) -> Vec<&str> {
+        let mut outputs = Vec::new();
+        for mode in &self.modes {
+            if let Some((_, out)) = mode.split_once("-to-")
+                && !outputs.contains(&out)
+            {
+                outputs.push(out);
+            }
+        }
+        outputs
+    }
+}
+
+pub fn invalid(message: &str) -> NumeraError {
+    NumeraError::new("invalid_input", message)
+}
+
+pub struct Catalog {
+    pub providers: Vec<Provider>,
+    models: BTreeMap<String, BTreeMap<String, Model>>,
+}
+
+impl Catalog {
+    fn load() -> Result<Self> {
+        let broken = || {
+            NumeraError::new(
+                "invalid_configuration",
+                "The installed model catalog is invalid.",
+            )
+        };
+        let providers: Vec<Provider> =
+            serde_json::from_str(include_str!("catalog/providers.json")).map_err(|_| broken())?;
+        let mut models = BTreeMap::new();
+        for provider in &providers {
+            if provider.id.is_empty()
+                || models
+                    .insert(provider.id.clone(), BTreeMap::new())
+                    .is_some()
+            {
+                return Err(broken());
+            }
+        }
+        for (prefix, source) in [
+            ("", include_str!("catalog/studio.jsonl")),
+            ("fal", include_str!("catalog/fal.jsonl")),
+            ("venice", include_str!("catalog/venice.jsonl")),
+            ("openrouter", include_str!("catalog/openrouter.jsonl")),
+        ] {
+            for line in source.lines() {
+                let mut row: Model = serde_json::from_str(line).map_err(|_| broken())?;
+                if !prefix.is_empty() {
+                    row.provider = prefix.into();
+                }
+                let group = models.get_mut(&row.provider).ok_or_else(broken)?;
+                if row.id.is_empty()
+                    || row.modes.is_empty()
+                    || group.insert(row.id.clone(), row).is_some()
+                {
+                    return Err(broken());
+                }
+            }
+        }
+        Ok(Self { providers, models })
+    }
+
+    pub fn provider(&self, id: &str) -> Result<&Provider> {
+        self.providers
+            .iter()
+            .find(|item| item.id == id)
+            .ok_or_else(|| invalid("Select a provider from the catalog."))
+    }
+
+    pub fn model(&self, provider: &str, id: &str) -> Result<&Model> {
+        self.models
+            .get(provider)
+            .and_then(|group| group.get(id))
+            .ok_or_else(|| invalid("Choose a model listed for this provider."))
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &Model> {
+        self.models.values().flat_map(|group| group.values())
+    }
+
+    pub fn group(&self, provider: &str) -> impl Iterator<Item = &Model> {
+        self.models
+            .get(provider)
+            .into_iter()
+            .flat_map(|group| group.values())
+    }
+
+    pub fn list(&self, args: &Value) -> Result<Value> {
+        let provider = opt(args, "provider")?;
+        let mode = opt(args, "mode")?;
+        let model = opt(args, "model")?;
+        let query = opt(args, "query")?.unwrap_or_default().to_lowercase();
+        let available_only = args
+            .get("available_only")
+            .map(|v| {
+                v.as_bool()
+                    .ok_or_else(|| invalid("available_only must be a boolean."))
+            })
+            .transpose()?
+            .unwrap_or(false);
+        let offset = page(args, "offset", 0, 0, 100_000)?;
+        let limit = page(args, "limit", 25, 1, 100)?;
+        if let Some(id) = provider {
+            self.provider(id)?;
+        }
+        let mut rows = Vec::with_capacity(limit);
+        let mut count = 0;
+        for item in self.all().filter(|m| {
+            provider.is_none_or(|id| id == m.provider)
+                && model.is_none_or(|id| id == m.id)
+                && mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
+                && (!available_only || matches!(m.availability(), "api" | "local_workflow"))
+                && (query.is_empty()
+                    || m.id.to_lowercase().contains(&query)
+                    || m.name.to_lowercase().contains(&query)
+                    || m.provider.contains(&query))
+        }) {
+            if count >= offset && rows.len() < limit {
+                rows.push(item.info());
+            }
+            count += 1;
+        }
+        let providers = self
+            .providers
+            .iter()
+            .filter(|p| provider.is_none_or(|id| p.id == id))
+            .map(|p| {
+                let mut row = json!(p);
+                row["model_count"] = json!(self.models.get(&p.id).map_or(0, BTreeMap::len));
+                row
+            })
+            .collect::<Vec<_>>();
+        Ok(
+            json!({"checked":CHECKED,"catalog_scope":"packaged","providers":providers,"models":rows,"total":count,
+            "next_offset":(offset+limit<count).then_some(offset+limit),"generation_verified":false}),
+        )
+    }
+}
+
+pub fn opt<'a>(args: &'a Value, field: &str) -> Result<Option<&'a str>> {
+    args.get(field)
+        .map(|v| {
+            v.as_str()
+                .filter(|s| !s.trim().is_empty() && s.len() <= 512)
+                .ok_or_else(|| invalid("Expected a nonempty string up to 512 bytes."))
+        })
+        .transpose()
+}
+
+pub fn required<'a>(args: &'a Value, field: &str) -> Result<&'a str> {
+    opt(args, field)?.ok_or_else(|| invalid("A required field is missing."))
+}
+
+fn page(args: &Value, key: &str, default: usize, min: usize, max: usize) -> Result<usize> {
+    let Some(value) = args.get(key) else {
+        return Ok(default);
+    };
+    value
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| invalid("Check the catalog page size and offset."))
+}
+
+pub fn get() -> Result<&'static Catalog> {
+    static CATALOG: OnceLock<Result<Catalog>> = OnceLock::new();
+    CATALOG
+        .get_or_init(Catalog::load)
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_cross_provider_resolution_inheritance() -> Result<()> {
+        let catalog = get()?;
+        let ids = [
+            ("google", "gemini-nano-banana-3", "8K"),
+            ("openrouter", "google/gemini-nano-banana-3", "8K"),
+            ("venice", "nano-banana-3", "4K"),
+            ("venice", "nano-banana-3-edit", "4K"),
+        ];
+        for (p, id, max) in ids {
+            let item = catalog.model(p, id)?;
+            assert_eq!(
+                item.limits["resolutions"]
+                    .as_array()
+                    .unwrap()
+                    .last()
+                    .unwrap(),
+                max
+            );
+        }
+        assert!(catalog.model("google", "nano-banana-3").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn search_is_bounded_and_manual_entries_cannot_submit() -> Result<()> {
+        let cat = get()?;
+        assert!(cat.all().count() > 1_000);
+        assert!(cat.providers.len() >= 30);
+        let page = cat.list(&json!({"query":"banana","limit":2}))?;
+        assert_eq!(page["next_offset"], 2);
+        assert_eq!(page["models"].as_array().unwrap().len(), 2);
+        let page=cat.list(&json!({"provider":"venice","mode":"image-to-image","offset":3,"available_only":true,"limit":100}))?;
+        assert_eq!(page["models"][0]["provider"], "venice");
+        assert!(page["next_offset"].is_null());
+        for args in [
+            json!({"limit":0}),
+            json!({"offset":-1}),
+            json!({"available_only":2}),
+            json!({"provider":"unknown"}),
+            json!({"model":1}),
+        ] {
+            assert!(cat.list(&args).is_err());
+        }
+        assert!(
+            cat.model("lovart", "studio")?
+                .require("text-to-image")
+                .is_err()
+        );
+        assert!(
+            cat.model("openai", "sora-2")?
+                .require("text-to-video")
+                .is_err()
+        );
+        assert!(
+            cat.model("kling", "kling-4.5-preview")?
+                .require("image-to-image")
+                .is_err()
+        );
+        for item in cat.all() {
+            let provider = cat.provider(&item.provider)?;
+            assert!(provider.docs.starts_with("https://"));
+            if item.availability() == "api" {
+                assert!(
+                    provider
+                        .base
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("https://"))
+                );
+                for mode in &item.modes {
+                    assert!(
+                        crate::config::media::MODES.contains(&mode.as_str()),
+                        "{mode} {}",
+                        item.id
+                    );
+                    item.require(mode)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -305,6 +305,7 @@ pub(super) fn spec(endpoint: &str) -> Result<Spec> {
         .iter()
         .copied()
         .find(|s| s.endpoint == endpoint)
+        .or_else(|| super::fal_extended::spec(endpoint))
         .ok_or_else(|| invalid("No evidenced fal contract exists for this exact endpoint."))
 }
 
@@ -323,6 +324,13 @@ pub fn contract(endpoint: &str, mode: &str) -> Result<Contract> {
         roles.push("image".into());
     } else if endpoint == "fal-ai/trellis-2/retexture" {
         roles.extend(["mesh".into(), "image".into()]);
+    }
+    if super::fal_extended::model(endpoint).is_some() {
+        match mode {
+            "image-to-video" => roles.push("first_frame".into()),
+            "image-to-image" => roles.push("image".into()),
+            _ => {}
+        }
     }
     let mut output_types = vec![s.output];
     if s.side_images {

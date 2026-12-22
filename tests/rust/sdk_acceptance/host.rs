@@ -140,7 +140,7 @@ impl Launch {
 pub fn binary() -> PathBuf {
     std::env::var_os("NUMERA_NATIVE_BINARY")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_numera-gen-mcp")))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_Numera-Gen")))
 }
 
 pub fn command(launch: &Launch, workspace: &Path) -> Command {

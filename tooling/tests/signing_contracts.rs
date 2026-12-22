@@ -215,11 +215,7 @@ fn approved_signer_and_private_input_authority_fail_closed() {
     let identity = public_identity().expect("approved source identity");
     let key = include_bytes!("../../docs/signing/publisher-key.der");
     let certificate = include_bytes!("../../docs/signing/publisher-cert.der");
-    let instant = |value: &str| {
-        chrono::DateTime::parse_from_rfc3339(value)
-            .unwrap()
-            .to_utc()
-    };
+    let instant = |value: &str| numera_gen_mcp::time_utc::parse_rfc3339(value).unwrap();
     for now in [
         "2026-10-17T20:07:22Z",
         "2026-11-02T00:00:00Z",

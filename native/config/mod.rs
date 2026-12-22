@@ -5,6 +5,7 @@ mod env;
 mod env_fal;
 mod json;
 mod load;
+pub mod managed;
 pub mod media;
 mod reload;
 mod route;

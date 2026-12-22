@@ -603,11 +603,11 @@ fn client_json_examples_launch_only_native_bridge_and_do_not_embed_provider_cred
         assert_eq!(entry["args"], json!(["bridge"]));
         assert_eq!(
             entry["command"],
-            "C:/tools/numera-gen-mcp/bin/numera-gen-mcp.exe"
+            "C:/tools/numera-gen-mcp/bin/Numera-Gen.exe"
         );
         assert_eq!(
             entry["env"],
-            json!({"NUMERA_CONFIG":"C:/tools/numera-gen-mcp/.env",
+            json!({"NUMERA_CONFIG":"C:/tools/numera-gen-mcp/config/router.json",
                 "TEMP":"C:/tools/numera-gen-mcp/.runtime/temp",
                 "TMP":"C:/tools/numera-gen-mcp/.runtime/temp",
                 "TMPDIR":"C:/tools/numera-gen-mcp/.runtime/temp"})
@@ -628,11 +628,11 @@ fn client_json_examples_launch_only_native_bridge_and_do_not_embed_provider_cred
             .collect::<Vec<_>>(),
         vec![
             "[mcp_servers.numera-gen-mcp]",
-            "command = \"C:/tools/numera-gen-mcp/bin/numera-gen-mcp.exe\"",
+            "command = \"C:/tools/numera-gen-mcp/bin/Numera-Gen.exe\"",
             "args = [\"bridge\"]",
             "startup_timeout_sec = 10",
             "tool_timeout_sec = 360",
-            "env = { NUMERA_CONFIG = \"C:/tools/numera-gen-mcp/.env\", TEMP = \"C:/tools/numera-gen-mcp/.runtime/temp\", TMP = \"C:/tools/numera-gen-mcp/.runtime/temp\", TMPDIR = \"C:/tools/numera-gen-mcp/.runtime/temp\" }",
+            "env = { NUMERA_CONFIG = \"C:/tools/numera-gen-mcp/config/router.json\", TEMP = \"C:/tools/numera-gen-mcp/.runtime/temp\", TMP = \"C:/tools/numera-gen-mcp/.runtime/temp\", TMPDIR = \"C:/tools/numera-gen-mcp/.runtime/temp\" }",
         ]
     );
 }

@@ -11,6 +11,7 @@ pub const MODES: &[&str] = &[
     "image-to-image",
     "text-to-video",
     "image-to-video",
+    "audio-to-video",
     "video-to-video",
     "text-to-audio",
     "audio-to-audio",
@@ -101,6 +102,9 @@ pub(crate) fn is_omniroute_fal_endpoint(endpoint: &str) -> bool {
 }
 
 pub(crate) fn validate_connection(connection: &Value) -> Result<()> {
+    if connection["adapter"] == "generator" {
+        return super::managed::validate_provider(connection);
+    }
     let fal = connection["adapter"] == "fal-queue";
     if fal {
         if connection["modelOverrides"]

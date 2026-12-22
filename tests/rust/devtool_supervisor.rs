@@ -383,7 +383,7 @@ fn actual_native_bounded_cli_propagates_idle_timeout_and_verified_descendant_cle
     let workspace = Workspace::new();
     let logger = Logger::new(&workspace.0.join("logs"), "INFO");
     let executable = std::env::current_exe().unwrap();
-    let mut cli = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     cli.args(["bounded", "5000", "500", "--exec"])
         .arg(executable)
         .args(["--exact", "fixture_worker", "--nocapture"])
@@ -461,7 +461,7 @@ fn actual_developer_cli_preserves_full_windows_child_exit_status() {
     let workspace = Workspace::new();
     let logger = Logger::new(&workspace.0.join("logs"), "INFO");
     for (mode, expected) in [("wide-exit", 3010), ("high-exit", 0xc000013au32 as i32)] {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
         cli.args(["bounded", "5000", "2000", "--exec"])
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", "fixture_worker", "--nocapture"])

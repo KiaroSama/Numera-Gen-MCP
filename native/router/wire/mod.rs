@@ -1,0 +1,395 @@
+//! Build a single provider operation. Bind all user inputs before a billable request.
+mod image;
+mod media;
+mod novel;
+mod replies;
+mod tasks;
+mod transport;
+
+use super::catalog::{Model, invalid};
+use crate::{
+    compat::value::Value as ConfigValue,
+    error::{NumeraError, Result},
+    media::{
+        Kind,
+        fal::{Artifact, Reference},
+    },
+    services::media_request::Request,
+};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+pub use tasks::{cancel, minimum_poll_ms, poll};
+pub use transport::submit;
+
+#[derive(Debug)]
+pub enum Outcome {
+    Pending(Value),
+    Complete(Vec<Artifact>),
+    Draft(Vec<Artifact>, String),
+    Failed(&'static str),
+}
+
+pub struct Operation {
+    path: String,
+    data: Value,
+    query: Value,
+    headers: HashMap<String, String>,
+    multipart: bool,
+    files: Vec<(String, String)>,
+}
+
+impl Operation {
+    fn new(path: impl Into<String>, data: Value) -> Self {
+        Self {
+            path: path.into(),
+            data,
+            query: json!({}),
+            headers: HashMap::new(),
+            multipart: false,
+            files: Vec::new(),
+        }
+    }
+    fn multipart(mut self) -> Self {
+        self.multipart = true;
+        self
+    }
+    fn file(&mut self, field: &str, r: &Reference) {
+        self.files.push((field.into(), r.url.clone()));
+    }
+    pub fn identity(&self) -> Value {
+        let files = self.files.iter().map(|(name, _)| name).collect::<Vec<_>>();
+        json!({"operation":self.path,"query":self.query,"headers":self.headers,"multipart":self.multipart,
+            "parts":files,"body":self.data})
+    }
+}
+
+pub struct Input<'a> {
+    pub model: &'a Model,
+    pub request: &'a Request,
+    pub refs: &'a [Reference],
+    pub parameters: &'a Value,
+    pub connection: &'a ConfigValue,
+}
+
+fn allowed(model: &Model) -> &'static str {
+    match model.engine.as_str() {
+        "openai-image" => {
+            "size quality n background output_format output_compression moderation input_fidelity user"
+        }
+        "surplus-image" => "size n quality response_format",
+        "deep-image" => {
+            "size n response_format negative_prompt seed num_inference_steps guidance_scale"
+        }
+        "meta-image" => "size n",
+        "grok-image" => "resolution aspect_ratio n",
+        "openrouter-image" => {
+            "resolution aspect_ratio output_format n size background quality output_compression seed"
+        }
+        "venice-image" => {
+            "resolution aspect_ratio width height steps seed format quality variants negative_prompt style_preset cfg_scale safe_mode hide_watermark embed_exif_metadata return_binary"
+        }
+        "venice-edit" => "resolution aspect_ratio quality output_format",
+        "venice-upscale" => "scale enhance enhanceCreativity enhancePrompt replication",
+        "gemini-image" => "resolution aspect_ratio seed temperature",
+        "bfl-image" if model.id == "flux-3.1-image" => {
+            "width height resolution aspect_ratio output_format safety_tolerance grounding mode"
+        }
+        "bfl-image" => {
+            "width height seed aspect_ratio output_format safety_tolerance prompt_upsampling"
+        }
+        "ideogram" => {
+            "size quality background seed num_images magic_prompt enable_copyright_detection"
+        }
+        "pixai-image" => {
+            "width height negativePrompts samplingSteps samplingMethod cfgScale seed batchSize contextImages"
+        }
+        "pixai-video" => "firstFrameMediaId lastFrameMediaId duration",
+        "firefly-image" => "resolution aspect_ratio seed",
+        "firefly-video" => "size seed",
+        "civitai" => "width height modelVersion cfgScale steps seed negativePrompt",
+        "hf-image" => "width height num_inference_steps guidance_scale negative_prompt seed",
+        "replicate" => {
+            "aspect_ratio num_outputs num_inference_steps output_format output_quality seed"
+        }
+        "uncensored-image" => "image_width image_height",
+        "kling" => "resolution duration aspect_ratio prompt_mode",
+        "kling-draft" => "draft_id",
+        "higgsfield" => {
+            "duration resolution aspect_ratio generate_audio camera_movement camera_lens camera_aperture camera_model era genre pacing light color_palette"
+        }
+        "openrouter-video" => {
+            "duration resolution quality size aspect_ratio seed generate_audio task upscale_factor creativity"
+        }
+        "venice-video" => "duration resolution aspect_ratio audio hdr bitrate_mode negative_prompt",
+        "venice-music" => "duration_seconds lyrics_prompt force_instrumental loop",
+        "grok-video" => "aspect_ratio duration resolution",
+        "grok-edit" => "operation duration resolution",
+        "meta-video" => "duration ratio",
+        "veo" => "aspect_ratio duration resolution generate_audio negative_prompt seed",
+        "surplus-video" => "duration_seconds aspect_ratio resolution",
+        "surplus-music" => "duration_seconds lyrics",
+        "deep-video" => {
+            "num_frames height width num_inference_steps guidance_scale negative_prompt seed"
+        }
+        "bfl-video" => "duration resolution aspect_ratio seed",
+        "runway" => "ratio duration seed",
+        "openai-speech" => "voice response_format speed instructions",
+        "venice-speech" | "surplus-speech" => "voice response_format speed",
+        "grok-speech" => "voice_id language",
+        "deep-speech" => "voice speed",
+        "eleven" => {
+            "voice_id output_format language_code stability similarity_boost style use_speaker_boost speed"
+        }
+        "stable-audio" => "duration seed output_format negative_prompt",
+        "meshy" => "ai_model should_texture enable_pbr topology target_polycount",
+        "tripo" => "texture pbr face_limit geometry_preset texture_quality",
+        "novel-tool" => {
+            "model req_type width height defry seed effort declared_blur_sigma human_confirmed"
+        }
+        "novel-image" => novel::FIELDS,
+        _ => "",
+    }
+}
+
+pub fn controls(model: &Model) -> Vec<String> {
+    if let Some(fields) = model.limits["parameters"].as_object() {
+        return fields
+            .keys()
+            .filter(|s| s.as_str() != "input_references")
+            .cloned()
+            .collect();
+    }
+    allowed(model)
+        .split_ascii_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn valid_field(key: &str, value: &Value) -> bool {
+    let int = |a: u64, b: u64| value.as_u64().is_some_and(|n| (a..=b).contains(&n));
+    let num = |a: f64, b: f64| {
+        value
+            .as_f64()
+            .is_some_and(|n| n.is_finite() && (a..=b).contains(&n))
+    };
+    let string = |n| {
+        value
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.len() <= n && !s.contains('\0'))
+    };
+    match key {
+        "duration" | "duration_seconds" => {
+            int(1, 86_400)
+                || value.as_str().is_some_and(|s| {
+                    s.strip_suffix('s')
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .is_some_and(|n| (1..=86400).contains(&n))
+                })
+        }
+        "seed" | "extra_noise_seed" => int(0, u32::MAX.into()),
+        "output_compression" | "output_quality" => int(0, 100),
+        "width" | "height" => int(1, 32768),
+        "n" | "num_outputs" | "variants" | "n_samples" => int(1, 10),
+        "steps" | "samplingSteps" | "num_inference_steps" | "num_frames" => int(1, 512),
+        "stability" | "similarity_boost" | "style" | "enhanceCreativity" => num(0., 1.),
+        "speed" => num(0.25, 4.),
+        "temperature"
+        | "cfg_scale"
+        | "cfgScale"
+        | "guidance_scale"
+        | "scale"
+        | "upscale_factor"
+        | "creativity"
+        | "declared_blur_sigma" => num(0., 100.),
+        "grounding"
+        | "enable_copyright_detection"
+        | "audio"
+        | "generate_audio"
+        | "hdr"
+        | "enhance"
+        | "should_texture"
+        | "enable_pbr"
+        | "pbr"
+        | "texture"
+        | "prompt_upsampling"
+        | "force_instrumental"
+        | "loop"
+        | "safe_mode"
+        | "hide_watermark"
+        | "embed_exif_metadata"
+        | "return_binary"
+        | "use_speaker_boost"
+        | "human_confirmed" => value.is_boolean(),
+        "batchSize" => matches!(value.as_u64(), Some(1 | 4)),
+        "image_width" | "image_height" => int(256, 2048),
+        "num_images" => int(1, 8),
+        "safety_tolerance" => int(0, 6),
+        "target_polycount" | "face_limit" => int(1, 10_000_000),
+        "contextImages" => value.as_array().is_some_and(|a| {
+            !a.is_empty() && a.len() <= 3 && a.iter().all(|v| v.as_str().is_some_and(safe_id))
+        }),
+        "draft_id" | "voice_id" | "firstFrameMediaId" | "lastFrameMediaId" => {
+            value.as_str().is_some_and(safe_id)
+        }
+        "negative_prompt" | "negativePrompts" | "instructions" | "enhancePrompt" | "lyrics"
+        | "lyrics_prompt" => string(32768),
+        "defry" => int(0, 5),
+        "output_format" | "format" | "response_format" => matches!(
+            value.as_str(),
+            Some(
+                "png"
+                    | "jpeg"
+                    | "webp"
+                    | "wav"
+                    | "mp3"
+                    | "flac"
+                    | "mp3_44100_128"
+                    | "b64_json"
+                    | "url"
+            )
+        ),
+        _ => string(256),
+    }
+}
+
+fn safe_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+        && !matches!(value, "." | "..")
+}
+
+fn field(obj: &Value, key: &str) -> Result<()> {
+    if obj.get(key).is_none() {
+        return Err(invalid("Fill in all required controls for this model."));
+    }
+    Ok(())
+}
+
+fn rename(obj: &mut Value, old: &str, new: &str) {
+    if let Some(v) = obj.as_object_mut().and_then(|o| o.remove(old)) {
+        obj[new] = v;
+    }
+}
+
+fn data(url: &str) -> Result<&str> {
+    url.split_once(";base64,")
+        .map(|(_, tail)| tail)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Supply an encoded, verified source file."))
+}
+
+fn media_role(r: &Reference, kind: Kind, roles: &[&str]) -> Result<()> {
+    if r.kind != kind || !roles.contains(&r.role.as_str()) {
+        return Err(invalid(
+            "Choose a reference kind and role supported by this operation.",
+        ));
+    }
+    Ok(())
+}
+
+impl Input<'_> {
+    fn prompt(&self) -> Result<&str> {
+        self.request
+            .prompt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| invalid("A prompt is required."))
+    }
+
+    fn images(&self) -> Result<Vec<&str>> {
+        self.refs
+            .iter()
+            .map(|r| {
+                media_role(r, Kind::Image, &["image", "reference", "base"])?;
+                Ok(r.url.as_str())
+            })
+            .collect()
+    }
+
+    fn public(&self, index: usize) -> Result<&str> {
+        let value = self
+            .request
+            .references
+            .get(index)
+            .and_then(|r| r.url.as_deref())
+            .ok_or_else(|| {
+                invalid("This service requires an existing public HTTPS URL. No upload was made.")
+            })?;
+        let url = url::Url::parse(value).map_err(|_| invalid("Check the media URL."))?;
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+            || url.host_str().is_none()
+        {
+            return Err(invalid(
+                "Supply an HTTPS media URL without embedded credentials or a fragment.",
+            ));
+        }
+        Ok(value)
+    }
+
+    fn one(&self, kind: Kind, roles: &[&str]) -> Result<&Reference> {
+        let [r] = self.refs else {
+            return Err(invalid("Select exactly one reference for this operation."));
+        };
+        media_role(r, kind, roles)?;
+        Ok(r)
+    }
+
+    pub fn prepare(&self) -> Result<Operation> {
+        super::plan::validate(self.model, self.request, self.parameters)?;
+        if self.request.references.len() != self.refs.len() {
+            return Err(invalid("The reference set changed during preparation."));
+        }
+        let engine = self.model.engine.as_str();
+        if engine == "novel-image" || engine == "novel-tool" {
+            return novel::prepare(self);
+        }
+        let fields = allowed(self.model);
+        let map = self
+            .parameters
+            .as_object()
+            .filter(|o| o.len() <= 32)
+            .ok_or_else(|| invalid("Enter up to 32 parameter values."))?;
+        for (key, value) in map {
+            if !fields.split_ascii_whitespace().any(|name| name == key) || !valid_field(key, value)
+            {
+                return Err(invalid(
+                    "This route cannot accept one or more supplied parameters. Check the model controls.",
+                ));
+            }
+            if let Some(spec) = self.model.limits["parameters"].get(key)
+                && (spec["min"]
+                    .as_f64()
+                    .zip(value.as_f64())
+                    .is_some_and(|(a, b)| b < a)
+                    || spec["max"]
+                        .as_f64()
+                        .zip(value.as_f64())
+                        .is_some_and(|(a, b)| b > a)
+                    || spec["values"]
+                        .as_array()
+                        .is_some_and(|list| !list.contains(value)))
+            {
+                return Err(invalid("A parameter is outside the published model range."));
+            }
+        }
+        if self.request.mode.ends_with("-image") {
+            image::prepare(self)
+        } else {
+            media::prepare(self)
+        }
+    }
+}
+
+fn unexpected() -> NumeraError {
+    NumeraError::new(
+        "invalid_response",
+        "The provider returned an incomplete or mismatched result. Check the original request before taking any further action.",
+    )
+}

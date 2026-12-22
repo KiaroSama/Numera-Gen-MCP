@@ -120,13 +120,13 @@ impl Fixture {
             fs::create_dir(workspace.0.join(directory)).unwrap();
         }
         let executable = workspace.0.join("bin").join(if cfg!(windows) {
-            "numera-gen-mcp.exe"
+            "Numera-Gen.exe"
         } else {
-            "numera-gen-mcp"
+            "Numera-Gen"
         });
         {
             let _guard = COPY_OR_SPAWN.lock().unwrap();
-            fs::copy(env!("CARGO_BIN_EXE_numera-gen-mcp"), &executable).unwrap();
+            fs::copy(env!("CARGO_BIN_EXE_Numera-Gen"), &executable).unwrap();
         }
         Self {
             workspace,

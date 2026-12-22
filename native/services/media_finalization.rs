@@ -16,6 +16,8 @@ fn check_reported_mime(reported: Option<&str>, verified: &str) -> Result<()> {
         let mime = mime.split(';').next().unwrap_or("").trim();
         let matches = mime.eq_ignore_ascii_case(verified)
             || (verified == "audio/wav" && mime.eq_ignore_ascii_case("audio/x-wav"))
+            || (verified == "audio/mpeg" && mime.eq_ignore_ascii_case("audio/mp3"))
+            || (verified == "audio/flac" && mime.eq_ignore_ascii_case("audio/x-flac"))
             || (verified == "image/jpeg" && mime.eq_ignore_ascii_case("image/jpg"));
         if !mime.is_empty() && !mime.eq_ignore_ascii_case("application/octet-stream") && !matches {
             return Err(NumeraError::new(

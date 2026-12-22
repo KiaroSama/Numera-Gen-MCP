@@ -144,7 +144,8 @@ pub(crate) fn verify_logs(
             let Some((timestamp, message)) = line.split_once(' ') else {
                 continue;
             };
-            if chrono::DateTime::parse_from_rfc3339(timestamp).is_err() || !message.starts_with('{')
+            if numera_gen_mcp::time_utc::parse_rfc3339(timestamp).is_none()
+                || !message.starts_with('{')
             {
                 continue;
             }

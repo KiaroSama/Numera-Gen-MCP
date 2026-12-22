@@ -53,9 +53,9 @@ pub fn probe_stages(before: &str, after: &str) -> Value {
         if let Some(timestamp) = event["timestamp"]
             .as_str()
             .filter(|t| exact_milliseconds(t))
-            && let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(timestamp)
+            && let Some(timestamp) = numera_gen_mcp::time_utc::parse_rfc3339(timestamp)
         {
-            let timestamp = timestamp.timestamp_millis();
+            let timestamp = timestamp.as_millisecond();
             let first = *first_timestamp.get_or_insert(timestamp);
             if timestamp >= first {
                 entry["elapsed_from_first_ms"] = json!(timestamp - first);

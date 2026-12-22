@@ -27,7 +27,8 @@ pub fn validate_name(name: &str) -> io::Result<()> {
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
         "SECURITY.md",
-        ".env.example",
+        "skills",
+        "integrations",
         "manifest.json",
         "manifest.sig",
     ];
@@ -44,12 +45,11 @@ pub fn validate_name(name: &str) -> io::Result<()> {
     if !allowed.contains(&parts[0])
         || (!matches!(
             parts[0],
-            "bin" | "docs" | "schemas" | "examples" | "licenses"
+            "bin" | "docs" | "schemas" | "examples" | "licenses" | "skills" | "integrations"
         ) && parts.len() != 1)
-        || parts.iter().any(|part| {
-            private.contains(&part.to_lowercase().as_str())
-                || (part.starts_with('.') && name != ".env.example")
-        })
+        || parts
+            .iter()
+            .any(|part| private.contains(&part.to_lowercase().as_str()) || part.starts_with('.'))
     {
         return Err(invalid());
     }

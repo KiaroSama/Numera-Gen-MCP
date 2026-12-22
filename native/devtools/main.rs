@@ -4,7 +4,7 @@ use numera_gen_mcp::{
 };
 use std::{
     io::{self, Write},
-    process::{Command, ExitCode},
+    process::Command,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -13,16 +13,6 @@ use std::{
 
 fn execute() -> io::Result<i32> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    if args.first().is_some_and(|arg| arg == "--help") {
-        println!(
-            "Numera native developer tool\nUsage: numera-dev bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n       numera-dev setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n       numera-dev protect-secret --path ABSOLUTE_FILE [--dry-run|--what-if]\n       numera-dev identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\nActions: Install/Update --artifact ABSOLUTE_PREPARED_DIRECTORY\n         Diagnose --config ABSOLUTE_CONFIG\n         Register/Remove --client ClaudeDesktop|ClaudeProject|Codex --host-config ABSOLUTE_HOST --config ABSOLUTE_CONFIG\nRuns owned commands with bounded process-tree cleanup.\nNo shell evaluation, local compilation, runtime installation or implicit host selection."
-        );
-        return Ok(0);
-    }
-    if args.first().is_some_and(|arg| arg == "--version") {
-        println!("{}", numera_gen_mcp::build_identity::version("numera-dev"));
-        return Ok(0);
-    }
     if args.first().is_some_and(|arg| arg == "protect-secret") {
         let values = args[1..]
             .iter()
@@ -108,7 +98,10 @@ fn execute() -> io::Result<i32> {
                 )
             })?;
         let root = root.canonicalize()?;
-        let current = root.join("bin").join(if cfg!(windows) {
+        let current = root
+            .join("bin")
+            .join(numera_gen_mcp::devtools::cargo_output::Binary::Server.filename());
+        let previous = root.join("bin").join(if cfg!(windows) {
             "numera-gen-mcp.exe"
         } else {
             "numera-gen-mcp"
@@ -119,10 +112,14 @@ fn execute() -> io::Result<i32> {
             "numera-image-gen-mcp"
         });
         // Signed historical installations retain their original distribution-owned filename.
-        let executable = if current.is_file() || !legacy.is_file() {
+        let executable = if current.is_file() {
             current
-        } else {
+        } else if previous.is_file() {
+            previous
+        } else if legacy.is_file() {
             legacy
+        } else {
+            current
         };
         let report = numera_gen_mcp::devtools::setup::execute(
             &values,
@@ -196,31 +193,20 @@ fn execute() -> io::Result<i32> {
     Ok(outcome.code)
 }
 
-fn main() -> ExitCode {
-    match execute() {
-        Ok(code) => {
-            #[cfg(windows)]
-            {
-                // ExitCodeExt::from_raw is unstable on supported Rust; execute has dropped owners.
-                if io::stdout()
-                    .flush()
-                    .and_then(|_| io::stderr().flush())
-                    .is_err()
-                {
-                    return ExitCode::FAILURE;
-                }
-                std::process::exit(code);
-            }
-            #[cfg(not(windows))]
-            ExitCode::from(u8::try_from(code).unwrap_or(1))
-        }
-        Err(error) => {
+pub(super) fn dispatch() -> ! {
+    let code = execute()
+        .and_then(|code| {
+            io::stdout().flush()?;
+            io::stderr().flush()?;
+            Ok(code)
+        })
+        .unwrap_or_else(|error| {
             eprintln!(
-                "Native developer operation failed: kind={:?}, os_code={:?}. No private arguments are logged.",
+                "Maintenance command failed ({:?}, OS code {:?}).",
                 error.kind(),
                 error.raw_os_error()
             );
-            ExitCode::FAILURE
-        }
-    }
+            1
+        });
+    std::process::exit(code);
 }

@@ -12,12 +12,12 @@ fn first_party_license_and_rust_minimum_match_the_distribution_notice() {
     assert!(
         toolchain
             .lines()
-            .any(|line| line == "channel = \"1.100.0\"")
+            .any(|line| line == "channel = \"1.100.1\"")
     );
     let readme = fs::read_to_string(root.join("README.md")).unwrap();
     for notice in [
         "License GPL-3.0-or-later",
-        "Rust 1.100.0",
+        "Rust 1.100.1",
         "either version 3 of the License, or (at your option) any later version.",
     ] {
         assert!(readme.contains(notice));
@@ -74,7 +74,7 @@ fn current_distribution_uses_new_identity_without_replacing_publisher_or_legacy_
     ] {
         assert_eq!(
             distribution::prefix(target, false).unwrap(),
-            format!("numera-gen-mcp-1.0.0-{target}")
+            format!("numera-gen-mcp-2.0.0-{target}")
         );
     }
     assert_eq!(
@@ -114,7 +114,7 @@ fn approved_logo_is_the_windows_executable_icon() {
     let build = fs::read_to_string(root.join("build.rs")).unwrap();
     assert!(build.contains("docs/assets/logo.ico"));
     assert!(build.contains("cargo:rustc-link-arg-bins="));
-    let executable = root.join("target/debug/numera-gen-mcp.exe");
+    let executable = root.join("target/debug/Numera-Gen.exe");
     if cfg!(all(windows, target_env = "msvc")) && executable.is_file() {
         let binary = fs::read(executable).unwrap();
         for image in &images {

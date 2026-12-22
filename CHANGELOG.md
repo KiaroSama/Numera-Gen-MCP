@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.0.0 - 2026-12-23
+
+Version 2.0.0 turns Numera Gen MCP into a pure-Rust media-generation router, loopback web studio,
+JSON CLI, and MCP server unified in one binary (`bin/Numera-Gen.exe` on Windows, `bin/Numera-Gen`
+on Linux).
+
+### Media router and parity surfaces
+
+- Added 32 packaged provider profiles (`native/router/catalog/`) covering image, video, audio,
+  soundtrack, and 3D generation without a chatbot catalog (including NovelAI V5, fal, Kling 4.5
+  Preview, Higgsfield Cinema Studio 4.0, OpenAI, Surplus Intelligence, DeepInfra, OpenRouter,
+  Meta Muse, ComfyUI, Google Gemini/Vertex, Hugging Face, PixAI Tsubaki.3, Venice, Uncensored.com,
+  Civitai, Adobe Firefly, Black Forest Labs, xAI/Grok, Meshy, Tripo, Ideogram, ElevenLabs,
+  Stability AI, Replicate, Runway, and manual dispositions for Flow, Civitai.red, Lovart, and Niji).
+- Preserved route-specific resolution limits (for example, Google Nano Banana up to `8K` vs Venice
+  up to `4K`) and separated free read-only probes (`check_route`) from single-use cost-confirmed
+  tests (`confirm_test`).
+- Added loopback-only English web studio (`Numera-Gen studio`) rendered server-side in Rust (`maud`
+  + `multer`) with one-time session URLs, Host/Origin/CSRF checks, CSP `form-action`, bounded
+  multipart uploads, inline errors, camera/lighting controls, and SHA-256-verified downloads.
+- Added `Numera-Gen call TOOL` for CLI/MCP parity across all **20 tools** (adding
+  `router_catalog`, `plan_generation`, `configure_connection`, `check_route`, `confirm_test`,
+  `cleanup_storage`, and `plan_handoff`), plus bounded automatic scratch cleanup.
+- Ported two OmniRoute MIT units (`fal` endpoint normalization and proxy family detection) with
+  full third-party notices preserved alongside `GPL-3.0-or-later`.
+- Added managed versioned configuration (`config/router.json`) replacing the editable `.env` model
+  files while preserving legacy import paths.
+
+### Integrations, security, and delivery
+
+- Added five offline consumer handoff profiles (`comic-builder`, `comic-colorizer`,
+  `revayat-comic`, `revayat-novel`, `revayat-scientific`) with binary grayscale pixel-diff checks.
+- Added optional ComfyUI custom node (`integrations/comfyui/`) invoking `Numera-Gen call TOOL`
+  without a shell, preserving tensor batches, and blocking recursive routing into ComfyUI.
+- Expanded optional skill manifests to match multi-harness layouts (`.claude-plugin`,
+  `.cursor-plugin`, `.codex-plugin`, `.agents/plugins/marketplace.json`, `.antigravity-plugin`,
+  `.copilot-plugin`, `.github/plugin/marketplace.json`, `.devin-plugin`, `.kimi-plugin`,
+  `.muse-plugin`, `gemini-extension.json`, and `plugin.json`).
+- Fixed Windows ACL pointer handling in `native/devtools/private_files_windows.rs` (typed
+  `AccessAllowedAce` + `ptr::addr_of_mut!`), removed unused `sha2` from `tooling/Cargo.toml`, and
+  verified single-pass connection selection optimization (`native/config/route.rs`, 28.74% faster
+  on synthetic benchmark).
+- Enabled non-skipped Gitleaks push scans, GitHub Pages live coverage badge deployment
+  (`badges/coverage.json`), and build provenance attestation on signed release archives.
+- Upgraded pinned dependencies (`rmcp 3.17.0`, `hyper 1.13.1`, `hyper-util 0.1.22`,
+  `rusqlite 0.44.0`, `tokio 1.55.0`, `zip 9.10.1`, `url 2.5.9`, `uuid 1.29.3`, `regex 1.13.2`,
+  `serde 1.0.230`, `serde_json 1.0.157`, `jiff 1.1.1`, `icu_collator 2.4.1`, `icu_locale 2.4.1`,
+  `ryu-js 1.0.4`, `libc 0.2.192`, `maud 0.28.0`, `multer 3.1.0`, `symphonia 0.6.1`).
+
 ## 1.0.0 - 2026-11-21
 
 Version 1.0.0 hardens network, credential, storage and parser boundaries, cuts runtime dependencies,

@@ -52,7 +52,7 @@ fn every_setup_dry_run_preserves_host_and_skips_build_smoke_and_state() {
                 config.to_string_lossy().into_owned(),
             ]),
         }
-        let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
         command.arg("setup").args(&args);
         let result = run(
             &mut command,
@@ -259,15 +259,15 @@ fn actual_diagnose_cli_reports_only_local_readiness_and_never_generation() {
     let bin = workspace.0.join("bin");
     fs::create_dir(&bin).unwrap();
     fs::copy(
-        env!("CARGO_BIN_EXE_numera-gen-mcp"),
+        env!("CARGO_BIN_EXE_Numera-Gen"),
         bin.join(if cfg!(windows) {
-            "numera-gen-mcp.exe"
+            "Numera-Gen.exe"
         } else {
-            "numera-gen-mcp"
+            "Numera-Gen"
         }),
     )
     .unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     command
         .args(["setup", "Diagnose", "--root"])
         .arg(&workspace.0)
@@ -289,7 +289,7 @@ fn actual_diagnose_cli_reports_only_local_readiness_and_never_generation() {
     assert_eq!(report["credentials_ready"], true);
     assert_eq!(report["generation_verified"], false);
     assert!(report["connection_ready"].is_null());
-    assert_eq!(report["tool_count"], 13);
+    assert_eq!(report["tool_count"], 20);
     assert_eq!(report["blockers"], serde_json::json!([]));
     assert!(!workspace.0.join("node_modules").exists());
     assert!(!workspace.0.join("manifest.json").exists());
@@ -421,7 +421,7 @@ fn actual_setup_cli_registers_selected_installation_not_unpacked_sibling() {
     .unwrap();
     let host = workspace.0.join("host.json");
     fs::write(&host, b"{\"retained\":true}").unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     command
         .args(["setup", "Register", "--root"])
         .arg(&root)

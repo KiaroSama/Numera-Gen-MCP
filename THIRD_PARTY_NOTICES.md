@@ -71,3 +71,32 @@ MCP client2.3.1 Apache-2.0, ESLint10.12.0 MIT, typescript-eslint8.71.1 MIT, Pret
 package-lock.json records resolved versions/integrity. Preserve upstream package license files and
 bundled native notices when distributing. Code license does not establish rights to generated images,
 input photographs, models/checkpoints or the owner's logo; provider/asset terms remain separate.
+
+## OmniRoute
+
+Numera Gen ports the fal endpoint and proxy family functions from
+[OmniRoute at d0bc2234](https://github.com/cheaper-inference/OmniRoute/tree/d0bc223426f631a2e3bf7e22389a2d4155cae736).
+The original files are `open-sse/config/falEndpoint.ts` and `open-sse/utils/proxyFamily.ts`.
+The following notice covers those functions.
+
+MIT License
+
+Copyright (c) 2026 Cheaper Inference - Created by Diego Souza https://github.com/diegosouzapw
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

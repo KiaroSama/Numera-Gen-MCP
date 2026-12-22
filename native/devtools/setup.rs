@@ -143,6 +143,11 @@ pub fn execute(
                 if options.action == "Register" {
                     let installed = super::artifact::verify_activation(&options.root)?;
                     let current = if cfg!(windows) {
+                        "bin/Numera-Gen.exe"
+                    } else {
+                        "bin/Numera-Gen"
+                    };
+                    let previous = if cfg!(windows) {
                         "bin/numera-gen-mcp.exe"
                     } else {
                         "bin/numera-gen-mcp"
@@ -157,7 +162,11 @@ pub fn execute(
                             .manifest
                             .files
                             .iter()
-                            .find(|member| member.path == current || member.path == legacy)
+                            .find(|member| {
+                                member.path == current
+                                    || member.path == previous
+                                    || member.path == legacy
+                            })
                             .map(|member| member.path.as_str())
                             .ok_or_else(invalid)?,
                     );

@@ -71,7 +71,7 @@ fn special_manifest_input_rejects_without_waiting_for_a_fifo_writer() {
     let path = CString::new(source.join("manifest.json").as_os_str().as_bytes()).unwrap();
     // SAFETY: valid NUL-terminated fixture path, isolated empty directory; no other process owns it.
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     command
         .args(["setup", "Install", "--root"])
         .arg(&target)

@@ -13,6 +13,8 @@ pub mod jobs;
 pub mod logging;
 pub mod mcp;
 pub mod media;
+pub mod router;
 pub mod runtime_paths;
 pub mod services;
+pub mod studio;
 pub mod time_utc;

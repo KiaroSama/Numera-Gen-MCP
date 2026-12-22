@@ -1,0 +1,285 @@
+use super::{Input, Operation, data, invalid, media_role, rename};
+use crate::{error::Result, media::Kind};
+use serde_json::json;
+
+pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
+    let id = &input.model.id;
+    let engine = input.model.engine.as_str();
+    let edit = input.request.mode == "image-to-image";
+    let mut obj = input.parameters.clone();
+    let path = if edit {
+        "images/edits"
+    } else {
+        "images/generations"
+    };
+    if !matches!(engine, "venice-upscale") {
+        obj["prompt"] = json!(input.prompt()?);
+    }
+    match engine {
+        "openai-image" | "ideogram" => {
+            let ideogram = engine == "ideogram";
+            if !ideogram {
+                obj["model"] = json!(id);
+            }
+            let mut op = Operation::new(
+                if ideogram {
+                    "v2/image/generate/ideogram-4-6"
+                } else {
+                    path
+                },
+                obj,
+            );
+            op.multipart = edit || ideogram;
+            let mut mask = false;
+            for (index, r) in input.refs.iter().enumerate() {
+                media_role(r, Kind::Image, &["base", "reference", "image", "mask"])?;
+                if r.role == "mask" {
+                    if index == 0 || mask || !r.url.starts_with("data:image/png;base64,") {
+                        return Err(invalid("Place a single PNG mask after the source image."));
+                    }
+                    op.file("mask", r);
+                    mask = true;
+                } else {
+                    op.file(if ideogram { "images" } else { "image[]" }, r);
+                }
+            }
+            Ok(op)
+        }
+        "surplus-image" | "meta-image" | "grok-image" | "deep-image" | "uncensored-image" => {
+            obj["model"] = json!(id);
+            if engine == "grok-image" {
+                obj["response_format"] = json!("b64_json");
+            }
+            if edit {
+                let images = input.images()?;
+                match engine {
+                    "meta-image" => {
+                        obj["images"] = json!(
+                            images
+                                .iter()
+                                .map(|url| json!({"image_url":url}))
+                                .collect::<Vec<_>>()
+                        )
+                    }
+                    "grok-image" => {
+                        let images = images
+                            .iter()
+                            .map(|url| json!({"type":"image_url","url":url}))
+                            .collect::<Vec<_>>();
+                        if images.len() == 1 {
+                            obj["image"] = images[0].clone();
+                        } else {
+                            obj["images"] = json!(images);
+                        }
+                    }
+                    "surplus-image" => {
+                        if images.len() == 1 {
+                            obj["image"] = json!(images[0]);
+                        } else {
+                            obj["input_images"] = json!(images);
+                        }
+                    }
+                    _ => return Err(invalid("This model does not have an edit contract.")),
+                }
+            }
+            Ok(Operation::new(path, obj))
+        }
+        "openrouter-image" => {
+            require_advertised_options(input)?;
+            obj["model"] = json!(id);
+            obj["provider"] = json!({"allow_fallbacks":false});
+            if edit {
+                let urls = input.images()?;
+                obj["input_references"] = json!(
+                    urls.iter()
+                        .map(|url| json!({"type":"image_url","image_url":{"url":url}}))
+                        .collect::<Vec<_>>()
+                );
+            }
+            Ok(Operation::new("images", obj))
+        }
+        "gemini-image" => {
+            let mut parts = vec![json!({"text":input.prompt()?})];
+            for r in input.refs {
+                media_role(r, Kind::Image, &["image", "reference", "base"])?;
+                let mime = r
+                    .url
+                    .strip_prefix("data:")
+                    .and_then(|s| s.split_once(';'))
+                    .map(|(s, _)| s)
+                    .ok_or_else(|| invalid("Expected an inline reference."))?;
+                parts.push(json!({"inlineData":{"mimeType":mime,"data":data(&r.url)?}}));
+            }
+            let mut image = json!({});
+            let mut config = json!({"responseModalities":["IMAGE"]});
+            for (key, dest) in [("resolution", "imageSize"), ("aspect_ratio", "aspectRatio")] {
+                if let Some(value) = obj.get(key) {
+                    image[dest] = value.clone();
+                }
+            }
+            for key in ["seed", "temperature"] {
+                if let Some(value) = obj.get(key) {
+                    config[key] = value.clone();
+                }
+            }
+            if image != json!({}) {
+                config["imageConfig"] = image;
+            }
+            let path = if input.model.provider == "vertex" {
+                format!("{}:generateContent", vertex(input)?)
+            } else {
+                format!("models/{id}:generateContent")
+            };
+            Ok(Operation::new(
+                path,
+                json!({"contents":[{"role":"user","parts":parts}],"generationConfig":config}),
+            ))
+        }
+        "bfl-image" => {
+            if edit && id == "flux-2-pro" {
+                for (i, url) in input.images()?.into_iter().enumerate() {
+                    let field = if i == 0 {
+                        "input_image".to_owned()
+                    } else {
+                        format!("input_image_{}", i + 1)
+                    };
+                    obj[field] = json!(data(url)?);
+                }
+            } else if edit {
+                let mut images = Vec::new();
+                for r in input.refs {
+                    media_role(r, Kind::Image, &["image", "reference", "mask", "base"])?;
+                    if r.role == "mask" {
+                        if images.is_empty() {
+                            return Err(invalid("Place the mask after the source."));
+                        }
+                        obj["mask"] = json!(data(&r.url)?);
+                    } else {
+                        images.push(data(&r.url)?);
+                    }
+                }
+                obj["images"] = json!(images);
+            }
+            Ok(Operation::new(id.as_str(), obj))
+        }
+        "venice-image" => {
+            obj["model"] = json!(id);
+            if obj["return_binary"] == true && obj["variants"].as_u64().is_some_and(|n| n > 1) {
+                return Err(invalid("Choose JSON results for several images."));
+            }
+            if input.model.limits["resolutions"].is_null() && obj.get("resolution").is_some() {
+                return Err(invalid("This model does not advertise resolution tiers."));
+            }
+            Ok(Operation::new("image/generate", obj))
+        }
+        "venice-edit" => {
+            let images = input.images()?;
+            if images.len() == 1 {
+                obj["model"] = json!(id);
+                obj["image"] = json!(images[0]);
+                Ok(Operation::new("image/edit", obj))
+            } else {
+                if input.model.limits["combineImages"] != true {
+                    return Err(invalid("This model accepts one source image."));
+                }
+                obj["modelId"] = json!(id);
+                obj["images"] = json!(images);
+                Ok(Operation::new("image/multi-edit", obj))
+            }
+        }
+        "venice-upscale" => {
+            if input.request.prompt.is_some() {
+                return Err(invalid("Use enhancePrompt for upscaling."));
+            }
+            let r = input.one(Kind::Image, &["image", "base"])?;
+            obj["image"] = json!(data(&r.url)?);
+            if !matches!(obj["scale"].as_u64(), Some(2 | 4)) {
+                return Err(invalid("Choose 2× or 4× upscaling."));
+            }
+            Ok(Operation::new("image/upscale", obj))
+        }
+        "pixai-image" => {
+            obj["modelVersionId"] = json!(id);
+            if obj.get("batchSize").is_none() {
+                obj["batchSize"] = json!(1);
+            }
+            Ok(Operation::new("image/create", obj))
+        }
+        "firefly-image" => {
+            obj["modelId"] = json!("firefly_image");
+            rename(&mut obj, "resolution", "resolutionLevel");
+            rename(&mut obj, "aspect_ratio", "aspectRatio");
+            if edit {
+                input.one(Kind::Image, &["image", "base", "reference"])?;
+                if obj.get("aspectRatio").is_some() && obj["aspectRatio"] != "auto" {
+                    return Err(invalid("Use auto aspect ratio for Firefly instruct edits."));
+                }
+                obj["referenceBlobs"] = json!([{"source":{"url":input.public(0)?}}]);
+            }
+            let mut op = Operation::new("v4/images/generate-async", obj);
+            op.headers.insert("x-model-version".into(), "image5".into());
+            Ok(op)
+        }
+        "civitai" => {
+            let mut settings = json!({"engine":"flux2","model":"klein","operation":"createImage","modelVersion":"4b","width":1024,"height":1024,"cfgScale":5,"steps":20});
+            for (k, v) in obj
+                .as_object()
+                .ok_or_else(|| invalid("Expected parameters."))?
+            {
+                settings[k] = v.clone();
+            }
+            let mut op = Operation::new(
+                "consumer/workflows",
+                json!({"steps":[{"$type":"imageGen","input":settings}]}),
+            );
+            op.query = json!({"whatif":"false","wait":"0"});
+            Ok(op)
+        }
+        "hf-image" => Ok(Operation::new(
+            id.as_str(),
+            json!({"inputs":input.prompt()?,"parameters":input.parameters}),
+        )),
+        "replicate" => Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input":obj}),
+        )),
+        _ => Err(invalid(
+            "The selected provider has no image request contract.",
+        )),
+    }
+}
+
+fn require_advertised_options(input: &Input<'_>) -> Result<()> {
+    for key in input
+        .parameters
+        .as_object()
+        .ok_or_else(|| invalid("Use an object for image options."))?
+        .keys()
+    {
+        if input.model.limits["parameters"].get(key).is_none() {
+            return Err(invalid(
+                "This endpoint does not advertise that image option.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn vertex(input: &Input<'_>) -> Result<String> {
+    let field = |key: &str| {
+        input.connection[key]
+            .as_str()
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 128
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            .ok_or_else(|| invalid("Check the Vertex project and location."))
+    };
+    Ok(format!(
+        "projects/{}/locations/{}/publishers/google/models/{}",
+        field("projectId")?,
+        field("location")?,
+        input.model.id
+    ))
+}

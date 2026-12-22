@@ -1,7 +1,7 @@
 {
   "name": "numera-gen",
-  "version": "1.0.0",
-  "description": "Optional workflow guidance skill for Numera Gen MCP: still images, animated GIFs, edits, video, audio, video-to-audio, 3D meshes, and safe job recovery.",
+  "version": "2.0.0",
+  "description": "Workflow skill for Numera Gen 2.0 media router, local web studio, CLI, and MCP server: image, video, audio, 3D, ComfyUI, and five creative handoff profiles.",
   "author": {
     "name": "KiaroSama",
     "email": "Kiaro.Sama.Dev@gmail.com",
@@ -9,15 +9,18 @@
   },
   "keywords": [
     "numera",
+    "media-router",
     "mcp",
     "image-generation",
     "animated-gif",
     "video",
     "audio",
     "3d",
+    "novelai",
     "fal",
     "openai",
-    "comfyui"
+    "comfyui",
+    "web-studio"
   ],
   "logo": "docs/assets/logo.png"
 }

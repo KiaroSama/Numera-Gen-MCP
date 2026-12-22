@@ -1,6 +1,6 @@
 [package]
 name = "numera-gen-mcp"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "GPL-3.0-or-later"
@@ -16,43 +16,44 @@ resolver = "3"
 path = "native/lib.rs"
 
 [[bin]]
-name = "numera-gen-mcp"
+name = "Numera-Gen"
 path = "native/main.rs"
 
-[[bin]]
-name = "numera-dev"
-path = "native/devtools/main.rs"
-
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [dependencies]
-rmcp = { version = "=3.11.0", default-features = false, features = ["client", "server", "transport-streamable-http-server", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
-hyper = { version = "=1.12.0", features = ["server", "http1"] }
-hyper-util = { version = "=0.1.21", features = ["tokio"] }
+maud = "=0.28.0"
+multer = "=3.1.0"
+symphonia = { version = "=0.6.1", default-features = false, features = ["mp3", "flac"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["client", "server", "transport-streamable-http-server", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
+hyper = { version = "=1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
 http-body-util = "=0.1.5"
 subtle = "=2.6.1"
 ring = "=0.17.14"
 base64 = "=0.23.1"
-jiff = { version = "=1.0.1", default-features = false, features = ["std"] }
-icu_collator = "=2.3.1"
-icu_locale = "=2.3.1"
+jiff = { version = "=1.1.1", default-features = false, features = ["std"] }
+icu_collator = "=2.4.1"
+icu_locale = "=2.4.1"
 regex = "=1.13.2"
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "stream", "multipart", "gzip", "brotli", "deflate"] }
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "io-std", "process", "fs", "signal"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "io-std", "process", "fs", "signal"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 percent-encoding = "=2.3.2"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-ryu-js = "=1.0.3"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
+ryu-js = "=1.0.4"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order", "raw_value"] }
 thiserror = "=2.0.21"
 url = "=2.5.9"
 uuid = { version = "=1.29.3", features = ["v4", "serde"] }
 
-[dev-dependencies]
-chrono = { version = "=0.4.45", default-features = false, features = ["clock", "serde"] }
+[[test]]
+name = "router"
+path = "tests/rust/router.rs"
 
 [[test]]
 name = "media_acceptance"

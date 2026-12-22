@@ -42,11 +42,12 @@ fn compiler_hardlinks_and_detached_copies_do_not_relax_package_artifact_reads() 
         )
         .is_err()
     );
-    let copied = path(&fixture.0, Binary::Developer);
+    fs::remove_file(fixture.output()).unwrap();
+    let copied = path(&fixture.0, Binary::Server);
     fs::copy(&original, &copied).unwrap();
-    assert_eq!(read(&fixture.0, Binary::Developer).unwrap(), bytes);
+    assert_eq!(read(&fixture.0, Binary::Server).unwrap(), bytes);
     assert_eq!(
-        super::super::artifact::read(copied.parent().unwrap(), Binary::Developer.filename(), 1024)
+        super::super::artifact::read(copied.parent().unwrap(), Binary::Server.filename(), 1024)
             .unwrap(),
         bytes
     );

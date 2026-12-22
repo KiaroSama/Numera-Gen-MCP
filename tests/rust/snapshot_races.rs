@@ -436,7 +436,7 @@ fn reservation_process_child() {
     let mut store = Store::open(Path::new(&root)).unwrap();
     let exact = std::env::var_os("NUMERA_RESERVATION_EXACT_SOURCE").is_some();
     let initial = if exact {
-        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let now = numera_gen_mcp::time_utc::rfc3339_millis();
         Receipt::new(json!({
             "request_id":id,"connection":"local","adapter":"openai-images","operation":"generate",
             "status":"prepared","requested_model":"image-model","upstream_model":null,

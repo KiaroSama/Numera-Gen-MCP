@@ -27,17 +27,14 @@ pub fn require_rejection(
     Ok(())
 }
 
-pub fn binary_members(manifest: &Value, target: &str) -> io::Result<[String; 2]> {
+pub fn binary_members(manifest: &Value, target: &str) -> io::Result<[String; 1]> {
     distribution::target(target)?;
     let suffix = if target.contains("windows") {
         ".exe"
     } else {
         ""
     };
-    let expected = [
-        format!("bin/numera-gen-mcp{suffix}"),
-        format!("bin/numera-dev{suffix}"),
-    ];
+    let expected = [format!("bin/Numera-Gen{suffix}")];
     let rows = manifest["files"]
         .as_array()
         .ok_or_else(|| fail("Signature inventory missing."))?;
@@ -51,10 +48,8 @@ pub fn binary_members(manifest: &Value, target: &str) -> io::Result<[String; 2]>
         .filter_map(|row| row["path"].as_str())
         .filter(|name| name.starts_with("bin/"))
         .collect::<Vec<_>>();
-    if actual.len() != 2 || expected.iter().any(|name| !actual.contains(&name.as_str())) {
-        return Err(fail(
-            "Both distinct native executable signatures must be tested.",
-        ));
+    if actual.len() != 1 || expected.iter().any(|name| !actual.contains(&name.as_str())) {
+        return Err(fail("The native executable must appear exactly once."));
     }
     Ok(expected)
 }

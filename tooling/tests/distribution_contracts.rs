@@ -9,17 +9,16 @@ use std::{collections::BTreeMap, path::Path};
 fn fixture() -> BTreeMap<String, Vec<u8>> {
     let mut entries = BTreeMap::from([
         (
-            "bin/numera-gen-mcp.exe".into(),
+            "bin/Numera-Gen.exe".into(),
             b"synthetic never executed".to_vec(),
         ),
-        ("bin/numera-dev.exe".into(), b"synthetic developer".to_vec()),
         (
             "docs/assets/logo.png".into(),
             numera_gen_mcp::build_identity::LOGO.to_vec(),
         ),
     ]);
-    let manifest = json!({"version":"1.0.0","target":"x86_64-pc-windows-msvc","source_sha":"a".repeat(40),"publisher":"KiaroSama",
-        "binary_sha256":sha(&entries["bin/numera-gen-mcp.exe"]),"files":entries.iter().map(|(name,data)|json!({"path":name,"bytes":data.len(),"sha256":sha(data)})).collect::<Vec<_>>()});
+    let manifest = json!({"version":"2.0.0","target":"x86_64-pc-windows-msvc","source_sha":"a".repeat(40),"publisher":"KiaroSama",
+        "binary_sha256":sha(&entries["bin/Numera-Gen.exe"]),"files":entries.iter().map(|(name,data)|json!({"path":name,"bytes":data.len(),"sha256":sha(data)})).collect::<Vec<_>>()});
     entries.insert(
         "manifest.json".into(),
         serde_json::to_vec(&manifest).unwrap(),
@@ -319,8 +318,8 @@ fn complete_inventory_is_authenticated_before_any_staging_write() {
             original
         );
         assert_eq!(
-            std::fs::read(prepared.join("bin/numera-dev.exe")).unwrap(),
-            original["bin/numera-dev.exe"]
+            std::fs::read(prepared.join("bin/Numera-Gen.exe")).unwrap(),
+            original["bin/Numera-Gen.exe"]
         );
         assert!(write_tree(&prepared, &original).is_err());
         std::fs::write(prepared.join("docs/unlisted.txt"), b"not authenticated").unwrap();

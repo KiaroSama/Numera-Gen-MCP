@@ -144,24 +144,11 @@ async fn inspect(
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?;
     report["tool_count"] = json!(tools.tools.len());
-    if tools.tools.len() != 13
-        || [
-            "health_check",
-            "list_connections",
-            "list_models",
-            "get_model_capabilities",
-            "generate_image",
-            "edit_image",
-            "get_job",
-            "list_jobs",
-            "cancel_job",
-            "list_outputs",
-            "get_output_info",
-            "generate_media",
-            "get_media_output_info",
-        ]
-        .iter()
-        .any(|name| !tools.tools.iter().any(|tool| tool.name == *name))
+    let expected = crate::mcp::tools::definitions()?;
+    if tools.tools.len() != expected.len()
+        || expected
+            .iter()
+            .any(|item| !tools.tools.iter().any(|t| t.name == item.name))
     {
         blockers.push("tool_contract_mismatch");
     }

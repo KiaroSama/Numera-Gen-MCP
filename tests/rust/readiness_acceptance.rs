@@ -39,12 +39,12 @@ impl Fixture {
             std::fs::create_dir(workspace.0.join(directory)).unwrap();
         }
         let name = if cfg!(windows) {
-            "numera-gen-mcp.exe"
+            "Numera-Gen.exe"
         } else {
-            "numera-gen-mcp"
+            "Numera-Gen"
         };
         let executable = workspace.0.join("bin").join(name);
-        std::fs::copy(env!("CARGO_BIN_EXE_numera-gen-mcp"), &executable).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_Numera-Gen"), &executable).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         Self {
@@ -326,7 +326,7 @@ async fn executable_readiness_probes_get_only_and_never_discloses_the_exact_cata
     assert_eq!(result["connection_ready"], true);
     assert_eq!(result["catalog_count"], 1);
     assert_eq!(result["generation_verified"], false);
-    assert_eq!(result["tool_count"], 13);
+    assert_eq!(result["tool_count"], 20);
     assert!(
         !methods.is_empty(),
         "Read-only probe must contact its local fixture."
@@ -344,7 +344,7 @@ async fn executable_readiness_probes_get_only_and_never_discloses_the_exact_cata
         .find(|event| event["component"] == "readiness" && event["cleanup_verified"] == true)
         .expect("actual stdio readiness must report verified child cleanup");
     assert_eq!(cleanup["stdio_verified"], true);
-    assert_eq!(cleanup["tool_count"], 13);
+    assert_eq!(cleanup["tool_count"], 20);
     let pid = cleanup["pid"].as_u64().expect("owned readiness child PID");
     assert!(pid > 0 && pid != u64::from(std::process::id()));
     assert_eq!(cleanup["exit_success"], true);

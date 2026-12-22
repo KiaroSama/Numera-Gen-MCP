@@ -1,0 +1,237 @@
+use super::{
+    Form, Html, Result, Studio, Value,
+    forms::url,
+    gallery::paging,
+    invalid,
+    shell::{external, frame, hidden, icon, label, raw, rows, select, string, tag},
+};
+use crate::{
+    config::media::MODES,
+    router::{
+        catalog::{self, Model},
+        handoff::PROFILES,
+    },
+};
+use maud::html;
+use serde_json::json;
+
+pub(super) fn limits(model: &Model) -> Html {
+    let l = &model.limits;
+    html! {
+        dl.facts{
+            @for (key,name) in [("resolutions","Resolution"),("sizes","Sizes"),("formats","Formats"),("aspect_ratios","Ratios"),("durations","Seconds")]{
+                @if let Some(options)=l[key].as_array().filter(|v|!v.is_empty()){
+                    dt{(name)}
+                    dd{(options.iter().map(|s|s.as_str().map(str::to_string).unwrap_or_else(||s.to_string())).collect::<Vec<_>>().join(" · "))}
+                }
+            }
+            @if let (Some(a),Some(b))=(l["min_duration"].as_u64(),l["max_duration"].as_u64()){dt{"Duration"}dd{(a)"–"(b)" seconds"}}
+            @for (key,name) in [("max_side","Longest side (px)"),("max_pixels","Pixel limit"),("max_references","References"),("max_prompt","Prompt length")]{
+                @if let Some(n)=l[key].as_u64(){dt{(name)}dd{(n)}}
+            }
+            @if let Some(value)=l["unit_usd"].as_f64(){dt{"Unit rate"}dd{(format!("USD {value}"))}}
+        }
+        @if l.get("resolutions").is_none()&&l.get("max_pixels").is_none()&&l.get("sizes").is_none()&&model.outputs().iter().any(|v|matches!(*v,"image"|"video")){
+            p.hint{"The provider hasn’t confirmed a maximum size for this route. Verify the original after generation."}
+        }
+    }
+}
+
+impl Studio {
+    pub(super) async fn screen(&self, route: &str, q: &Form) -> Result<Html> {
+        match route {
+            "create" => self.composer(q, None).await,
+            "models" => self.catalog_page(q),
+            "connections" => self.connections().await,
+            "setup" => self.setup(q),
+            "library" => self.library(q).await,
+            "jobs" => self.jobs(q).await,
+            "storage" => self.storage().await,
+            "tools" => self.explorer(q),
+            "handoff" => handoff(self, q),
+            _ => Err(invalid("Choose a page from the workspace.")),
+        }
+    }
+
+    fn catalog_page(&self, q: &Form) -> Result<Html> {
+        let cat = catalog::get()?;
+        let snapshot = self.app.current()?;
+        let connections = snapshot.config.value["connections"]
+            .as_object()
+            .ok_or_else(crate::error::NumeraError::runtime)?;
+        let mut args = json!({"limit":20,"offset":q.offset()?,"available_only":q.get("available_only")=="yes"});
+        for key in ["mode", "provider", "query"] {
+            if let Some(text) = q.opt(key) {
+                args[key] = json!(text);
+            }
+        }
+        let result = cat.list(&args)?;
+        let total = result["total"].as_u64().unwrap_or(0);
+        Ok(frame(
+            "models",
+            "Model catalog",
+            html! {
+                form.filters action="models" method="get"{
+                    label.grow{"Search" input type="search" name="query" placeholder="Model name or ID" value=(q.get("query")) maxlength="300";}
+                    label{"Provider" select name="provider"{
+                        option value=""{"All providers"}
+                        @for p in &cat.providers{option value=(p.id) selected[q.get("provider")==p.id]{(p.name)}}
+                    }}
+                    (select("mode","Mode",MODES,q.get("mode"),"All modes"))
+                    label.check{input type="checkbox" name="available_only" value="yes" checked[q.get("available_only")=="yes"];"API or local"}
+                    button.primary{"Search"}
+                }
+                div.between{
+                    p{strong{(total)} " routes · Catalog checked " (catalog::CHECKED)}
+                    a href="models"{"Clear filters"}
+                }
+                @if let Some(id)=q.opt("provider"){
+                    @let p=cat.provider(id)?;
+                    div.notice{p{(p.note.as_deref().unwrap_or("Check the provider’s terms and model limits."))}(external(&p.docs,"Official guide"))}
+                }
+                @if rows(&result,"models").is_empty(){
+                    section.blank{(icon("models"))h2{"No matching models"}p{"Try fewer filters or add a compatible provider."}a.btn href="setup?provider=custom"{"Add a provider"}}
+                }
+                div.catalog{
+                    @for item in rows(&result,"models"){
+                        @let row=cat.model(string(item,"provider"),string(item,"id"))?;
+                        @let p=cat.provider(&row.provider)?;
+                        @let availability=row.availability();
+                        @let ready=connections.iter().find(|(_,c)|c["enabled"]==true&&(c["provider"]==p.id.as_str()||p.id=="fal"&&c["adapter"]=="fal-queue")&&crate::error::array(&c["configuredModels"]).iter().any(|v|v["id"]==row.id.as_str())).and_then(|(key,_)|key.as_str());
+                        article.catalogrow{
+                            div.between{
+                                div.modelhead{
+                                    (icon(row.outputs().first().copied().unwrap_or("image")))
+                                    div{h2{(row.name)}small{(p.name)" · "(row.id)}}
+                                }
+                                div.actions{
+                                    (tag(availability))
+                                    @if let Some(name)=ready{
+                                        a.btn.small.primary href=(url("create",&[("connection",name),("model",&row.id)])){"Use model"}
+                                    }@else if matches!(availability,"api"|"local_workflow"){
+                                        a.btn.small href=(url("setup",&[("provider",&p.id),("model",&row.id)])){"Connect"}
+                                    }@else{(external(&p.docs,"Open provider"))}
+                                }
+                            }
+                            div.modes{@for mode in &row.modes{span{(label(mode))}}}
+                            @if let Some(note)=&row.note{p{(note)}}
+                            details{
+                                summary{"Limits and controls"}
+                                (limits(row))
+                                (external(&p.docs,"Provider documentation"))
+                                (raw(&row.limits))
+                            }
+                        }
+                    }
+                }
+                (paging(q,"models",&result,20))
+            },
+        ))
+    }
+
+    async fn storage(&self) -> Result<Html> {
+        let value = self.call("cleanup_storage", json!({})).await?;
+        let n = value["eligible_files"].as_u64().unwrap_or(0);
+        Ok(frame(
+            "storage",
+            "Storage",
+            html! {
+                section.sheet{
+                    h2{"Automatic cleanup"}
+                    p{"Studio checks for expired files at startup and during use. Unused cost approvals expire after 15 minutes. Temporary uploads and previews expire after a day."}
+                    p.notice{"Cleanup keeps your original outputs, saved connections, credentials and job history."}
+                    dl.facts{
+                        dt{"Eligible files"}dd{(n)}
+                        dt{"Reclaimable space"}dd{(value["eligible_bytes"].as_u64().unwrap_or(0))" bytes"}
+                    }
+                    @if value["limited"]==true{p.warnbox{"The scan reached its file limit. Some folders need another check."}}
+                    div.actions{
+                        form action="action" method="post"{(self.security("cleanup"))button disabled[n==0]{"Review cleanup"}}
+                        a.btn href="storage"{"Scan again"}
+                    }
+                }
+            },
+        ))
+    }
+
+    fn explorer(&self, q: &Form) -> Result<Html> {
+        let tools = crate::mcp::tools::definitions()?;
+        let name = q.opt("tool").unwrap_or("router_catalog");
+        let tool = tools
+            .iter()
+            .find(|t| t.name == name)
+            .ok_or_else(|| invalid("Select a tool from the list."))?;
+        Ok(frame(
+            "tools",
+            "Tool explorer",
+            html! {
+                p.lead{"Run the same operations as the CLI and MCP. Paid requests, cancellations and changes require a second step."}
+                div.studio{
+                    section.compose{
+                        form.pick action="tools" method="get"{
+                            label{"Operation" select name="tool"{@for entry in &tools{option value=(entry.name.as_ref()) selected[entry.name==name]{(entry.name.as_ref())}}}}
+                            button{"Load"}
+                        }
+                        p{(tool.description.as_deref().unwrap_or(""))}
+                        form.stack action="action" method="post"{
+                            (self.security("tool"))(hidden("tool",name))
+                            label{"Arguments (JSON)" textarea.code name="args" rows="10" spellcheck="false" required{
+                                (match name{"router_catalog"=>"{\"available_only\":true,\"limit\":5}","plan_generation"=>"{\"prompt\":\"A short film about rain\",\"output\":\"video\"}",_=>"{}"})
+                            }}
+                            p.hint{"Keep keys out of JSON. Enter credentials under Connections."}
+                            button.primary{"Continue"(icon("next"))}
+                        }
+                    }
+                    div.schema{h2{"Input schema"}(raw(&Value::Object((*tool.input_schema).clone())))}
+                }
+            },
+        ))
+    }
+}
+
+fn handoff(studio: &Studio, q: &Form) -> Result<Html> {
+    let profile = q.opt("profile").unwrap_or(PROFILES[0]);
+    let example = match profile {
+        "comic-builder" | "comic-colorizer" => json!({"references":[]}),
+        "revayat-comic" => json!({"variant":"clean","zones":1}),
+        "revayat-novel" => json!({"block_id":"chapter-1","asset_id":"illustration-1"}),
+        "revayat-scientific" => {
+            json!({"dpi":300,"figures":[{"figure_id":"fig1","pdf_page":1,"x0":10,"y0":10,"x1":82,"y1":154}]})
+        }
+        _ => return Err(invalid("Choose a handoff profile.")),
+    };
+    Ok(frame(
+        "handoff",
+        "Handoffs",
+        html! {
+            p.lead{"Check the receiving project’s limits before generating or editing media. These checks stay on your device."}
+            div.studio{
+                div.compose{
+                    form.pick action="handoff" method="get"{
+                        (select("profile","Destination",PROFILES,profile,""))
+                        button{"Load"}
+                    }
+                    form.stack action="action" method="post"{
+                        (studio.security("handoff"))(hidden("profile",profile))
+                        label{"Project inputs (JSON)" textarea.code name="args" rows="12"{(serde_json::to_string_pretty(&example).unwrap_or_default())}}
+                        button.primary{"Check handoff"(icon("next"))}
+                    }
+                }
+                section.sheet{
+                    h2{(label(profile))}
+                    @match profile{
+                        "comic-builder"=>p{"Include the connection and model. List each reference by SHA-256. Review any page with more than five distinct references before splitting panels."},
+                        "comic-colorizer"=>p{"Reserve the first slot for the clean source. Supply an opaque ID and SHA-256 for each patch. Keep the label raster with your project."},
+                        "revayat-comic"=>p{"Choose clean or lettered artwork. For two to four regions, specify the square sheet_size in pixels. Leave a four-pixel divider between cells."},
+                        "revayat-novel"=>p{"Bind the illustration to a single block and asset. Check the source and the flattened PNG against the approval mask."},
+                        _=>p{"Preserve the original figure. Enter the displayed PDF coordinates in points, with page numbering starting at one. This profile cannot request a generated replacement."},
+                    }
+                    @if matches!(profile,"comic-colorizer"|"revayat-novel"){
+                        p{"For a local pixel check, add pixel_check with source, edited and mask paths inside an approved input directory. The mask must use 0 for protected pixels and 255 for editable ones."}
+                    }
+                    p.notice{"The receiving project still owns final approval and export."}
+                }
+            }
+        },
+    ))
+}

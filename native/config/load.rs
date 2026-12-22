@@ -132,6 +132,12 @@ pub fn config_file(
     let file =
         if let Some(file) = get(&flags, env, "config", "NUMERA_CONFIG").filter(|s| !s.is_empty()) {
             PathBuf::from(file)
+        } else if root
+            .join("config/router.json")
+            .try_exists()
+            .map_err(|_| invalid("Cannot check the managed router file."))?
+        {
+            root.join("config/router.json")
         } else if root.join(".env").try_exists().unwrap_or(false) {
             root.join(".env")
         } else if root.join("config.local.json").try_exists().unwrap_or(false) {

@@ -25,11 +25,11 @@ async fn readiness_reports_local_probe_and_model_blockers_without_generation() {
     let bin = workspace.0.join("bin");
     std::fs::create_dir(&bin).unwrap();
     let executable = bin.join(if cfg!(windows) {
-        "numera-gen-mcp.exe"
+        "Numera-Gen.exe"
     } else {
-        "numera-gen-mcp"
+        "Numera-Gen"
     });
-    std::fs::copy(env!("CARGO_BIN_EXE_numera-gen-mcp"), &executable).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_Numera-Gen"), &executable).unwrap();
     let mut env = HashMap::new();
     for key in ["SystemRoot", "WINDIR", "LLVM_PROFILE_FILE"] {
         if let Ok(value) = std::env::var(key) {

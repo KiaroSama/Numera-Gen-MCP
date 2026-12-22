@@ -1,10 +1,8 @@
-//! Maps `generate_image`/`edit_image` arguments onto the typed fal media path so the fal
-//! profile works through the image tools too. No new wire behaviour: the exact-endpoint
-//! contract in `media::fal` still decides which parameters and roles are accepted.
+//! Map image tools onto typed media routes. The selected provider still owns validation.
 use crate::compat::value::{Value, json};
 use crate::error::{NumeraError, Result};
 
-/// True when the selected connection is the fal queue adapter. Uses the same model routing as the
+/// Check both typed media adapters. Uses the same model routing as the
 /// generation path so both agree on the connection; routing errors surface from that path.
 pub fn selected(config: &crate::config::Config, args: &Value) -> bool {
     config
@@ -12,11 +10,19 @@ pub fn selected(config: &crate::config::Config, args: &Value) -> bool {
             args.get("connection").and_then(Value::as_str),
             args.get("model"),
         )
-        .map(|(_, c)| c["adapter"] == "fal-queue")
+        .map(|(_, c)| c["adapter"] == "fal-queue" || c["adapter"] == "generator")
         .unwrap_or(false)
 }
 
 pub fn to_media_request(args: &Value, operation: &str) -> Result<Value> {
+    map_request(args, operation, None)
+}
+
+pub fn map_request(
+    args: &Value,
+    operation: &str,
+    model: Option<&crate::router::catalog::Model>,
+) -> Result<Value> {
     let mut cleaned = args.clone();
     if let Some(obj) = cleaned.as_object_mut() {
         let nulls: Vec<_> = obj
@@ -44,12 +50,24 @@ pub fn to_media_request(args: &Value, operation: &str) -> Result<Value> {
         "preserve_subject",
         "preserve_style",
     ] {
+        if model.is_some()
+            && matches!(
+                key,
+                "size"
+                    | "quality"
+                    | "background"
+                    | "aspect_ratio"
+                    | "mask"
+                    | "target_language"
+                    | "upscale"
+            )
+        {
+            continue;
+        }
         if parsed.get(key).is_some_and(|v| !v.is_null()) {
             return Err(NumeraError::new(
                 "unsupported_parameter",
-                &format!(
-                    "fal endpoints do not take {key}; pass endpoint fields via provider_options."
-                ),
+                &format!("This route cannot forward {key}. Check the provider controls."),
             ));
         }
     }
@@ -73,11 +91,53 @@ pub fn to_media_request(args: &Value, operation: &str) -> Result<Value> {
             parameters[key] = v.clone();
         }
     }
+    if let Some(model) = model {
+        for key in ["size", "aspect_ratio", "quality", "background"] {
+            if let Some(value) = parsed.get(key) {
+                parameters[key] = value.clone();
+            }
+        }
+        if let Some(size) = parsed.get("image_size")
+            && matches!(
+                model.engine.as_str(),
+                "gemini-image" | "grok-image" | "openrouter-image" | "venice-image" | "venice-edit"
+            )
+        {
+            parameters["resolution"] = size.clone();
+            parameters
+                .as_object_mut()
+                .ok_or_else(NumeraError::runtime)?
+                .remove("image_size");
+        }
+        if model.engine == "venice-image"
+            && let Some(fmt) = parsed.get("output_format")
+        {
+            parameters["format"] = fmt.clone();
+            parameters
+                .as_object_mut()
+                .ok_or_else(NumeraError::runtime)?
+                .remove("output_format");
+        }
+    }
     if parsed["count"].as_u64().is_some_and(|n| n > 1) {
-        parameters["num_images"] = parsed["count"].clone();
+        let count_key = match model.map(|m| m.engine.as_str()) {
+            None | Some("ideogram") => "num_images",
+            Some("venice-image") => "variants",
+            Some("novel-image") => "n_samples",
+            Some("pixai-image") => "batchSize",
+            Some("replicate") => "num_outputs",
+            _ => "n",
+        };
+        parameters[count_key] = parsed["count"].clone();
     }
     if let Some(options) = parsed["provider_options"].as_object() {
         for (k, v) in options {
+            if model.is_some() && k.as_str().is_some_and(|s| parameters.get(s).is_some()) {
+                return Err(NumeraError::new(
+                    "invalid_input",
+                    "Supply each image control only once.",
+                ));
+            }
             if let Some(o) = parameters.as_object_mut() {
                 o.insert(k.clone(), v.clone());
             }
@@ -95,6 +155,12 @@ pub fn to_media_request(args: &Value, operation: &str) -> Result<Value> {
         }
         let mut item = json!({"kind":"image","role":"image"});
         item[field] = r[field].clone();
+        references.push(item);
+    }
+    if let Some(mask) = parsed.get("mask") {
+        let key = mask["type"].as_str().ok_or_else(NumeraError::runtime)?;
+        let mut item = json!({"kind":"image","role":"mask"});
+        item[key] = mask[key].clone();
         references.push(item);
     }
     out["references"] = Value::Array(references);

@@ -1,5 +1,6 @@
 //! Minimal UTC timestamp helpers backed by `jiff` (zero timezone DB required).
-use jiff::{SignedDuration, Timestamp, civil::date, tz::Offset};
+pub use jiff::Timestamp;
+use jiff::{SignedDuration, civil::date, tz::Offset};
 
 pub fn now() -> Timestamp {
     Timestamp::now()
@@ -76,6 +77,12 @@ pub fn format_x509_utc(ts: Timestamp) -> String {
 }
 
 pub fn parse_rfc3339(text: &str) -> Option<Timestamp> {
+    // GitHub and the signer emit RFC 3339. Reject civil times, bracketed zones and annotations.
+    static RFC: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let pattern=RFC.get_or_init(||regex::Regex::new(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})\z").expect("timestamp grammar"));
+    if !pattern.is_match(text) {
+        return None;
+    }
     text.parse::<Timestamp>().ok()
 }
 

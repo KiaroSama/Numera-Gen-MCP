@@ -191,7 +191,7 @@ fn compact_and_strict_env_media_declarations_keep_model_identity_and_defaults() 
     assert!(empty["models"][0].get("modes").is_none());
     // Empty declarations preserve legacy image slots, but cannot enable an undeclared fal model.
     reject(&workspace, &empty);
-    let mut template = parse_env_config(include_str!("../../.env.example")).unwrap();
+    let mut template = parse_env_config("API_ENDPOINT=https://example.invalid/v1\nAPI_KEY=synthetic\nMODEL_1_ID=example/image\nMODEL_1_NAME=Example\n").unwrap();
     assert!(
         template["models"]
             .as_array()

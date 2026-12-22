@@ -86,6 +86,11 @@ impl Discovery {
                 item
             })
             .collect::<Vec<_>>();
+        if c["adapter"] == "generator" {
+            return Ok(
+                json!({"models":configured,"complete":true,"warnings":["These are your enabled models. Run check_route to check access without submitting a job."],"cached":false,"checked_at":time()}),
+            );
+        }
         if c["adapter"] == "fal-queue" {
             return Ok(
                 json!({"models":configured,"complete":true,"warnings":["Configured fal endpoints only; provider discovery and account availability are not verified."],"cached":false,"checked_at":time()}),
@@ -209,6 +214,19 @@ impl Discovery {
         cancel: &CancellationToken,
     ) -> Result<Value> {
         let (id, c) = config.select_for_model(name, Some(&Value::from(model.clone())))?;
+        if c["adapter"] == "generator" {
+            let route = super::provider::lookup(&c, model.checked_str()?)?;
+            let provider = crate::router::catalog::get()?.provider(&route.provider)?;
+            let mut cap = Value::from_serde(&route.info())?;
+            cap["connection"] = json!(id);
+            cap["model_id"] = json!(model);
+            cap["display_name"] = json!(route.name);
+            cap["output_types"] = json!(route.outputs());
+            cap["controls"] = json!(crate::router::wire::controls(route));
+            cap["dimensions"] = json!({"documented_limits":cap["limits"],"safety_max_pixels":config.value["files"]["maxPixels"]});
+            cap["evidence"] = json!({"documentation":provider.docs,"checked":crate::router::catalog::CHECKED,"account_availability":"unknown","generation_verified":false});
+            return Ok(cap);
+        }
         let mut cap = capabilities::capabilities(&c, model);
         let mut advertised = Value::Null;
         if (c["gateway"] == "9router" || c["adapter"] == "openrouter-images")

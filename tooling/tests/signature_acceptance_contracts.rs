@@ -20,7 +20,7 @@ fn only_completed_negative_commands_count_as_signature_rejections() {
 }
 
 #[test]
-fn acceptance_requires_both_distinct_native_executables_on_every_supported_target() {
+fn acceptance_requires_exactly_one_native_executable_on_every_supported_target() {
     for target in [
         "x86_64-pc-windows-msvc",
         "aarch64-pc-windows-msvc",
@@ -32,18 +32,15 @@ fn acceptance_requires_both_distinct_native_executables_on_every_supported_targe
         } else {
             ""
         };
-        let names = [
-            format!("bin/numera-gen-mcp{suffix}"),
-            format!("bin/numera-dev{suffix}"),
-        ];
-        let manifest = json!({"files":[{"path":names[0]},{"path":names[1]},{"path":"README.md"}]});
+        let names = [format!("bin/Numera-Gen{suffix}")];
+        let manifest = json!({"files":[{"path":names[0]},{"path":"README.md"}]});
         assert_eq!(binary_members(&manifest, target).unwrap(), names);
         for files in [
             json!([]),
-            json!([{"path":names[0]}]),
+            json!([{"path":"bin/numera-dev"}]),
             json!([{"path":names[0]},{"path":names[0]}]),
-            json!([{"path":names[0]},{"path":names[1]},{"path":"bin/unlisted"}]),
-            json!([{"path":names[0]},{"path":names[1]},{}]),
+            json!([{"path":names[0]},{"path":"bin/unlisted"}]),
+            json!([{"path":names[0]},{}]),
         ] {
             assert!(binary_members(&json!({"files":files}), target).is_err());
         }

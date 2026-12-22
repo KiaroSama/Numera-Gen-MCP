@@ -157,30 +157,37 @@ pub fn tooling_manifest(root: &Path, manifest: &Value, acceptance: bool) -> io::
     Ok(serde_json::json!({"mapped_files":51,"acceptance_verified":false}))
 }
 
+fn is_allowed_comfy_node(path: &str) -> bool {
+    path.starts_with("integrations/comfyui/")
+        && Path::new(path).extension().and_then(|value| value.to_str()) == Some("py")
+        && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
 pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
     let hashes = tooling_hashes(manifest)?;
     let expected = hashes.keys().map(String::as_str).collect::<BTreeSet<_>>();
     let actual = tracked
         .split('\0')
         .filter(|path| {
-            Path::new(path)
-                .extension()
-                .and_then(|value| value.to_str())
-                .is_some_and(|ext| {
-                    matches!(
-                        ext,
-                        "py" | "mjs"
-                            | "js"
-                            | "cjs"
-                            | "ts"
-                            | "ps1"
-                            | "psm1"
-                            | "cmd"
-                            | "bat"
-                            | "sh"
-                            | "bash"
-                    )
-                })
+            !is_allowed_comfy_node(path)
+                && Path::new(path)
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|ext| {
+                        matches!(
+                            ext,
+                            "py" | "mjs"
+                                | "js"
+                                | "cjs"
+                                | "ts"
+                                | "ps1"
+                                | "psm1"
+                                | "cmd"
+                                | "bat"
+                                | "sh"
+                                | "bash"
+                        )
+                    })
         })
         .collect::<BTreeSet<_>>();
     if expected != actual && !actual.is_empty() {
@@ -268,6 +275,7 @@ pub fn check(context: &Context, retired: bool) -> io::Result<()> {
             .and_then(|s| s.to_str())
             .unwrap_or("");
         if retired
+            && !is_allowed_comfy_node(name)
             && matches!(
                 extension,
                 "py" | "mjs" | "js" | "ts" | "cjs" | "ps1" | "psm1" | "cmd" | "bat" | "sh" | "bash"

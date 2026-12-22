@@ -1,0 +1,372 @@
+use super::{Fixture, edit};
+use numera_gen_mcp::{
+    config::{self, ConfigReload, managed},
+    logging::Logger,
+    mcp::application::Application,
+    runtime_paths::RuntimePaths,
+    studio::Studio,
+};
+use reqwest::{Client, StatusCode, header, multipart};
+use serde_json::json;
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+struct Browser {
+    http: Client,
+    origin: String,
+    prefix: String,
+    cookie: String,
+    csrf: String,
+    stop: CancellationToken,
+    task: tokio::task::JoinHandle<numera_gen_mcp::error::Result<()>>,
+}
+
+fn hidden(html: &str, key: &str) -> String {
+    let marker = format!("name=\"{key}\" value=\"");
+    html.split_once(&marker)
+        .unwrap_or_else(|| panic!("Missing {key}"))
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+impl Browser {
+    async fn start(f: &Fixture) -> Self {
+        let rt = RuntimePaths::new(&f.0).unwrap();
+        let file = managed::initialize(&f.0).unwrap();
+        let env = HashMap::new();
+        let config = config::load_config(&[], &env, &f.0).unwrap();
+        let reload = ConfigReload::new(config.clone(), file, vec![], env.clone());
+        let stop = CancellationToken::new();
+        let app = Application::new(
+            config,
+            Some(reload),
+            Arc::new(Logger::new(&f.0.join("logs"), "INFO")),
+            rt,
+            env,
+            stop.clone(),
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let origin = format!("http://{addr}");
+        let studio = Studio::new(Arc::new(app), addr.port()).unwrap();
+        let entry = studio.entry();
+        let task = tokio::spawn(studio.serve(listener));
+        let http = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(8))
+            .build()
+            .unwrap();
+        assert_eq!(
+            http.get(&entry)
+                .header(header::HOST, "unrelated.invalid")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let reply = http.get(&entry).send().await.unwrap();
+        assert_eq!(reply.status(), StatusCode::SEE_OTHER);
+        let location = reply.headers()[header::LOCATION].to_str().unwrap();
+        let prefix = format!("{origin}{}", location.strip_suffix("create").unwrap());
+        let cookie = reply.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        let cookie = cookie.split(';').next().unwrap().to_owned();
+        assert_eq!(
+            http.get(&entry).send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            http.get(format!("{prefix}jobs"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let mut b = Self {
+            http,
+            origin,
+            prefix,
+            cookie,
+            csrf: String::new(),
+            stop,
+            task,
+        };
+        let setup = b.get("setup?provider=kling").await;
+        b.csrf = hidden(&setup, "csrf");
+        b
+    }
+    fn request(&self, route: &str) -> reqwest::RequestBuilder {
+        self.http
+            .get(format!("{}{route}", self.prefix))
+            .header(header::COOKIE, &self.cookie)
+    }
+    async fn get(&self, route: &str) -> String {
+        let reply = self.request(route).send().await.unwrap();
+        assert!(reply.status().is_success(), "{route} {}", reply.status());
+        assert_eq!(reply.headers()[header::CACHE_CONTROL], "private, no-store");
+        assert!(
+            reply.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("frame-ancestors 'none'")
+        );
+        reply.text().await.unwrap()
+    }
+    fn action(&self) -> reqwest::RequestBuilder {
+        self.http
+            .post(format!("{}action", self.prefix))
+            .header(header::COOKIE, &self.cookie)
+            .header(header::ORIGIN, &self.origin)
+    }
+    async fn post(&self, fields: &[(&str, &str)]) -> reqwest::Response {
+        let text = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("csrf", &self.csrf)
+            .extend_pairs(fields.iter().copied())
+            .finish();
+        self.action()
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(text)
+            .send()
+            .await
+            .unwrap()
+    }
+    async fn html(&self, fields: &[(&str, &str)]) -> String {
+        let res = self.post(fields).await;
+        let status = res.status();
+        let html = res.text().await.unwrap();
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{}",
+            html.split("role=\"alert\"")
+                .nth(1)
+                .unwrap_or("No details")
+                .chars()
+                .take(250)
+                .collect::<String>()
+        );
+        html
+    }
+    async fn finish(self) {
+        self.stop.cancel();
+        tokio::time::timeout(Duration::from_secs(10), self.task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn local_studio_session_and_all_read_only_pages() {
+    let f = Fixture::new();
+    let b = Browser::start(&f).await;
+    for (route, match_text) in [
+        ("create", "Connect a model"),
+        ("models", "Model catalog"),
+        ("models?mode=unknown", "No matching models"),
+        ("models?provider=lovart", "Website only"),
+        ("models?provider=kling", "Kling 4.5 Preview"),
+        ("models?provider=fal&offset=20", "Previous"),
+        ("models?available_only=yes&query=veo", "routes"),
+        ("jobs", "No matching jobs"),
+        ("library", "No files"),
+        ("storage", "Automatic cleanup"),
+        ("connections", "Choose your first service"),
+        ("setup", "Choose a service"),
+        ("setup?provider=comfyui", "Input bindings"),
+        ("setup?provider=custom", "Model IDs"),
+        ("setup?provider=vertex", "Google Cloud project"),
+        ("setup?provider=adobe", "Client ID"),
+        ("tools", "Tool explorer"),
+        ("tools?tool=plan_generation", "Input schema"),
+        ("handoff", "Comic builder"),
+        ("handoff?profile=revayat-scientific", "PDF coordinates"),
+        ("handoff?profile=revayat-novel", "approval mask"),
+        ("handoff?profile=revayat-comic", "lettered"),
+        ("handoff?profile=comic-colorizer", "patch"),
+        ("studio.css", "Instrument Sans"),
+    ] {
+        let page = b.get(route).await;
+        assert!(page.contains(match_text), "{route}: expected {match_text}");
+        assert!(!page.contains("<script"));
+    }
+    assert_eq!(
+        b.request("logo.png").send().await.unwrap().headers()[header::CONTENT_TYPE],
+        "image/png"
+    );
+    for route in [
+        "missing",
+        "models?offset=-1",
+        "models?query=a&query=b",
+        "setup?provider=missing",
+        "handoff?profile=missing",
+        "tools?tool=unknown",
+        "original?id=123",
+        "thumbnail?id=x",
+    ] {
+        assert_eq!(
+            b.request(route).send().await.unwrap().status(),
+            StatusCode::BAD_REQUEST,
+            "{route}"
+        );
+    }
+    let foreign = b
+        .http
+        .post(format!("{}action", b.prefix))
+        .header(header::COOKIE, &b.cookie)
+        .header(header::ORIGIN, "https://other.invalid")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+    let wrong = b
+        .action()
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body("csrf=wrong&action=cleanup")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        b.post(&[("action", "missing")]).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert!(
+        b.html(&[
+            ("action", "handoff"),
+            ("profile", "revayat-comic"),
+            ("args", r#"{"zones":0}"#)
+        ])
+        .await
+        .contains("Keep source")
+    );
+    assert!(
+        b.html(&[
+            ("action", "tool"),
+            ("tool", "router_catalog"),
+            ("args", "{\"limit\":1}")
+        ])
+        .await
+        .contains("models")
+    );
+    let review = b.html(&[("action", "cleanup")]).await;
+    let id = hidden(&review, "id");
+    assert!(
+        b.html(&[("action", "apply"), ("id", &id)])
+            .await
+            .contains("files removed")
+    );
+    assert_eq!(
+        b.post(&[("action", "apply"), ("id", &id)]).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    b.finish().await;
+}
+
+#[tokio::test]
+async fn model_review_uploads_and_commit_are_separate() {
+    let f = Fixture::new();
+    let b = Browser::start(&f).await;
+    let form = multipart::Form::new()
+        .text("csrf", b.csrf.clone())
+        .text("action", "save")
+        .text("connection", "motion")
+        .text("provider", "kling")
+        .text("chosen", "kling-4.5-preview")
+        .text("default", "yes");
+    let res = b.action().multipart(form).send().await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let review = res.text().await.unwrap();
+    let id = hidden(&review, "id");
+    assert!(
+        b.get("connections")
+            .await
+            .contains("Choose your first service")
+    );
+    assert!(
+        b.html(&[("action", "apply"), ("id", &id)])
+            .await
+            .contains("Connection saved")
+    );
+    assert!(b.get("connections").await.contains("Edit connection"));
+    assert!(
+        b.get("setup?provider=kling&connection=motion")
+            .await
+            .contains("Leave blank")
+    );
+    assert!(b.get("create").await.contains("Duration (seconds)"));
+    assert!(
+        b.html(&[("action", "check"), ("connection", "motion")])
+            .await
+            .contains("Provide a service key")
+    );
+    let fields = [
+        ("action", "compose"),
+        ("connection", "motion"),
+        ("model", "kling-4.5-preview"),
+        ("prompt", "A blue ball rolls <script> & stops."),
+        ("p.duration", "3"),
+        ("p.resolution", "480p"),
+    ];
+    let review = b.html(&fields).await;
+    assert!(review.contains("Approve one request") && !review.contains("<script>"));
+    let id = hidden(&review, "id");
+    assert_eq!(
+        b.post(&[("action", "apply"), ("id", &id)]).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut fields = fields;
+    fields[4].1 = "2";
+    assert!(b.html(&fields).await.contains("role=\"alert\""));
+    let res = b
+        .html(&[
+            ("action", "manage"),
+            ("connection", "motion"),
+            ("change", "disable"),
+        ])
+        .await;
+    let id = hidden(&res, "id");
+    assert!(
+        b.html(&[("action", "apply"), ("id", &id), ("discard", "yes")])
+            .await
+            .contains("Nothing was sent")
+    );
+    edit(&f.0,json!({"action":"save","connection":"cinema","provider":"higgsfield","models":["higgsfield/cinema-studio/4.0"]})).unwrap();
+    let studio = b.get("create?connection=cinema").await;
+    for label in [
+        "Camera, lighting and direction",
+        "camera_movement",
+        "color_palette",
+        "Public HTTPS",
+        "4.0",
+    ] {
+        assert!(
+            studio.to_lowercase().contains(&label.to_lowercase()),
+            "{label}"
+        );
+    }
+    let broken = multipart::Form::new()
+        .text("csrf", b.csrf.clone())
+        .text("action", "compose")
+        .part(
+            "sources",
+            multipart::Part::bytes(vec![1, 2, 3])
+                .file_name("bad.txt")
+                .mime_str("text/plain")
+                .unwrap(),
+        );
+    assert_eq!(
+        b.action().multipart(broken).send().await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    b.finish().await;
+}

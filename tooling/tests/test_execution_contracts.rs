@@ -136,7 +136,7 @@ fn standalone_harness_keeps_package_cwd_profile_override_and_removal_without_cop
         .env("NUMERA_SIGNING_FIXTURE", "synthetic-not-a-secret")
         .env(
             "NUMERA_NATIVE_BINARY",
-            fixture.0.join("target/release/numera-gen-mcp"),
+            fixture.0.join("target/release/Numera-Gen"),
         );
     let executable = fixture.0.join("target/debug/deps/sdk");
     for (source, cwd) in [

@@ -10,6 +10,11 @@ use std::{
 #[path = "protect_secret_windows.rs"]
 mod windows;
 
+#[cfg(windows)]
+pub(crate) fn encrypt_value(text: &str) -> io::Result<Vec<u8>> {
+    windows::encrypt(text)
+}
+
 fn invalid() -> io::Error {
     io::Error::other(
         "Secret protection requires supported options and an absolute Windows destination.",

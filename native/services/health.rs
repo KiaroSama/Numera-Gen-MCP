@@ -19,8 +19,12 @@ pub async fn connections(
         .as_object()
         .ok_or_else(NumeraError::runtime)?
     {
-        results.push(json!({"name":name,"adapter":c["adapter"],"gateway":c.get("gateway"),"enabled":c["enabled"],
-            "credentials_ready":credentials(c,env,runtime).await.is_ok(),"default_model":c.get("defaultModel")}));
+        let mut info = json!({"name":name,"adapter":c["adapter"],"gateway":c.get("gateway"),"enabled":c["enabled"],
+            "credentials_ready":credentials(c,env,runtime).await.is_ok(),"default_model":c.get("defaultModel")});
+        if let Some(p) = c.get("provider") {
+            info["provider"] = p.clone();
+        }
+        results.push(info);
     }
     Ok(json!(results))
 }
@@ -74,6 +78,7 @@ pub async fn health(
         let mut error = Value::Null;
         if probe
             && c["enabled"] == true
+            && c["adapter"] != "generator"
             && !(c["adapter"] == "fal-queue" && c["gateway"] != "omniroute")
         {
             let action = async {

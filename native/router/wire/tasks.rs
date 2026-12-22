@@ -1,0 +1,378 @@
+//! Poll the original handle. Provider URLs never select a new API, token or job.
+use super::{
+    Outcome,
+    replies::{artifact, bytes, encoded, json_body, output, single, values},
+    safe_id,
+    transport::Session,
+    unexpected,
+};
+use crate::{
+    compat::value::Value as ConfigValue, config::PinnedConnection, error::Result,
+    http::api::ApiResponse, media::Kind, router::catalog::Model,
+};
+use reqwest::Method;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+pub fn minimum_poll_ms(engine: &str, attempt: u32) -> u64 {
+    match engine {
+        "pixai-image" | "pixai-video" | "runway" => 5_000,
+        "civitai" => [2_000, 5_000, 10_000, 15_000, 30_000][(attempt as usize).min(4)],
+        "meshy" | "tripo" | "veo" => 5_000,
+        "higgsfield" => 2_000,
+        _ => 2_000,
+    }
+}
+
+fn identifier<'a>(row: &Model, handle: &'a Value) -> Result<&'a str> {
+    if handle["kind"] != "generator" || handle["engine"] != row.engine {
+        return Err(unexpected());
+    }
+    handle["id"]
+        .as_str()
+        .filter(|s| safe_id(s))
+        .ok_or_else(unexpected)
+}
+
+fn adobe_path<'a>(handle: &'a Value, id: &str) -> Result<&'a str> {
+    let path = handle["detail"]["status"].as_str().ok_or_else(unexpected)?;
+    if !["v3/status/", "v4/status/", "v4/jobs/", "v4/images/jobs/"]
+        .iter()
+        .any(|prefix| path.strip_prefix(prefix) == Some(id))
+    {
+        return Err(unexpected());
+    }
+    Ok(path)
+}
+
+fn bfl_base(origin: &str) -> Result<String> {
+    let url = url::Url::parse(origin).map_err(|_| unexpected())?;
+    let allowed = url.host_str().is_some_and(|s| {
+        s == "api.bfl.ai"
+            || s.strip_prefix("api.")
+                .and_then(|s| s.strip_suffix(".bfl.ai"))
+                .is_some_and(|zone| {
+                    !zone.is_empty()
+                        && zone.len() <= 28
+                        && zone.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                })
+    });
+    if !allowed
+        || url.scheme() != "https"
+        || url.port().is_some()
+        || origin != url.origin().ascii_serialization()
+    {
+        return Err(unexpected());
+    }
+    Ok(format!("{origin}/v1"))
+}
+
+async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse> {
+    let engine = s.model.engine.as_str();
+    let detail = &handle["detail"];
+    let path = match engine {
+        "kling" | "kling-draft" => {
+            return s
+                .read(Method::GET, "tasks", json!({"task_ids":id}), Value::Null)
+                .await;
+        }
+        "higgsfield" => format!("requests/{id}/status"),
+        "venice-video" | "venice-music" => {
+            let kind = if engine == "venice-music" {
+                "audio"
+            } else {
+                "video"
+            };
+            return s
+                .read(
+                    Method::POST,
+                    &format!("{kind}/retrieve"),
+                    json!({}),
+                    json!({"model":s.model.id,"queue_id":id,"delete_media_on_completion":false}),
+                )
+                .await;
+        }
+        "bfl-image" | "bfl-video" => {
+            let mut conn = s.pinned.value().clone();
+            conn["baseUrl"] = bfl_base(detail["origin"].as_str().ok_or_else(unexpected)?)?.into();
+            return s
+                .read_at(
+                    &conn,
+                    Method::GET,
+                    "get_result",
+                    json!({"id":id}),
+                    Value::Null,
+                )
+                .await;
+        }
+        "veo" => {
+            let conn = s.pinned.value();
+            let project = conn["projectId"].as_str().ok_or_else(unexpected)?;
+            let region = conn["location"].as_str().ok_or_else(unexpected)?;
+            let prefix = format!(
+                "projects/{project}/locations/{region}/publishers/google/models/{}",
+                s.model.id
+            );
+            let operation = detail["operation"].as_str().ok_or_else(unexpected)?;
+            if operation != format!("{prefix}/operations/{id}") {
+                return Err(unexpected());
+            }
+            return s
+                .read(
+                    Method::POST,
+                    &format!("{prefix}:fetchPredictOperation"),
+                    json!({}),
+                    json!({"operationName":operation}),
+                )
+                .await;
+        }
+        "pixai-image" | "pixai-video" => format!("task/{id}"),
+        "meta-video" | "openrouter-video" | "grok-edit" | "grok-video" => format!("videos/{id}"),
+        "meshy" | "tripo" | "runway" => format!("tasks/{id}"),
+        "replicate" => format!("predictions/{id}"),
+        "civitai" => format!("consumer/workflows/{id}"),
+        "uncensored-image" => format!("images/generation/jobs/{id}"),
+        "surplus-video" => format!("video/generations/{id}"),
+        "surplus-music" => format!("music/generations/{id}"),
+        "firefly-image" | "firefly-video" => adobe_path(handle, id)?.to_owned(),
+        _ => return Err(unexpected()),
+    };
+    s.get(&path).await
+}
+
+fn status(response: &Value) -> Result<Option<Outcome>> {
+    let status = response["status"]
+        .as_str()
+        .ok_or_else(unexpected)?
+        .to_ascii_lowercase();
+    match status.as_str() {
+        "pending" | "submitted" | "waiting" | "running" | "starting" | "processing"
+        | "in_progress" | "queued" | "created" | "preparing" | "executing" | "moderating"
+        | "pending_processing" | "pending_queued" => Ok(Some(Outcome::Pending(Value::Null))),
+        "failed" | "failure" | "error" | "expired" | "timeout" | "banned" | "nsfw"
+        | "content moderated" | "request moderated" | "content_moderated" | "rejected" => {
+            Ok(Some(Outcome::Failed("failed")))
+        }
+        "cancelled" | "canceled" | "stopped" => Ok(Some(Outcome::Failed("cancelled"))),
+        "success" | "succeeded" | "complete" | "completed" | "ready" | "done" => Ok(None),
+        _ => Err(unexpected()),
+    }
+}
+
+fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> {
+    let item = match engine {
+        "kling" | "kling-draft" => values(&obj["data"])?
+            .iter()
+            .find(|t| t["id"] == id)
+            .ok_or_else(unexpected)?,
+        "tripo" => &obj["data"],
+        _ => obj,
+    };
+    let key = match engine {
+        "firefly-video" | "firefly-image" => "jobId",
+        "uncensored-image" => "job_id",
+        "tripo" => "task_id",
+        "higgsfield" | "grok-video" | "grok-edit" => "request_id",
+        "venice-video" | "venice-music" => "queue_id",
+        _ => "id",
+    };
+    if item.get(key).is_some_and(|v| v != id) || item["is_fallback"] == true {
+        return Err(unexpected());
+    }
+    Ok(item)
+}
+
+async fn authenticated(s: &Session<'_>, id: &str, obj: &Value) -> Result<Outcome> {
+    let kind = output(s.model)?;
+    let mut artifacts = vec![];
+    if s.model.engine == "meta-video" {
+        let response = s.get(&format!("videos/{id}/content")).await?;
+        artifacts.push(bytes(kind, &response.bytes)?);
+    } else if s.model.engine == "openrouter-video" {
+        let path = format!("videos/{id}/content");
+        for (i, link) in values(&obj["unsigned_urls"])?.iter().enumerate() {
+            if link.as_str() != Some(format!("{}/{path}?index={i}", s.base()?).as_str()) {
+                return Err(unexpected());
+            }
+            let content = s
+                .read(
+                    Method::GET,
+                    &path,
+                    json!({"index":i.to_string()}),
+                    Value::Null,
+                )
+                .await?;
+            artifacts.push(bytes(kind, &content.bytes)?);
+        }
+    } else {
+        for (i, part) in values(&obj["results"])?.iter().enumerate() {
+            let path = format!("media/artifacts/{id}/{i}");
+            if part["url"] != format!("{}/{path}", s.base()?)
+                || part["artifact_index"]
+                    .as_u64()
+                    .is_some_and(|n| n != i as u64)
+            {
+                return Err(unexpected());
+            }
+            let content = s.get(&path).await?;
+            artifacts.push(bytes(kind, &content.bytes)?);
+        }
+    }
+    Ok(Outcome::Complete(artifacts))
+}
+
+fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
+    let kind = output(model)?;
+    let mut items = vec![];
+    match model.engine.as_str() {
+        "kling" | "kling-draft" => {
+            for entry in values(&obj["outputs"])? {
+                if entry["type"] != "video" {
+                    return Err(unexpected());
+                }
+                items.push(artifact(
+                    kind,
+                    entry["url"].as_str().ok_or_else(unexpected)?,
+                )?);
+            }
+            if let Some(id) = obj["outputs"][0]["id"].as_str().filter(|v| safe_id(v)) {
+                return Ok(Outcome::Draft(items, id.to_owned()));
+            }
+        }
+        "higgsfield" | "grok-video" | "grok-edit" => return single(kind, &obj["video"]["url"]),
+        "bfl-image" | "bfl-video" => return single(kind, &obj["result"]["sample"]),
+        "meshy" => return single(kind, &obj["output"]["model_urls"]["glb"]),
+        "tripo" => return single(kind, &obj["output"]["model_url"]),
+        "uncensored-image" => return single(kind, &obj["image_url"]),
+        "venice-video" => return single(kind, &handle["detail"]["download"]),
+        "pixai-image" | "pixai-video" => {
+            for item in values(&obj["outputs"]["mediaUrls"])? {
+                items.push(artifact(kind, item.as_str().ok_or_else(unexpected)?)?);
+            }
+        }
+        "replicate" | "runway" => {
+            if obj["output"].is_string() {
+                return single(kind, &obj["output"]);
+            }
+            for item in values(&obj["output"])? {
+                items.push(artifact(kind, item.as_str().ok_or_else(unexpected)?)?);
+            }
+        }
+        "civitai" => {
+            for step in values(&obj["steps"])? {
+                for image in values(&step["output"]["images"])? {
+                    let url = image["url"]
+                        .as_str()
+                        .or_else(|| image["blob"]["url"].as_str())
+                        .ok_or_else(unexpected)?;
+                    items.push(artifact(kind, url)?);
+                }
+            }
+        }
+        "firefly-image" | "firefly-video" => {
+            let outputs = obj["result"].get("outputs").unwrap_or(&obj["outputs"]);
+            for item in values(outputs)? {
+                let href = item[kind.as_str()]["url"]
+                    .as_str()
+                    .or_else(|| item["url"].as_str())
+                    .or_else(|| item["image"]["presignedUrl"].as_str())
+                    .ok_or_else(unexpected)?;
+                items.push(artifact(kind, href)?);
+            }
+        }
+        _ => return Err(unexpected()),
+    }
+    Ok(Outcome::Complete(items))
+}
+
+pub async fn poll(
+    row: &Model,
+    handle: &Value,
+    pinned: &PinnedConnection,
+    max: usize,
+    cancel: &CancellationToken,
+) -> Result<Outcome> {
+    let session = Session {
+        model: row,
+        pinned,
+        cancel,
+        max,
+    };
+    let id = identifier(row, handle)?;
+    let response = match fetch(&session, id, handle).await {
+        Err(e) if e.http_status == Some(404) && row.provider == "pixai" => {
+            return Ok(Outcome::Pending(Value::Null));
+        }
+        result => result?,
+    };
+    if response.status == 202 && response.bytes.is_empty() {
+        return Ok(Outcome::Pending(Value::Null));
+    }
+    if matches!(row.engine.as_str(), "venice-video" | "venice-music")
+        && let Ok(file) = bytes(output(row)?, &response.bytes)
+    {
+        return Ok(Outcome::Complete(vec![file]));
+    }
+    let data = json_body(&response)?;
+    if row.engine == "veo" {
+        if data["name"]
+            .as_str()
+            .is_some_and(|name| handle["detail"]["operation"] != name)
+        {
+            return Err(unexpected());
+        }
+        if data.get("error").is_some() {
+            return Ok(Outcome::Failed("failed"));
+        }
+        if data["done"] != true {
+            return Ok(Outcome::Pending(Value::Null));
+        }
+        let files = values(&data["response"]["videos"])?
+            .iter()
+            .map(|v| {
+                encoded(
+                    Kind::Video,
+                    v["bytesBase64Encoded"].as_str().ok_or_else(unexpected)?,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(Outcome::Complete(files));
+    }
+    let obj = row_for_job(&row.engine, id, &data)?;
+    if let Some(state) = status(obj)? {
+        return Ok(state);
+    }
+    if matches!(
+        row.engine.as_str(),
+        "meta-video" | "openrouter-video" | "surplus-video" | "surplus-music"
+    ) {
+        return authenticated(&session, id, obj).await;
+    }
+    finished(row, obj, handle)
+}
+
+pub async fn cancel(
+    row: &Model,
+    handle: &Value,
+    pinned: &PinnedConnection,
+    signal: &CancellationToken,
+) -> Result<ConfigValue> {
+    let session = Session {
+        model: row,
+        pinned,
+        cancel: signal,
+        max: 1024 * 1024,
+    };
+    let id = identifier(row, handle)?;
+    let (method, path) = match row.engine.as_str() {
+        "runway" => (Method::DELETE, format!("tasks/{id}")),
+        "replicate" => (Method::POST, format!("predictions/{id}/cancel")),
+        _ => {
+            return Ok(
+                crate::compat::value::json!({"upstream_cancellation":"not_supported","refund_verified":false}),
+            );
+        }
+    };
+    session.read(method, &path, json!({}), Value::Null).await?;
+    Ok(crate::compat::value::json!({"upstream_cancellation":"requested","refund_verified":false}))
+}

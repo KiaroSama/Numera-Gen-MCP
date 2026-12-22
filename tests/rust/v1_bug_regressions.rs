@@ -180,7 +180,7 @@ fn plan013_config_reload_prune_unused_prevents_lockout() {
 #[test]
 fn plan017_tool_annotations_and_backoff_bounds() {
     let list = tools::definitions().unwrap();
-    assert_eq!(list.len(), 13);
+    assert_eq!(list.len(), 20);
     let get_job = list.iter().find(|t| t.name == "get_job").unwrap();
     assert_eq!(
         get_job.annotations.as_ref().unwrap().read_only_hint,

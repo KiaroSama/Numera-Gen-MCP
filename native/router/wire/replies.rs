@@ -1,0 +1,364 @@
+//! Interpret only documented response fields. Never follow a callback supplied by a model.
+use super::{Outcome, safe_id, unexpected};
+use crate::{
+    error::{NumeraError, Result},
+    http::api::ApiResponse,
+    media::{Kind, fal::Artifact},
+    router::catalog::Model,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+use std::io::{Cursor, Read};
+
+pub(super) fn output(row: &Model) -> Result<Kind> {
+    match row.outputs().as_slice() {
+        ["image"] => Ok(Kind::Image),
+        ["video"] => Ok(Kind::Video),
+        ["audio"] => Ok(Kind::Audio),
+        ["3d"] => Ok(Kind::Model3d),
+        _ => Err(unexpected()),
+    }
+}
+
+fn mime(kind: Kind, bytes: &[u8]) -> Result<&'static str> {
+    match kind {
+        Kind::Image if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok("image/png"),
+        Kind::Image if bytes.starts_with(&[0xff, 0xd8, 0xff]) => Ok("image/jpeg"),
+        Kind::Image if bytes.get(8..12) == Some(b"WEBP") => Ok("image/webp"),
+        Kind::Image if bytes.starts_with(b"GIF8") => Ok("image/gif"),
+        Kind::Video if bytes.get(4..8) == Some(b"ftyp") => Ok("video/mp4"),
+        Kind::Audio if bytes.starts_with(b"RIFF") => Ok("audio/wav"),
+        Kind::Audio if bytes.starts_with(b"fLaC") => Ok("audio/flac"),
+        Kind::Audio if bytes.starts_with(b"ID3") || matches!(bytes,[0xff,b,..] if b&0xe0==0xe0) => {
+            Ok("audio/mpeg")
+        }
+        Kind::Model3d if bytes.starts_with(b"glTF") => Ok("model/gltf-binary"),
+        _ => Err(unexpected()),
+    }
+}
+
+pub(super) fn artifact(kind: Kind, url: &str) -> Result<Artifact> {
+    if !url.starts_with("data:") {
+        let parsed = url::Url::parse(url).map_err(|_| unexpected())?;
+        if url.len() > 16384
+            || parsed.scheme() != "https"
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.fragment().is_some()
+            || url.chars().any(char::is_control)
+        {
+            return Err(unexpected());
+        }
+    }
+    Ok(Artifact {
+        kind,
+        role: kind.as_str().into(),
+        url: url.into(),
+        reported_mime: None,
+        error: None,
+    })
+}
+
+pub(super) fn bytes(kind: Kind, bytes: &[u8]) -> Result<Artifact> {
+    let mime = mime(kind, bytes)?;
+    Ok(Artifact {
+        kind,
+        role: kind.as_str().into(),
+        url: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
+        reported_mime: None,
+        error: None,
+    })
+}
+
+pub(super) fn encoded(kind: Kind, s: &str) -> Result<Artifact> {
+    if s.starts_with("data:") {
+        return artifact(kind, s);
+    }
+    let decoded = STANDARD.decode(s).map_err(|_| unexpected())?;
+    bytes(kind, &decoded)
+}
+
+fn archive(data: &[u8], max: usize) -> Result<Vec<Artifact>> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).map_err(|_| unexpected())?;
+    if zip.is_empty() || zip.len() > 10 || zip.has_duplicate_names() {
+        return Err(unexpected());
+    }
+    let mut remaining = max;
+    let mut result = Vec::with_capacity(zip.len());
+    for i in 0..zip.len() {
+        let file = zip.by_index(i).map_err(|_| unexpected())?;
+        if !file.is_file()
+            || file.is_symlink()
+            || file.enclosed_name().is_none()
+            || file.size() == 0
+            || file.size() > remaining as u64
+        {
+            return Err(unexpected());
+        }
+        let expected = file.size() as usize;
+        let mut buffer = Vec::new();
+        file.take(expected as u64 + 1)
+            .read_to_end(&mut buffer)
+            .map_err(|_| unexpected())?;
+        if buffer.len() != expected {
+            return Err(unexpected());
+        }
+        remaining -= buffer.len();
+        result.push(bytes(Kind::Image, &buffer)?);
+    }
+    Ok(result)
+}
+
+pub(super) fn values(v: &Value) -> Result<&[Value]> {
+    v.as_array()
+        .filter(|a| !a.is_empty() && a.len() <= 32)
+        .map(Vec::as_slice)
+        .ok_or_else(unexpected)
+}
+
+pub(super) fn json_body(response: &ApiResponse) -> Result<Value> {
+    serde_json::from_slice(&response.bytes).map_err(|_| unexpected())
+}
+
+pub(super) fn single(kind: Kind, raw: &Value) -> Result<Outcome> {
+    Ok(Outcome::Complete(vec![artifact(
+        kind,
+        raw.as_str().ok_or_else(unexpected)?,
+    )?]))
+}
+
+fn image_response(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
+    let image = Kind::Image;
+    let mut artifacts = Vec::new();
+    match row.engine.as_str() {
+        "novel-image" | "novel-tool" => {
+            if let Some(raw) = obj["image"].as_str() {
+                artifacts.push(encoded(image, raw)?);
+            } else {
+                for entry in values(&obj["images"])? {
+                    artifacts.push(encoded(
+                        image,
+                        entry["image"].as_str().ok_or_else(unexpected)?,
+                    )?);
+                }
+            }
+        }
+        "gemini-image" => {
+            for candidate in values(&obj["candidates"])? {
+                for part in values(&candidate["content"]["parts"])? {
+                    if part["thought"] == true {
+                        continue;
+                    }
+                    if let Some(inline) = part.get("inlineData").or_else(|| part.get("inline_data"))
+                    {
+                        let mut original =
+                            encoded(image, inline["data"].as_str().ok_or_else(unexpected)?)?;
+                        original.reported_mime = inline
+                            .get("mimeType")
+                            .or_else(|| inline.get("mime_type"))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned);
+                        artifacts.push(original);
+                    }
+                }
+            }
+        }
+        "venice-image" | "venice-edit" | "venice-upscale" => {
+            for raw in values(&obj["images"])? {
+                artifacts.push(encoded(image, raw.as_str().ok_or_else(unexpected)?)?);
+            }
+        }
+        _ => {
+            for entry in values(&obj["data"])? {
+                if entry["is_image_safe"] == false {
+                    return Err(NumeraError::new(
+                        "provider_rejection",
+                        "The provider withheld an image.",
+                    ));
+                }
+                artifacts.push(if let Some(raw) = entry["b64_json"].as_str() {
+                    encoded(image, raw)?
+                } else {
+                    artifact(image, entry["url"].as_str().ok_or_else(unexpected)?)?
+                });
+            }
+        }
+    }
+    if artifacts.is_empty() || artifacts.len() > 32 {
+        return Err(unexpected());
+    }
+    Ok(artifacts)
+}
+
+fn validate_poll(base: &str, path: &str, url: &str) -> Result<()> {
+    let expected = format!("{}/{path}", base.trim_end_matches('/'));
+    if url != expected && url != expected.strip_prefix(base).unwrap_or("") {
+        return Err(unexpected());
+    }
+    Ok(())
+}
+
+pub(super) fn job(row: &Model, base: &str, obj: &Value) -> Result<Value> {
+    let engine = row.engine.as_str();
+    let mut detail = json!({});
+    let raw = match engine {
+        "kling" | "kling-draft" => &obj["data"]["id"],
+        "grok-video" | "grok-edit" | "higgsfield" => &obj["request_id"],
+        "venice-video" | "venice-music" => &obj["queue_id"],
+        "tripo" => &obj["data"]["task_id"],
+        "uncensored-image" => &obj["job_id"],
+        "veo" => {
+            let name = obj["name"].as_str().ok_or_else(unexpected)?;
+            if name.len() > 512 || !name.contains("/operations/") {
+                return Err(unexpected());
+            }
+            detail["operation"] = json!(name);
+            let id = name
+                .rsplit('/')
+                .next()
+                .filter(|v| safe_id(v))
+                .ok_or_else(unexpected)?;
+            return Ok(json!({"kind":"generator","id":id,"engine":engine,"detail":detail}));
+        }
+        "firefly-image" | "firefly-video" => {
+            let link = obj["statusUrl"]
+                .as_str()
+                .or_else(|| obj["links"]["result"]["href"].as_str())
+                .ok_or_else(unexpected)?;
+            let path = link
+                .strip_prefix(base)
+                .and_then(|l| l.strip_prefix('/'))
+                .ok_or_else(unexpected)?;
+            let id = path
+                .rsplit('/')
+                .next()
+                .filter(|s| safe_id(s))
+                .ok_or_else(unexpected)?;
+            if !["v3/status/", "v4/status/", "v4/jobs/", "v4/images/jobs/"]
+                .iter()
+                .any(|prefix| path.strip_prefix(prefix) == Some(id))
+                || obj["jobId"].as_str().is_some_and(|v| v != id)
+            {
+                return Err(unexpected());
+            }
+            return Ok(
+                json!({"kind":"generator","id":id,"engine":engine,"detail":{"status":path}}),
+            );
+        }
+        _ => &obj["id"],
+    };
+    let id = raw.as_str().filter(|s| safe_id(s)).ok_or_else(unexpected)?;
+    match engine {
+        "venice-video" => {
+            if let Some(download) = obj["download_url"].as_str() {
+                let url = url::Url::parse(download).map_err(|_| unexpected())?;
+                if url.scheme() != "https"
+                    || url.host_str() != Some("private-share.venice.ai")
+                    || url.port().is_some()
+                    || !url.path().starts_with("/v1/share/read/")
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                    || download.len() > 16384
+                {
+                    return Err(unexpected());
+                }
+                detail["download"] = json!(download);
+            }
+        }
+        "bfl-image" | "bfl-video" => {
+            let link = obj["polling_url"].as_str().ok_or_else(unexpected)?;
+            let url = url::Url::parse(link).map_err(|_| unexpected())?;
+            let origin = url.origin().ascii_serialization();
+            if url.scheme() != "https"
+                || url.port().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+                || !url.host_str().is_some_and(|s| {
+                    s == "api.bfl.ai"
+                        || s.strip_prefix("api.")
+                            .and_then(|s| s.strip_suffix(".bfl.ai"))
+                            .is_some_and(|prefix| {
+                                !prefix.is_empty()
+                                    && prefix.len() <= 28
+                                    && prefix
+                                        .bytes()
+                                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                            })
+                })
+                || url.path() != "/v1/get_result"
+                || url.query_pairs().count() != 1
+                || !url.query_pairs().any(|(k, v)| k == "id" && v == id)
+            {
+                return Err(unexpected());
+            }
+            detail["origin"] = json!(origin);
+        }
+        "openrouter-video" => {
+            if let Some(url) = obj["polling_url"].as_str() {
+                validate_poll(base, &format!("videos/{id}"), url)?;
+            }
+        }
+        "higgsfield" => {
+            if let Some(url) = obj["status_url"].as_str() {
+                validate_poll(base, &format!("requests/{id}/status"), url)?;
+            }
+        }
+        "surplus-video" | "surplus-music" => {
+            if let Some(url) = obj["poll_url"].as_str() {
+                let kind = if engine == "surplus-video" {
+                    "video"
+                } else {
+                    "music"
+                };
+                validate_poll(base, &format!("{kind}/generations/{id}"), url)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(json!({"kind":"generator","id":id,"engine":engine,"detail":detail}))
+}
+
+pub(super) fn parse(
+    row: &Model,
+    base: &str,
+    response: ApiResponse,
+    limit: usize,
+) -> Result<Outcome> {
+    let engine = row.engine.as_str();
+    let kind = output(row)?;
+    if response.bytes.starts_with(b"PK\x03\x04") && matches!(engine, "novel-image" | "novel-tool") {
+        return Ok(Outcome::Complete(archive(&response.bytes, limit)?));
+    }
+    if matches!(
+        engine,
+        "venice-image"
+            | "venice-edit"
+            | "venice-upscale"
+            | "hf-image"
+            | "deep-speech"
+            | "grok-speech"
+            | "openai-speech"
+            | "venice-speech"
+            | "surplus-speech"
+            | "stable-audio"
+            | "eleven"
+            | "novel-tool"
+    ) && mime(kind, &response.bytes).is_ok()
+    {
+        return Ok(Outcome::Complete(vec![bytes(kind, &response.bytes)?]));
+    }
+    let obj = json_body(&response)?;
+    if obj["is_fallback"] == true {
+        return Err(unexpected());
+    }
+    match engine {
+        "openai-image" | "deep-image" | "meta-image" | "grok-image" | "surplus-image"
+        | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool" | "venice-image"
+        | "venice-edit" | "venice-upscale" | "gemini-image" => {
+            Ok(Outcome::Complete(image_response(row, &obj)?))
+        }
+        "deep-video" => single(Kind::Video, &obj["video_url"]),
+        _ => Ok(Outcome::Pending(job(row, base, &obj)?)),
+    }
+}

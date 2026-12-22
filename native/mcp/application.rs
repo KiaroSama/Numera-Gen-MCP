@@ -48,6 +48,7 @@ impl Application {
         env: HashMap<String, String>,
         stop: CancellationToken,
     ) -> Result<Self> {
+        crate::router::storage::auto(&runtime);
         let store = Arc::new(Mutex::new(Store::open(std::path::Path::new(
             config.value["stateDir"]
                 .as_str()
@@ -203,8 +204,44 @@ impl Application {
         args: Value,
         cancel: &CancellationToken,
     ) -> Result<Value> {
+        super::tools::validate_fields(name, &args)?;
         let config = &generation.config;
+        crate::router::storage::auto(&generation.runtime);
         match name {
+            "router_catalog" => Value::from_serde(
+                &crate::router::catalog::get()?.list(&crate::router::typed(&args)?)?,
+            ),
+            "plan_generation" => Value::from_serde(&crate::router::plan::plan(
+                config,
+                &crate::router::typed(&args)?,
+            )?),
+            "plan_handoff" => Value::from_serde(&crate::router::handoff::plan(
+                config,
+                &crate::router::typed(&args)?,
+            )?),
+            "cleanup_storage" => Value::from_serde(&crate::router::storage::clean(
+                &generation.runtime,
+                boolean(&args, "apply", false)?,
+            )?),
+            "configure_connection" => {
+                if !crate::config::managed::is_managed(config, &generation.runtime.root) {
+                    return Err(NumeraError::new(
+                        "permission_denied",
+                        "Open the managed router to change its connections.",
+                    ));
+                }
+                let change = crate::router::typed(&args["change"])?;
+                Value::from_serde(&crate::config::managed::change(
+                    &generation.runtime.root,
+                    &change,
+                    optional_string(&args, "revision")?,
+                    None,
+                )?)
+            }
+            "check_route" => {
+                let data = crate::router::typed(&args)?;
+                Value::from_serde(&crate::router::probe::check(&generation, &data, cancel).await?)
+            }
             "health_check" => {
                 health::health(
                     config,
@@ -277,8 +314,15 @@ impl Application {
                 )
                 .await
             }
-            "generate_media" => {
-                let receipt = crate::services::media::run(&generation, args, cancel).await?;
+            "generate_media" | "confirm_test" => {
+                let receipt = if name == "confirm_test" {
+                    let (request, identity) =
+                        crate::router::probe::consume(&generation, &crate::router::typed(&args)?)?;
+                    crate::services::media::run_bound(&generation, request, cancel, Some(&identity))
+                        .await?
+                } else {
+                    crate::services::media::run(&generation, args, cancel).await?
+                };
                 if !receipt.value["upstream_job"].is_null()
                     && !matches!(
                         receipt.status(),
@@ -310,7 +354,18 @@ impl Application {
                     "edit"
                 };
                 let receipt = if crate::services::fal_image::selected(&generation.config, &args) {
-                    let media = crate::services::fal_image::to_media_request(&args, operation)?;
+                    let (_, connection) =
+                        config.select_for_model(args["connection"].as_str(), args.get("model"))?;
+                    let row = if connection["adapter"] == "generator" {
+                        let model = args["model"]
+                            .as_str()
+                            .or_else(|| connection["defaultModel"].as_str())
+                            .ok_or_else(invalid)?;
+                        Some(crate::services::provider::lookup(&connection, model)?)
+                    } else {
+                        None
+                    };
+                    let media = crate::services::fal_image::map_request(&args, operation, row)?;
                     crate::services::media::run(&generation, media, cancel).await?
                 } else {
                     generation.run(args, operation, cancel).await?

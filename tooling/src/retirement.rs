@@ -118,7 +118,7 @@ pub fn authenticate_qualification(
     let time = |value: &Value| {
         value
             .as_str()
-            .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+            .and_then(numera_gen_mcp::time_utc::parse_rfc3339)
             .ok_or_else(|| fail("Qualified collector timestamps are missing."))
     };
     let created = time(&metadata["created_at"])?;

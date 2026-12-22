@@ -52,10 +52,18 @@ fn pooled_default_client() -> Result<Client> {
         })
 }
 
-fn pooled_proxy_client(proxy_url: &str, proxy_auth: Option<&str>) -> Result<Client> {
+fn pooled_proxy_client(
+    proxy_url: &str,
+    proxy_auth: Option<&str>,
+    binding: Option<std::net::IpAddr>,
+) -> Result<Client> {
     static PROXIES: OnceLock<Mutex<HashMap<String, Client>>> = OnceLock::new();
     let cache = PROXIES.get_or_init(|| Mutex::new(HashMap::new()));
     let mut key_material = String::with_capacity(proxy_url.len() + 64);
+    if let Some(ip) = binding {
+        key_material.push_str(&ip.to_string());
+    }
+    key_material.push('\0');
     key_material.push_str(proxy_url);
     key_material.push('\0');
     if let Some(auth) = proxy_auth {
@@ -80,6 +88,7 @@ fn pooled_proxy_client(proxy_url: &str, proxy_auth: Option<&str>) -> Result<Clie
         .no_proxy()
         .pool_idle_timeout(Duration::from_secs(60))
         .pool_max_idle_per_host(8)
+        .local_address(binding)
         .proxy(proxy_agent)
         .build()
         .map_err(|_| {
@@ -289,7 +298,7 @@ async fn request_inner(
         } else {
             None
         };
-        pooled_proxy_client(&proxy_url, auth)?
+        pooled_proxy_client(&proxy_url, auth, crate::router::proxy_binding(proxy)?)?
     } else {
         pooled_default_client()?
     };

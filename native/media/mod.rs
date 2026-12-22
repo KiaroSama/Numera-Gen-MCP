@@ -1,6 +1,8 @@
+mod compressed;
 pub mod fal;
 mod fal_contract;
 pub mod fal_dynamic;
+mod fal_extended;
 mod fal_input;
 mod glb;
 mod inspect;

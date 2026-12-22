@@ -1,0 +1,281 @@
+//! Access, metadata and generation are separate observations. A probe can only send a GET.
+use super::{
+    catalog::{self, Model, invalid, opt, required},
+    storage::managed_path,
+};
+use crate::{
+    compat::{canonical_json::fingerprint, value::Value as Compat},
+    config::{PinnedConnection, snapshot_credentials},
+    devtools::private_files,
+    error::{NumeraError, Result},
+    http::api::{self, Body, Operation},
+    services::{generation::Generation, identity::connection_identity, media_request::Request},
+};
+use reqwest::Method;
+use serde_json::{Value, json};
+use std::{fs, time::Duration};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+fn packed(items: &Value, model: &str) -> Option<bool> {
+    let list = items
+        .as_array()
+        .or_else(|| items["data"].as_array())
+        .or_else(|| items["models"].as_array())?;
+    Some(list.iter().any(|m| {
+        let name = m["id"]
+            .as_str()
+            .or_else(|| m["model_id"].as_str())
+            .or_else(|| m["name"].as_str())
+            .or_else(|| m.as_str());
+        name.is_some_and(|n| n.strip_prefix("models/").unwrap_or(n) == model)
+    }))
+}
+
+async fn inspect(pin: &PinnedConnection, model: &str, cancel: &CancellationToken) -> Result<Value> {
+    let c = pin.value();
+    let provider = c["provider"].as_str().unwrap_or("");
+    let route = match c["adapter"].as_str() {
+        Some("comfyui") => "system_stats",
+        Some("generator") => {
+            let info = catalog::get()?.provider(provider)?;
+            // Only documented reads on the credential's exact origin. Paid hosts such as
+            // fal and NovelAI use a different authority for billing or subscriptions.
+            match info.probe.as_deref() {
+                Some(op @ ("models" | "key" | "account"))
+                    if info.base.as_deref() == c["baseUrl"].as_str() =>
+                {
+                    op
+                }
+                _ => {
+                    return Ok(
+                        json!({"access":"unknown","reason":"No read-only check on this credential's endpoint."}),
+                    );
+                }
+            }
+        }
+        Some("fal-queue") if c["gateway"] == "omniroute" => "fal/models",
+        Some("fal-queue") => {
+            return Ok(
+                json!({"access":"unknown","reason":"The queue key stays on the queue host. Check pricing on the model page."}),
+            );
+        }
+        _ => "models",
+    };
+    let prefix = if c["adapter"] == "generator" {
+        ""
+    } else {
+        crate::services::discovery::prefix(c)
+    };
+    let response = api::json_with_proxy(
+        c,
+        &pin.headers(),
+        pin.proxy_auth(),
+        Operation {
+            operation: route,
+            prefix,
+            method: Method::GET,
+            body: Body::Empty,
+            query: None,
+        },
+        cancel,
+    )
+    .await?
+    .to_serde()?;
+    let listed = if route.ends_with("models") {
+        packed(&response, model)
+    } else {
+        None
+    };
+    if !response.is_object() && !response.is_array()
+        || response.get("error").is_some_and(|err| !err.is_null())
+        || (route.ends_with("models") && listed.is_none())
+    {
+        return Err(NumeraError::new(
+            "invalid_response",
+            "The service did not return a usable access check.",
+        ));
+    }
+    Ok(
+        json!({"access":"responded","lookup":route,"model_listed":listed,
+        "authentication_checked":matches!(route,"key"|"account"),"generation_verified":false}),
+    )
+}
+
+fn sample(row: &Model) -> Option<(&str, Value)> {
+    let mode = row.modes.iter().find(|s| s.starts_with("text-to-"))?;
+    let min = |field: &str| {
+        row.limits[field]
+            .as_array()
+            .and_then(|a| a.first())
+            .cloned()
+    };
+    let params = match row.engine.as_str() {
+        "fal-queue" if row.id == "fal-ai/flux/dev" => {
+            json!({"image_size":{"width":512,"height":512},"num_images":1})
+        }
+        "novel-image" => {
+            json!({"human_confirmed":true,"width":512,"height":512,"steps":8,"n_samples":1})
+        }
+        "openai-image" if row.limits["step"] == 16 => {
+            json!({"size":"1024x640","quality":"low","n":1})
+        }
+        "openai-image" => json!({"size":"1024x1024","quality":"low","n":1}),
+        "meta-image" => json!({"size":"512x512","n":1}),
+        "openai-speech" => json!({"voice":"alloy"}),
+        "gemini-image" | "grok-image" | "venice-image" if min("resolutions").is_some() => {
+            json!({"resolution":min("resolutions")?})
+        }
+        "kling" => json!({"duration":3,"resolution":"480p"}),
+        "higgsfield" => json!({"duration":4,"resolution":"480p","generate_audio":false}),
+        "veo" => {
+            json!({"duration":min("durations")?,"resolution":min("resolutions")?,"generate_audio":false})
+        }
+        "meta-video" => json!({"duration":4}),
+        "firefly-image" => json!({"resolution":"1MP"}),
+        "replicate" => json!({"num_outputs":1}),
+        "bfl-image" => json!({"width":512,"height":512}),
+        "pixai-image" => json!({"width":512,"height":512,"batchSize":1}),
+        "uncensored-image" => json!({"image_width":256,"image_height":256}),
+        "grok-speech" => json!({"language":"en"}),
+        "deep-image" | "surplus-image" => json!({"n":1}),
+        "civitai" | "hf-image" => json!({"width":512,"height":512}),
+        "grok-image" | "gemini-image" | "venice-image" | "openrouter-image" | "deep-speech"
+        | "surplus-speech" | "venice-speech" => json!({}),
+        _ => return None,
+    };
+    Some((mode, params))
+}
+
+// The request is rebuilt on confirmation. Callers cannot substitute settings, media or text.
+fn preview(g: &Generation, name: &str, c: &Compat, row: &Model, id: Uuid) -> Result<Value> {
+    let (mode, parameters) = sample(row)
+        .ok_or_else(|| invalid("Choose a sample with this model's required inputs in Studio."))?;
+    row.require(mode)?;
+    let prompt = match mode {
+        "text-to-audio" => "Hello.",
+        "text-to-video" => "A blue ball rolls across a white floor.",
+        _ => "A blue circle on white.",
+    };
+    let value = json!({"request_id":id,"connection":name,"model":row.id,"mode":mode,"prompt":prompt,
+        "parameters":parameters,"wait":false,"filename_prefix":"access-test"});
+    let req = Request::parse_with_limits(Compat::from_serde(&value)?, c["adapter"] == "generator")?;
+    let effective = crate::services::media_request::effective_parameters(c, &row.id, &req)?;
+    if crate::router::typed(&Compat::from_serde(&effective)?)? != parameters {
+        return Err(invalid("A connection default would change the cost test."));
+    }
+    if c["adapter"] == "generator" {
+        crate::services::provider::preflight(c, row, &req, &effective, &g.config.value)?;
+    } else if c["adapter"] == "fal-queue"
+        && c["modelOverrides"][row.id.as_str()]
+            .get("falContract")
+            .is_none()
+    {
+        crate::services::media_request::preflight(&row.id, &req, &effective, &g.config.value)?;
+    } else {
+        return Err(invalid("Use a documented API connection for a cost test."));
+    }
+    Ok(value)
+}
+
+fn eligible(c: &Compat, model: &str) -> Result<Option<&'static Model>> {
+    if !crate::error::array(&c["configuredModels"])
+        .iter()
+        .any(|v| v["id"] == model)
+        || c["allowedModels"]
+            .as_array()
+            .is_some_and(|a| !a.iter().any(|id| id == model))
+        || c["deniedModels"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|id| id == model))
+    {
+        return Err(invalid("Select a model enabled on this connection."));
+    }
+    let provider = if c["adapter"] == "fal-queue" {
+        "fal"
+    } else {
+        c["provider"].as_str().unwrap_or("")
+    };
+    Ok(catalog::get()?.model(provider, model).ok())
+}
+
+fn expired() -> NumeraError {
+    NumeraError::new(
+        "permission_denied",
+        "This cost check expired, was used or changed. Run a new free check.",
+    )
+}
+
+pub async fn check(g: &Generation, args: &Value, cancel: &CancellationToken) -> Result<Value> {
+    let (name, c) = g.config.select(Some(required(args, "connection")?))?;
+    let model = opt(args, "model")?
+        .or_else(|| c["defaultModel"].as_str())
+        .ok_or_else(|| invalid("Select a model."))?;
+    let row = eligible(&c, model)?;
+    let mut result = json!({"connection":name,"model":model,"generation_verified":false,"submissions":0,
+        "docs":row.and_then(|r|catalog::get().ok()?.provider(&r.provider).ok()).map(|p|&p.docs),
+        "unit_usd":row.and_then(|m|m.limits["unit_usd"].as_f64())});
+    let pin = match snapshot_credentials(&c, &g.env, &g.runtime).await {
+        Ok(pin) => pin,
+        Err(error) => {
+            result["probe"] = json!({"access":"setup_required","error":error.code});
+            return Ok(result);
+        }
+    };
+    let observed =
+        tokio::time::timeout(Duration::from_secs(15), inspect(&pin, model, cancel)).await;
+    result["probe"] = match observed {
+        Ok(Ok(v)) => v,
+        Ok(Err(error)) => {
+            json!({"access":"failed","error":error.code,"http_status":error.http_status})
+        }
+        Err(_) => json!({"access":"failed","error":"request_timeout"}),
+    };
+    if cancel.is_cancelled() || result["probe"]["access"] == "failed" {
+        return Ok(result);
+    }
+    let id = Uuid::new_v4();
+    if let Some(row) = row
+        && let Ok(request) = preview(g, &name, &c, row, id)
+    {
+        let identity = connection_identity(&name, &pin)?;
+        let now = crate::time_utc::now_millis();
+        let ticket = json!({"connection":name,"model":model,"identity":identity,"created":now,
+            "preview":fingerprint(&Compat::from_serde(&request)?)?,"profile":fingerprint(&c)?});
+        private_files::write_new(
+            &managed_path(&g.runtime, "test", id)?,
+            ticket.to_string().as_bytes(),
+        )
+        .map_err(|_| NumeraError::storage())?;
+        result["test"] = json!({"test_id":id,"expires_after_seconds":900,"max_submissions":1,"request":request,
+            "notice":"One request may cost money. Check the provider's rate before confirming. The final price may vary."});
+    }
+    Ok(result)
+}
+
+pub fn consume(g: &Generation, args: &Value) -> Result<(Compat, String)> {
+    if args["confirm_cost"] != true || args.as_object().is_none_or(|o| o.len() != 2) {
+        return Err(invalid(
+            "Confirm the cost of this single request before running it.",
+        ));
+    }
+    let id = Uuid::parse_str(required(args, "test_id")?).map_err(|_| expired())?;
+    let path = managed_path(&g.runtime, "test", id)?;
+    let bytes = private_files::read_private(&path, 4096).map_err(|_| expired())?;
+    let ticket: Value = serde_json::from_slice(&bytes.0).map_err(|_| expired())?;
+    let age = crate::time_utc::now_millis()
+        .saturating_sub(ticket["created"].as_i64().ok_or_else(expired)?);
+    if !(0..900000).contains(&age) {
+        return Err(expired());
+    }
+    let (name, c) = g.config.select(Some(required(&ticket, "connection")?))?;
+    let row = eligible(&c, required(&ticket, "model")?)?.ok_or_else(expired)?;
+    let request = Compat::from_serde(&preview(g, &name, &c, row, id)?)?;
+    if ticket["profile"] != fingerprint(&c)? || ticket["preview"] != fingerprint(&request)? {
+        return Err(expired());
+    }
+    let identity = required(&ticket, "identity")?.to_owned();
+    // Only one concurrent consumer can unlink this immutable ticket. The receipt uses its UUID too.
+    fs::remove_file(path).map_err(|_| expired())?;
+    Ok((request, identity))
+}

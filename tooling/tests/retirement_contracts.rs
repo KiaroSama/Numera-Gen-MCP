@@ -461,3 +461,14 @@ fn historical_tooling_inventory_has_exactly_51_migrated_paths_including_five_pow
         assert!(inventory::tooling_hashes(&changed).is_err(), "{mutation}");
     }
 }
+
+#[test]
+fn comfy_optional_python_node_is_allowlisted_without_opening_other_paths() {
+    let original = manifest();
+    let allowed = "native/main.rs\0integrations/comfyui/__init__.py\0integrations/comfyui/numera_gen_node.py\0";
+    inventory::tooling_inventory(&original, allowed).unwrap();
+    let rejected = "integrations/comfyui/numera_gen_node.py\0scripts/stray.py\0";
+    assert!(inventory::tooling_inventory(&original, rejected).is_err());
+    let escaped = "integrations/comfyui/../stray.py\0";
+    assert!(inventory::tooling_inventory(&original, escaped).is_err());
+}

@@ -1,0 +1,241 @@
+[
+  {
+    "id": "novelai",
+    "name": "NovelAI",
+    "docs": "https://image.novelai.net/docs/",
+    "base": "https://image.novelai.net",
+    "credential": "bearer",
+    "probe": "user/subscription",
+    "note": "Start each request yourself. Keep character positions and reference order intact."
+  },
+  {
+    "id": "fal",
+    "name": "fal",
+    "docs": "https://fal.ai/models",
+    "base": "https://queue.fal.run",
+    "credential": "key",
+    "probe": "pricing",
+    "note": "Open the model page for its billing unit. A matching queue contract is required."
+  },
+  {
+    "id": "kling",
+    "name": "Kling AI",
+    "docs": "https://kling.ai/document-api/api/video/4-5-preview/text-to-video/create-text-to-video",
+    "base": "https://api-singapore.klingai.com",
+    "credential": "bearer",
+    "note": "Use an international API key. Converting a draft creates a new charge."
+  },
+  {
+    "id": "higgsfield",
+    "name": "Higgsfield",
+    "docs": "https://docs.higgsfield.ai/docs/models/cinema-studio-4/generate",
+    "base": "https://api.higgsfield.ai",
+    "credential": "key",
+    "note": "Use the API key pair as ID:secret. Studio credits and API billing are separate."
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "docs": "https://developers.openai.com/api/docs/guides/image-generation/",
+    "base": "https://api.openai.com/v1",
+    "credential": "bearer",
+    "probe": "models"
+  },
+  {
+    "id": "surplus",
+    "name": "Surplus Intelligence",
+    "docs": "https://www.surplusintelligence.ai/docs",
+    "base": "https://api.surplusintelligence.ai/v1",
+    "credential": "bearer",
+    "probe": "models"
+  },
+  {
+    "id": "deepinfra",
+    "name": "DeepInfra",
+    "docs": "https://docs.deepinfra.com/apis/image-generation",
+    "base": "https://api.deepinfra.com/v1",
+    "credential": "bearer"
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
+    "base": "https://openrouter.ai/api/v1",
+    "credential": "bearer",
+    "probe": "key",
+    "note": "Model limits cover the listed routes. A specific upstream endpoint can have tighter limits."
+  },
+  {
+    "id": "meta",
+    "name": "Meta Muse",
+    "docs": "https://dev.meta.ai/docs/media-generation",
+    "base": "https://api.meta.ai/v1",
+    "credential": "bearer"
+  },
+  {
+    "id": "comfyui",
+    "name": "ComfyUI",
+    "docs": "https://docs.comfy.org/development/comfyui-server/comms_routes",
+    "base": "http://127.0.0.1:8188",
+    "credential": "none",
+    "probe": "object_info",
+    "note": "Import a workflow in API format. Confirm model files and nodes on the local server."
+  },
+  {
+    "id": "google",
+    "name": "Google Gemini",
+    "docs": "https://ai.google.dev/gemini-api/docs/image-generation",
+    "base": "https://generativelanguage.googleapis.com/v1beta",
+    "credential": "x-goog-api-key",
+    "probe": "models"
+  },
+  {
+    "id": "vertex",
+    "name": "Google Cloud Vertex AI",
+    "docs": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/generate-videos-from-text",
+    "base": "https://aiplatform.googleapis.com/v1",
+    "credential": "bearer",
+    "note": "Supply the project ID and use a current OAuth access token."
+  },
+  {
+    "id": "flow",
+    "name": "Google Flow",
+    "docs": "https://labs.google/fx/tools/flow"
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face",
+    "docs": "https://huggingface.co/docs/inference-providers/tasks/text-to-image",
+    "base": "https://router.huggingface.co/hf-inference/models",
+    "credential": "bearer",
+    "note": "Confirm that HF Inference serves this exact task and model."
+  },
+  {
+    "id": "pixai",
+    "name": "PixAI",
+    "docs": "https://platform.pixai.art/en/docs/api-v2/image/createImage",
+    "base": "https://api.pixai.art/v2",
+    "credential": "bearer",
+    "probe": "size",
+    "note": "Requires API enrollment. Use media IDs from your own account."
+  },
+  {
+    "id": "venice",
+    "name": "Venice",
+    "docs": "https://docs.venice.ai/api-reference/endpoint/models/list",
+    "base": "https://api.venice.ai/api/v1",
+    "credential": "bearer",
+    "probe": "models",
+    "note": "Select a specific media type to check the catalog."
+  },
+  {
+    "id": "uncensored",
+    "name": "Uncensored.com",
+    "docs": "https://docs.uncensored.com/images/generation",
+    "base": "https://api.uncensored.com/api/v1",
+    "credential": "bearer",
+    "probe": "models"
+  },
+  {
+    "id": "civitai",
+    "name": "Civitai",
+    "docs": "https://developer.civitai.com/orchestration/guide/",
+    "base": "https://orchestration.civitai.com/v2",
+    "credential": "bearer",
+    "note": "Review the workflow and price in Buzz before running it."
+  },
+  {
+    "id": "civitai-red",
+    "name": "Civitai.red",
+    "docs": "https://civitai.red/"
+  },
+  {
+    "id": "lovart",
+    "name": "Lovart",
+    "docs": "https://www.lovart.ai/docs/export-your-assets/export-formats"
+  },
+  {
+    "id": "adobe",
+    "name": "Adobe Firefly",
+    "docs": "https://developer.adobe.com/firefly-services/docs/firefly-api/guides/",
+    "base": "https://firefly-api.adobe.io",
+    "credential": "bearer",
+    "note": "Requires an enterprise API client ID and an OAuth access token."
+  },
+  {
+    "id": "bfl",
+    "name": "Black Forest Labs",
+    "docs": "https://docs.bfl.ml/quick_start/get_started",
+    "base": "https://api.bfl.ai/v1",
+    "credential": "x-key"
+  },
+  {
+    "id": "xai",
+    "name": "xAI · Grok",
+    "docs": "https://docs.grok.com/developers/model-capabilities/images/generation",
+    "base": "https://api.grok.com/v1",
+    "credential": "bearer",
+    "probe": "models"
+  },
+  {
+    "id": "meshy",
+    "name": "Meshy",
+    "docs": "https://docs.meshy.ai/api/v2/quick-start",
+    "base": "https://api.meshy.ai/openapi/v2",
+    "credential": "bearer"
+  },
+  {
+    "id": "tripo",
+    "name": "Tripo",
+    "docs": "https://developers.tripo3d.ai/en/docs/generation-text-to-model/standard",
+    "base": "https://openapi.tripo3d.ai/v3",
+    "credential": "bearer"
+  },
+  {
+    "id": "ideogram",
+    "name": "Ideogram",
+    "docs": "https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6",
+    "base": "https://api.ideogram.ai",
+    "credential": "Api-Key"
+  },
+  {
+    "id": "elevenlabs",
+    "name": "ElevenLabs",
+    "docs": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
+    "base": "https://api.elevenlabs.io/v1",
+    "credential": "xi-api-key",
+    "probe": "models"
+  },
+  {
+    "id": "stability",
+    "name": "Stability AI",
+    "docs": "https://docs.stability.ai/api-reference/stable-audio-2/text-to-audio",
+    "base": "https://api.stability.ai",
+    "credential": "bearer"
+  },
+  {
+    "id": "replicate",
+    "name": "Replicate",
+    "docs": "https://replicate.com/docs/reference/http",
+    "base": "https://api.replicate.com/v1",
+    "credential": "bearer",
+    "probe": "account"
+  },
+  {
+    "id": "runway",
+    "name": "Runway",
+    "docs": "https://docs.dev.runwayml.com/",
+    "base": "https://api.dev.runwayml.com/v1",
+    "credential": "bearer"
+  },
+  {
+    "id": "midjourney",
+    "name": "Midjourney · Niji",
+    "docs": "https://www.midjourney.com/"
+  },
+  {
+    "id": "custom",
+    "name": "Custom provider",
+    "docs": "https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/docs/PROVIDERS.md"
+  }
+]

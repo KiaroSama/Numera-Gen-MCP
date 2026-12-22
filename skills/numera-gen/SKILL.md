@@ -1,89 +1,115 @@
 ---
 name: numera-gen
-description: Generate or edit still images, animated GIFs, videos, audio, video soundtracks or 3D meshes through an installed Numera Gen MCP connection; select explicit model modes, verify originals and recover existing jobs without duplicate submission.
+description: Route, plan, check, generate, or edit still images, animated GIFs, videos, audio, soundtracks, or 3D meshes through Numera Gen 2.0 (MCP, CLI, local web studio, or optional ComfyUI node) across 32 provider profiles with five creative handoff contracts and duplicate-free job recovery.
 ---
-# Numera Gen MCP workflow
+# Numera Gen 2.0 workflow
 
-Use the installed server's actual tool schemas. Version 1.0.0 exposes 13 tools: `health_check`,
-`list_connections`, `list_models`, `get_model_capabilities`, `generate_image`, `edit_image`,
-`get_job`, `list_jobs`, `cancel_job`, `list_outputs`, `get_output_info`, `generate_media`, and
-`get_media_output_info`. Historical releases expose fewer tools (`0.2.0` has ten image tools;
-`0.3.0` to `0.5.0` have twelve). The server works without this optional skill. Loading these
-instructions grants no provider, filesystem, or cost permission.
+Use the installed `Numera-Gen` server's actual tool schemas. Version **2.0.0** exposes **20 tools**
+shared across MCP (`bridge` / `http`), CLI (`Numera-Gen call TOOL`), and the loopback web studio
+(`Numera-Gen studio`):
 
-1. Call `list_connections`, `list_models`, and `get_model_capabilities` for the selected destination
-   and model. Separate configured `outputTypes` and `modes`, documented capability, implemented
-   forwarding, and account entitlement. Proceed only when the exact operation and required input
-   roles are supported.
-2. Establish user authorization for the operation, destination, approved references, and cost ceiling.
-   Keep the host chat model unchanged and send private inputs only to the approved destination.
-3. Keep one `request_id` per logical operation and its effective inputs:
+- **Router and planning (7):** `router_catalog`, `plan_generation`, `configure_connection`,
+  `check_route`, `confirm_test`, `cleanup_storage`, `plan_handoff`
+- **Discovery and readiness (4):** `health_check`, `list_connections`, `list_models`,
+  `get_model_capabilities`
+- **Generation, editing, and recovery (9):** `generate_image`, `edit_image`, `generate_media`,
+  `get_media_output_info`, `get_job`, `cancel_job`, `list_jobs`, `list_outputs`, `get_output_info`
+
+Historical releases expose fewer tools (`1.0.0`: 13; `0.3.0` to `0.5.0`: 12; `0.2.0`: 10). The
+server runs without this optional skill. Loading these instructions grants no provider, filesystem,
+or cost permission.
+
+## Standard workflow
+
+1. **Discover without billing:** call `router_catalog` (filter by `provider`, `mode`, `query`, or
+   `available_only`), `list_connections`, `list_models`, and `get_model_capabilities`. Separate
+   packaged catalog entries, configured connections, API forwarding, website-only features, and
+   account entitlement. Each provider keeps its own sourced limits (for example, Google Nano Banana
+   supports up to `8K`, while Venice Nano Banana caps at `4K`).
+2. **Plan before spending:** call `plan_generation` with the intended prompt, optional typed
+   references/masks, and explicit or `auto` mode. Verify the resolved mode, exact destination,
+   required input roles, reference ceiling, and price uncertainty. Never drop a mask or reference
+   silently, and never switch accounts or billable routes implicitly.
+3. **Check access safely:** call `check_route` for free read-only probes (`models`, `key`, `pricing`,
+   `object_info`, `user/subscription`, `account`, or `size`). A real paid probe requires the
+   returned single-use `test_id` passed explicitly to `confirm_test` with `confirm_cost: true`.
+4. **Submit once with a stable `request_id`:**
    - Still images and animated GIFs: call `generate_image` or `edit_image` with explicit native
      settings and typed `reference_images` (`output_id`, `path`, `url`, or `data_url`).
    - Video, audio, video-to-audio, and 3D: call `generate_media` with the exact `model`, `mode`,
-     endpoint `parameters`, and typed `references` carrying `kind`, `role`, and one source.
-   - Long-running operations emit MCP `notifications/progress` updates when the client supplies a
-     `progressToken`. `openai-responses` and `gemini-interactions` also accept `wait: false` for
-     non-blocking background job creation while keeping `store: false`.
-   - Unsupported modes, formats, references, or mask forwarding must refuse before submission rather
-     than dropping inputs or silently converting or uploading.
-4. Submit once. After a timeout, disconnect, `running`, or `outcome_unknown` receipt, inspect
-   `list_jobs` or `get_job` with `refresh: false` first, then refresh only the existing owned job.
-   An unknown outcome never authorizes resubmission with a fresh ID, paid fallback, or a different
-   provider. `cancel_job` separates stopping local waiting from upstream cancellation or refund; any
-   new submission requires fresh authorization.
-5. Inspect receipt `status`, `outputs`, `deviations`, and `errors`. Call `get_output_info` for images
-   and animated GIFs, or `get_media_output_info` for typed media originals. Report actual MIME, bytes,
-   SHA-256, and format metadata. Originals are preserved byte-for-byte without resizing or re-encoding.
-   Structural validation does not prove semantic quality, smooth animation, or playback rendering.
+     endpoint `parameters`, and typed `references` (`kind`, `role`, one source).
+   - Long-running operations emit MCP `notifications/progress` when a `progressToken` is supplied.
+     `openai-responses` and `gemini-interactions` accept `wait: false` while keeping `store: false`.
+   - Unsupported modes, formats, references, or mask forwarding refuse before network transfer.
+5. **Recover without duplicating charges:** after a timeout, disconnect, `running`, or
+   `outcome_unknown` receipt, call `list_jobs` or `get_job` with `refresh: false` first, then
+   refresh only the existing owned job. An unknown outcome never authorizes a fresh `request_id`,
+   paid fallback, or provider switch. `cancel_job` separates stopping local waiting from upstream
+   cancellation or refund.
+6. **Verify original bytes:** call `get_output_info` (images/GIFs) or `get_media_output_info`
+   (video/audio/3D). Report actual MIME, byte count, SHA-256, and measured metadata. Originals are
+   saved byte-for-byte without resizing or re-encoding. Structural checks do not prove artistic
+   quality, smooth animation, or playback rendering.
 
-## Animated GIF generation and editing
+## Surface parity
 
-Models that support OpenAI animated GIF output (such as `gpt-image-2.6-sunburst` and
-`gpt-image-2.6-flare`) accept `output_format: "gif"` on both `generate_image` and `edit_image`:
+- **Human web studio:** `Numera-Gen studio` opens a loopback-only English workspace with a one-time
+  session URL, Host/Origin/CSRF checks, CSP `form-action`, bounded multipart uploads, camera/lighting
+  controls for studio models (such as Higgsfield Cinema Studio 4.0 and Kling 4.5 Preview), and
+  SHA-256-verified downloads. It makes zero outbound requests on page load.
+- **CLI JSON:** `Numera-Gen call TOOL` reads a UTF-8 JSON object from stdin and writes the same
+  structured result as MCP.
+- **MCP:** `Numera-Gen bridge` (stdio) or `Numera-Gen http` (loopback Streamable HTTP).
+- **Storage hygiene:** `cleanup_storage` previews and removes only expired disposable scratch files
+  inside `.runtime/temp` and `.runtime/cache`, leaving outputs, active receipts, and recovery files
+  untouched.
 
-- `frame_count`: optional integer `2` to `16` (upstream default `9`).
-- `frame_duration_ms`: optional integer `20` to `2000` milliseconds per frame (upstream default `200`,
-  rounded to 10 ms).
-- `size`: `"auto"` or `WIDTHxHEIGHT` with dimensions divisible by 16 within the model's GIF pixel
-  budget.
-- Do not combine `output_format: "gif"` with streaming, partial images, masks, or `output_compression`.
-- Multi-frame `GIF87a` and `GIF89a` bytes are preserved untouched. If an upstream or gateway drops
-  `output_format` and returns PNG instead, Numera saves the original bytes, marks the receipt
-  `partial`, and records the format deviation rather than relabeling the file as GIF.
+## Five creative handoff profiles (`plan_handoff`)
 
-## Image-specific edits
+Use `plan_handoff` to check source fidelity before any downstream import (zero generation or file
+mutation performed by the planner):
 
-- Watermark removal or local region edits: preserve the original and call `edit_image` with a clear
-  prompt, approved `reference_images`, and `edit_region: {x, y, width, height}` on the first image.
-  Verify actual dimensions and native mask support before submission; never guess coordinates or
-  switch providers. Edit only images the user owns or has permission to modify.
-- Comic translation: pass `target_language` to request in-image text replacement rather than separate
-  chat text.
-- Model-based upscaling: pass `upscale: true` with one approved reference and a larger numeric `size`
-  on a route that supports both references and that native size.
+- `comic-builder`: reserves reference slots (capped at 5), keeps binding order, checks pixel/byte
+  budgets (`48 MP` / `128 MiB`).
+- `comic-colorizer`: reserves slot 1 for the canonical page, keeps label rasters local, enforces
+  `33.5 MP` / `128 MiB`, supports local binary-mask `pixel_check`.
+- `revayat-comic`: prepares `clean` or `lettered` (`Persian`) crops across 0–4 zones with even
+  sheet geometry, context pixels (`120–240`), and feathering (`4–6`).
+- `revayat-novel`: binds `block_id` and `asset_id` for PNG placements (`16 MP` / `128 MiB`) and
+  optional local binary grayscale `pixel_check` (`0` = protected, `255` = editable).
+- `revayat-scientific`: extracts original PDF figure coordinates in displayed points with minimum
+  pixel bounds (`72–2400 DPI`, `50 MP` cap); generation is disabled for extracted originals.
 
-## Supported media modes and format limits
+## Animated GIF and image-specific edits
 
-Explicit output kinds are `image`, `video`, `audio`, and `3d` (text prompts and transcripts are not
-binary output kinds). Built-in `fal-queue` endpoints (direct `https://queue.fal.run` or via an
-OmniRoute `/v1/fal` gateway) and opt-in `modelOverrides.<id>.falContract` definitions cover all 11
-modes:
+- OpenAI animated GIFs (`output_format: "gif"` on `generate_image` / `edit_image`): optional
+  `frame_count` (`2–16`), `frame_duration_ms` (`20–2000`), `size` (`"auto"` or `WIDTHxHEIGHT`
+  divisible by 16). Do not combine with streaming, partial images, masks, or `output_compression`.
+  If an upstream returns PNG instead, Numera preserves the original bytes, marks `partial`, and
+  records the format deviation.
+- Local region edits (`edit_region: {x, y, width, height}`), in-image translation
+  (`target_language`), and model-based upscaling (`upscale: true`) require verified native support
+  on the chosen route before submission.
 
-- Image: `text-to-image` (`fal-ai/flux/dev`), `image-to-image` (`fal-ai/flux/dev/image-to-image`)
-- Video: `text-to-video` (`fal-ai/kling-video/v2.5-turbo/pro/text-to-video`), `image-to-video`
-  (`fal-ai/kling-video/v2.1/standard/image-to-video`), `video-to-video` (`fal-ai/cogvideox-5b/video-to-video`,
-  `fal-ai/mmaudio-v2`)
-- Audio and soundtrack: `text-to-audio` (`fal-ai/stable-audio`), `audio-to-audio`
-  (`fal-ai/stable-audio-25/audio-to-audio`), `video-to-audio` (`fal-ai/mmaudio-v2`, producing a muxed
-  MP4 with video and audio tracks)
-- 3D: `text-to-3d` (`fal-ai/hunyuan3d-v3/text-to-3d`, `fal-ai/hyper3d/rodin`), `image-to-3d`
-  (`fal-ai/trellis`, `fal-ai/hyper3d/rodin`), `3d-to-3d` (`fal-ai/trellis-2/retexture`)
+## Optional ComfyUI integration
 
-Original-byte validation covers PNG, JPEG, WebP, single-frame and animated `GIF87a`/`GIF89a`, WAV
-(PCM, IEEE-float, and `WAVE_FORMAT_EXTENSIBLE`), self-contained non-fragmented MP4 (visual track plus
-optional `mp4a` AAC or `Opus` audio track), and self-contained GLB 2.0 meshes (including safe Khronos
-material/texture extensions). Models may return multiple roles (such as meshes plus preview images or
-textures); account for every saved and failed item rather than reporting `partial` as complete. Keep
-credentials out of tool arguments, respect configured input roots, and do not equate catalog or health
-checks with live generation or GPU execution.
+`integrations/comfyui/` provides a small Python custom node for ComfyUI that invokes the local
+`Numera-Gen call TOOL` binary (`shell=False`, stdin JSON), preserves every tensor item in `[B,H,W,C]`
+batches separately, maps masks using inverted alpha, validates owned output paths, and blocks
+recursive routing back into a `comfyui` connection or `workflow` model.
+
+## Supported media modes and formats
+
+All 11 modes (`text-to-image`, `image-to-image`, `text-to-video`, `image-to-video`,
+`video-to-video`, `text-to-audio`, `audio-to-audio`, `video-to-audio`, `text-to-3d`, `image-to-3d`,
+`3d-to-3d`) plus route-specific `audio-to-video` and `video-to-image` entries are modeled across 32
+provider profiles (including NovelAI V5, fal, Kling 4.5 Preview, Higgsfield Cinema Studio 4.0,
+OpenAI, Surplus Intelligence, DeepInfra, OpenRouter, Meta Muse, ComfyUI, Google Gemini/Vertex,
+Hugging Face, PixAI Tsubaki.3, Venice, Uncensored.com, Civitai, Adobe Firefly, Black Forest Labs,
+xAI/Grok, Meshy, Tripo, Ideogram, ElevenLabs, Stability AI, Replicate, Runway, and manual-only
+dispositions for Google Flow, Civitai.red, Lovart, and Midjourney/Niji).
+
+Validated formats: PNG, JPEG, WebP, single-frame and animated `GIF87a`/`GIF89a`, WAV (PCM, IEEE-float,
+`WAVE_FORMAT_EXTENSIBLE`), non-fragmented MP4 (visual plus optional `mp4a` AAC or `Opus` audio),
+and self-contained GLB 2.0 meshes. Keep credentials out of tool arguments and never equate catalog
+listings or free probes with live generation or GPU readiness.

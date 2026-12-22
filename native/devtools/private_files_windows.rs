@@ -29,6 +29,12 @@ struct AceHeader {
     flags: u8,
     size: u16,
 }
+#[repr(C)]
+struct AccessAllowedAce {
+    header: AceHeader,
+    mask: u32,
+    sid_start: u32,
+}
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LocalFree(memory: Handle) -> Handle;
@@ -285,8 +291,11 @@ impl Security {
                     return Err(io::Error::last_os_error());
                 }
                 let header = unsafe { &*ace.cast::<AceHeader>() };
-                if header.kind == 0 && header.size >= 16 {
-                    let sid = unsafe { ace.cast::<u8>().add(8).cast() };
+                if header.kind == 0
+                    && usize::from(header.size) >= std::mem::size_of::<AccessAllowedAce>()
+                {
+                    let allowed = ace.cast::<AccessAllowedAce>();
+                    let sid = unsafe { ptr::addr_of_mut!((*allowed).sid_start) }.cast();
                     allow = true;
                     if unsafe { EqualSid(sid, user.sid()) } == 0 {
                         owner_only = false;

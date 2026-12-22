@@ -15,7 +15,12 @@ pub const ASSETS: &[&str] = &[
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "README.md",
-    ".env.example",
+    "docs/STUDIO.md",
+    "docs/PROVIDERS.md",
+    "skills/numera-gen/SKILL.md",
+    "integrations/comfyui/__init__.py",
+    "integrations/comfyui/numera_gen_node.py",
+    "integrations/comfyui/README.md",
     "schemas/config.schema.json",
     "schemas/simple-config.schema.json",
     "schemas/image-request.schema.json",
@@ -208,14 +213,15 @@ pub fn validate_entries(
     } else {
         ""
     };
-    let binary = format!("bin/numera-gen-mcp{suffix}");
-    let developer = format!("bin/numera-dev{suffix}");
+    let binary = format!("bin/Numera-Gen{suffix}");
     if entries.get(&binary).map(|v| sha(v)).as_deref() != Some(manifest.binary_sha256.as_str())
-        || !entries.contains_key(&developer)
+        || entries
+            .keys()
+            .any(|name| name.starts_with("bin/") && *name != binary)
         || entries.get("docs/assets/logo.png").map(Vec::as_slice)
             != Some(numera_gen_mcp::build_identity::LOGO)
     {
-        return Err(fail("Distribution binary, developer tool or logo differs."));
+        return Err(fail("Distribution binary or logo differs."));
     }
     serde_json::from_slice(bytes).map_err(|_| fail("Invalid manifest JSON."))
 }
@@ -373,7 +379,7 @@ pub fn stage(context: &Context, target: &str) -> io::Result<()> {
         if original["archive"] != name
             || original["archive_sha256"] != sha(&bytes)
             || original["unsigned_binary_sha256"]
-                != sha(&entries[&format!("bin/numera-gen-mcp{suffix}")])
+                != sha(&entries[&format!("bin/Numera-Gen{suffix}")])
         {
             return Err(fail(
                 "Signing download differs from original executed package bytes.",
@@ -436,12 +442,10 @@ pub fn prepare(context: &Context, target: &str, intermediate: bool) -> io::Resul
         ""
     };
     let mut entries = BTreeMap::new();
-    for name in ["numera-gen-mcp", "numera-dev"] {
-        entries.insert(
-            format!("bin/{name}{suffix}"),
-            crate::cargo_output::read(context, name)?,
-        );
-    }
+    entries.insert(
+        format!("bin/Numera-Gen{suffix}"),
+        crate::cargo_output::read(context, "Numera-Gen")?,
+    );
     for name in ASSETS {
         entries.insert(
             (*name).to_owned(),
@@ -454,7 +458,7 @@ pub fn prepare(context: &Context, target: &str, intermediate: bool) -> io::Resul
     }
     collect(&licenses, &licenses, &mut entries)?;
     let source = context.source_sha()?;
-    let binary = format!("bin/numera-gen-mcp{suffix}");
+    let binary = format!("bin/Numera-Gen{suffix}");
     let manifest = json!({"version":VERSION,"target":target,"source_sha":source,"publisher":"KiaroSama",
         "binary_sha256":sha(&entries[&binary]),"files":entries.iter().map(|(name,bytes)|json!({"path":name,"bytes":bytes.len(),"sha256":sha(bytes)})).collect::<Vec<_>>()});
     let mut bytes =

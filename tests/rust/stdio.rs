@@ -21,12 +21,12 @@ impl Host {
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("caller")).unwrap();
         let name = if cfg!(windows) {
-            "numera-gen-mcp.exe"
+            "Numera-Gen.exe"
         } else {
-            "numera-gen-mcp"
+            "Numera-Gen"
         };
         let executable = root.join("bin").join(name);
-        std::fs::copy(env!("CARGO_BIN_EXE_numera-gen-mcp"), &executable).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_Numera-Gen"), &executable).unwrap();
         std::fs::write(root.join("config.local.json"),json!({"schemaVersion":1,"defaultConnection":"offline","outputDir":root.join("outputs"),"stateDir":root.join("state"),"logging":{"directory":root.join("logs")},"connections":{"offline":{"adapter":"openai-images","baseUrl":"https://invalid.example/v1","auth":{"type":"none"},"configuredModels":[{"id":"opaque/image","name":"Offline"}]}}}).to_string()).unwrap();
         let mut command = Command::new(executable);
         command
@@ -100,7 +100,7 @@ fn bridge_runs_without_launcher_from_foreign_cwd_and_closes_on_eof() {
     let tools = response["result"]["tools"]
         .as_array()
         .expect("twelve tools");
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 20);
     for name in [
         "health_check",
         "list_connections",
@@ -114,6 +114,13 @@ fn bridge_runs_without_launcher_from_foreign_cwd_and_closes_on_eof() {
         "get_output_info",
         "generate_media",
         "get_media_output_info",
+        "router_catalog",
+        "plan_generation",
+        "configure_connection",
+        "check_route",
+        "confirm_test",
+        "cleanup_storage",
+        "plan_handoff",
     ] {
         assert!(tools.iter().any(|t| t["name"] == name));
     }

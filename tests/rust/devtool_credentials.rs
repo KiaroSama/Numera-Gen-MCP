@@ -11,7 +11,7 @@ fn invoke(
     root: &Path,
     args: &[OsString],
 ) -> numera_gen_mcp::devtools::supervisor::Outcome {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_numera-dev"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_Numera-Gen"));
     command.current_dir(root).env_clear().args(args);
     for key in [
         "PATH",

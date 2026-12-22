@@ -429,12 +429,12 @@ fn scenario(phase: &str) {
         db.execute_batch("DROP TRIGGER reject_literal_crash_output")
             .unwrap();
     }
-    let clock = Arc::new(AtomicI64::new(chrono::Utc::now().timestamp_millis()));
+    let clock = Arc::new(AtomicI64::new(numera_gen_mcp::time_utc::now_millis()));
     let lease_clock = Arc::clone(&clock);
     let store =
         Store::open_with_lease_clock(&state, move || lease_clock.load(Ordering::SeqCst)).unwrap();
     clock.store(
-        chrono::Utc::now().timestamp_millis() + Store::LEASE_MS + 1,
+        numera_gen_mcp::time_utc::now_millis() + Store::LEASE_MS + 1,
         Ordering::SeqCst,
     );
     runtime.block_on(async {

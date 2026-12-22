@@ -80,8 +80,7 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
         let name = request.name.as_ref();
-        let definition = self
-            .tools
+        self.tools
             .iter()
             .find(|t| t.name == name)
             .ok_or_else(|| ErrorData::invalid_params("Unknown tool name.", None))?;
@@ -127,27 +126,16 @@ impl ServerHandler for Handler {
         });
         let mut return_mode = String::from("files");
         let action = async {
-            if !matches!(name, "generate_image" | "edit_image")
-                && args.as_object().is_some_and(|a| {
-                    a.keys().any(|key| {
-                        !definition.input_schema["properties"]
-                            .as_object()
-                            .is_some_and(|p| key.as_str().is_some_and(|key| p.contains_key(key)))
-                    })
-                })
-            {
-                return Err(NumeraError::new(
-                    "invalid_input",
-                    "Tool arguments do not match the public schema.",
-                ));
-            }
             let snapshot = self.application.current()?;
             return_mode = snapshot.config.value["returnMode"]
                 .as_str()
                 .unwrap_or("files")
                 .into();
             if let Some(reporter) = &progress
-                && matches!(name, "generate_image" | "edit_image" | "generate_media")
+                && matches!(
+                    name,
+                    "generate_image" | "edit_image" | "generate_media" | "confirm_test"
+                )
             {
                 reporter.report("Submitting request").await;
             }
@@ -156,7 +144,10 @@ impl ServerHandler for Handler {
                 .call_snapshot(snapshot, name, args.clone(), &context.ct)
                 .await;
             if let Some(reporter) = &progress
-                && matches!(name, "generate_image" | "edit_image" | "generate_media")
+                && matches!(
+                    name,
+                    "generate_image" | "edit_image" | "generate_media" | "confirm_test"
+                )
                 && result.is_ok()
             {
                 reporter.report("Finalizing").await;
@@ -175,7 +166,11 @@ impl ServerHandler for Handler {
             }
         };
         let mut content = Vec::new();
-        if matches!(name, "generate_image" | "edit_image" | "generate_media") && !failed {
+        if matches!(
+            name,
+            "generate_image" | "edit_image" | "generate_media" | "confirm_test"
+        ) && !failed
+        {
             let outputs = crate::error::array(&value["outputs"]).to_vec();
             let previews =
                 args["return_mode"].as_str().unwrap_or(&return_mode) == "files_and_preview";
@@ -185,7 +180,9 @@ impl ServerHandler for Handler {
                     Resource::new(
                         format!(
                             "{}://outputs/{id}",
-                            if name == "generate_media" {
+                            if matches!(name, "generate_media" | "confirm_test")
+                                || value["operation"] == "media"
+                            {
                                 "numera-gen"
                             } else {
                                 "numera-image"
@@ -241,8 +238,10 @@ impl ServerHandler for Handler {
         }
         content.insert(0, ContentBlock::text(value.to_string()));
         let failed = failed
-            || (matches!(name, "generate_image" | "edit_image" | "generate_media")
-                && matches!(value["status"].as_str(), Some("failed" | "outcome_unknown")));
+            || (matches!(
+                name,
+                "generate_image" | "edit_image" | "generate_media" | "confirm_test"
+            ) && matches!(value["status"].as_str(), Some("failed" | "outcome_unknown")));
         let mut result = if failed {
             CallToolResult::error(content)
         } else {

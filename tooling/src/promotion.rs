@@ -124,7 +124,7 @@ pub fn verify_intermediate(artifact: &Value, job: &Value, identity: &Value) -> i
     let time = |value: &Value| {
         value
             .as_str()
-            .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+            .and_then(numera_gen_mcp::time_utc::parse_rfc3339)
             .ok_or_else(|| fail("Original artifact/job timestamp missing."))
     };
     let created = time(&artifact["created_at"])?;
@@ -168,7 +168,8 @@ pub fn package_digest(logs: &[u8], name: &str) -> io::Result<String> {
         let Some((timestamp, message)) = line.split_once(' ') else {
             continue;
         };
-        if chrono::DateTime::parse_from_rfc3339(timestamp).is_err() || !message.starts_with('{') {
+        if numera_gen_mcp::time_utc::parse_rfc3339(timestamp).is_none() || !message.starts_with('{')
+        {
             continue;
         }
         let Ok(row) = ledger::parse(message.as_bytes()) else {
@@ -507,8 +508,7 @@ pub(crate) fn verify_prepared(context: &Context, target: &str) -> io::Result<()>
     };
     if entries != original
         || receipt["archive_sha256"] != sha(&bytes)
-        || receipt["unsigned_binary_sha256"]
-            != sha(&entries[&format!("bin/numera-gen-mcp{suffix}")])
+        || receipt["unsigned_binary_sha256"] != sha(&entries[&format!("bin/Numera-Gen{suffix}")])
     {
         return Err(fail(
             "Prepared signing tree is not the original executed intermediate.",

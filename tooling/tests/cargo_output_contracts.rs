@@ -44,17 +44,16 @@ fn trusted_cargo_output_accepts_real_hardlinks_without_weakening_package_reader(
     let original = fixture.0.join("target/release/deps/compiler-original");
     let bytes = b"inert source-bound compiler output, never executed";
     fs::write(&original, bytes).unwrap();
-    fs::hard_link(&original, fixture.file("numera-gen-mcp")).unwrap();
-    fs::copy(&original, fixture.file("numera-dev")).unwrap();
+    fs::hard_link(&original, fixture.file("Numera-Gen")).unwrap();
     let context = fixture.context();
+    assert_eq!(cargo_output::read(&context, "Numera-Gen").unwrap(), bytes);
+    assert!(read_regular(&fixture.file("Numera-Gen"), 1024).is_err());
+    assert!(cargo_output::read(&context, "numera-dev").is_err());
+    fs::remove_file(fixture.file("Numera-Gen")).unwrap();
+    fs::copy(&original, fixture.file("Numera-Gen")).unwrap();
+    assert_eq!(cargo_output::read(&context, "Numera-Gen").unwrap(), bytes);
     assert_eq!(
-        cargo_output::read(&context, "numera-gen-mcp").unwrap(),
-        bytes
-    );
-    assert!(read_regular(&fixture.file("numera-gen-mcp"), 1024).is_err());
-    assert_eq!(cargo_output::read(&context, "numera-dev").unwrap(), bytes);
-    assert_eq!(
-        read_regular(&fixture.file("numera-dev"), 1024).unwrap(),
+        read_regular(&fixture.file("Numera-Gen"), 1024).unwrap(),
         bytes
     );
     assert_eq!(fs::read(original).unwrap(), bytes);
@@ -67,14 +66,14 @@ fn trusted_cargo_output_rejects_arbitrary_names_missing_and_nonregular_targets()
     for name in [
         "",
         "numera-task",
-        "../numera-gen-mcp",
-        "numera-gen-mcp/extra",
+        "../Numera-Gen",
+        "Numera-Gen/extra",
         "NUMERA-DEV",
     ] {
         assert!(cargo_output::read(&context, name).is_err(), "{name}");
     }
-    assert!(cargo_output::read(&context, "numera-gen-mcp").is_err());
-    fs::create_dir(fixture.file("numera-gen-mcp")).unwrap();
-    assert!(cargo_output::read(&context, "numera-gen-mcp").is_err());
-    assert!(read_regular(&fixture.file("numera-gen-mcp"), 1024).is_err());
+    assert!(cargo_output::read(&context, "Numera-Gen").is_err());
+    fs::create_dir(fixture.file("Numera-Gen")).unwrap();
+    assert!(cargo_output::read(&context, "Numera-Gen").is_err());
+    assert!(read_regular(&fixture.file("Numera-Gen"), 1024).is_err());
 }

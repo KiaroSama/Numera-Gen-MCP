@@ -115,6 +115,7 @@ pub fn job(handle: &fal::Handle) -> Result<Value> {
 pub async fn request_until(
     connection: &Value,
     headers: &HashMap<String, String>,
+    proxy_auth: Option<&str>,
     wire: Operation<'_>,
     cancel: &CancellationToken,
     cancellation: bool,
@@ -138,10 +139,26 @@ pub async fn request_until(
     };
     let operation = async {
         if cancellation {
-            api::request_statuses(connection, &headers, wire, cancel, 1024 * 1024, &[400, 404])
-                .await
+            api::request_statuses_with_proxy(
+                connection,
+                &headers,
+                proxy_auth,
+                wire,
+                cancel,
+                1024 * 1024,
+                &[400, 404],
+            )
+            .await
         } else {
-            api::request(connection, &headers, wire, cancel, 16 * 1024 * 1024).await
+            api::request_with_proxy(
+                connection,
+                &headers,
+                proxy_auth,
+                wire,
+                cancel,
+                16 * 1024 * 1024,
+            )
+            .await
         }
     };
     let response = tokio::time::timeout_at(deadline, operation)

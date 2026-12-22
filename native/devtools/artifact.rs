@@ -224,11 +224,14 @@ pub fn verify(directory: &Path) -> Result<Prepared> {
         return Err(invalid());
     }
     // Historical signed releases keep their authenticated old filename; no bytes are rewritten.
+    let previous = manifest.version.starts_with("0.") || manifest.version.starts_with("1.");
     let binary = match (manifest.version.as_str(), cfg!(windows)) {
         ("0.1.0" | "0.2.0", true) => "bin/numera-image-gen-mcp.exe",
         ("0.1.0" | "0.2.0", false) => "bin/numera-image-gen-mcp",
-        (_, true) => "bin/numera-gen-mcp.exe",
-        (_, false) => "bin/numera-gen-mcp",
+        (_, true) if previous => "bin/numera-gen-mcp.exe",
+        (_, false) if previous => "bin/numera-gen-mcp",
+        (_, true) => "bin/Numera-Gen.exe",
+        (_, false) => "bin/Numera-Gen",
     };
     let mut names = HashSet::new();
     let mut total = 0u64;
@@ -239,13 +242,16 @@ pub fn verify(directory: &Path) -> Result<Prepared> {
         if !names.insert(member.path.to_lowercase())
             || !hex(&member.sha256, 64)
             || member.bytes > MAX_BYTES
-            || member.path.starts_with('.') && member.path != ".env.example"
+            || (!previous && member.path.starts_with("bin/") && member.path != binary)
+            || member.path.starts_with('.') && !(previous && member.path == ".env.example")
             || ![
                 "bin",
                 "docs",
                 "schemas",
                 "examples",
                 "licenses",
+                "integrations",
+                "skills",
                 "README.md",
                 "LICENSE",
                 "THIRD_PARTY_NOTICES.md",

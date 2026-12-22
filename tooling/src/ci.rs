@@ -215,9 +215,9 @@ pub fn stable(context: &Context) -> io::Result<()> {
         &mut failures,
     );
     let executable = context.relative(if cfg!(windows) {
-        "target/release/numera-gen-mcp.exe"
+        "target/release/Numera-Gen.exe"
     } else {
-        "target/release/numera-gen-mcp"
+        "target/release/Numera-Gen"
     })?;
     if let Err(error) = crate::acceptance::sdk(context, &executable, "release") {
         context.logger.log(
