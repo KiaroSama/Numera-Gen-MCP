@@ -10,7 +10,7 @@
 !/.agents/plugins/
 /.agents/plugins/*
 !/.agents/plugins/marketplace.json
-/.opencode/plugins/numera-hook-maker-bridge/
+/.opencode/
 /.cargo/
 /data/
 /config/router.json

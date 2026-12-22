@@ -754,8 +754,9 @@ Maintained by [KiaroSama](https://github.com/KiaroSama) (`Kiaro.Sama.Dev@gmail.c
 
 ## License
 
-Numera Gen MCP is licensed under **GPL-3.0-or-later**. See the complete [LICENSE](LICENSE) text for
-terms and warranty disclaimers; third-party notices live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Numera Gen MCP is licensed under **GPL-3.0-or-later**,
+either version 3 of the License, or (at your option) any later version.
+See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Donate
 

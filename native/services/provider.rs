@@ -254,3 +254,232 @@ pub async fn refresh(
     .await
     .map_err(|_| media_wire::deadline_error())?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::media_request::Reference as InputRef;
+    use serde_json::json as sjson;
+
+    #[test]
+    fn lookup_and_preflight_validate_generator_models() {
+        let conn = json!({
+            "adapter": "generator",
+            "provider": "openai",
+            "configuredModels": [{"id": "gpt-image-2"}]
+        });
+        let row = lookup(&conn, "gpt-image-2").unwrap();
+        assert!(lookup(&conn, "missing").is_err());
+        let non_gen = json!({"adapter":"fal-queue","configuredModels":[{"id":"gpt-image-2"}]});
+        assert!(lookup(&non_gen, "gpt-image-2").is_err());
+
+        let req = Request {
+            request_id: Some("r1".into()),
+            connection: None,
+            model: Some("gpt-image-2".into()),
+            mode: "text-to-image".into(),
+            prompt: Some("cat".into()),
+            parameters: sjson!({}),
+            references: vec![],
+            wait: true,
+            output_subdirectory: None,
+            filename_prefix: None,
+        };
+        assert!(
+            preflight(
+                &conn,
+                row,
+                &req,
+                &sjson!({}),
+                &json!({"files":{"maxReferences":4}})
+            )
+            .is_ok()
+        );
+
+        let too_many = Request {
+            references: vec![InputRef {
+                kind: Kind::Image,
+                role: "image".into(),
+                path: None,
+                output_id: None,
+                url: Some("https://example.com/a.png".into()),
+                data_url: None,
+            }],
+            ..req
+        };
+        assert!(
+            preflight(
+                &conn,
+                row,
+                &too_many,
+                &sjson!({}),
+                &json!({"files":{"maxReferences":0}})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn geometry_checks_mask_kling_adobe_director_and_durations() {
+        let info = |kind: Kind, mime: &str, meta: serde_json::Value| Inspected {
+            kind,
+            mime: mime.into(),
+            format: "png".into(),
+            metadata: meta,
+        };
+        let mk_model = |provider: &str, id: &str, engine: &str| Model {
+            provider: provider.into(),
+            id: id.into(),
+            name: id.into(),
+            modes: vec!["image-to-video".into()],
+            engine: engine.into(),
+            limits: sjson!({}),
+            note: None,
+        };
+
+        // Mask dimension & MIME check
+        let mut g = Geometry::default();
+        let om = mk_model("openai", "gpt-image-2", "openai-image");
+        g.check(
+            &om,
+            &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
+            "image",
+            100,
+        )
+        .unwrap();
+        assert!(
+            g.check(
+                &om,
+                &info(
+                    Kind::Image,
+                    "image/jpeg",
+                    sjson!({"width":512,"height":512})
+                ),
+                "mask",
+                100
+            )
+            .is_err()
+        );
+        assert!(
+            g.check(
+                &om,
+                &info(Kind::Image, "image/png", sjson!({"width":256,"height":256})),
+                "mask",
+                100
+            )
+            .is_err()
+        );
+        g.check(
+            &om,
+            &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
+            "mask",
+            100,
+        )
+        .unwrap();
+
+        // Kling size / ratio
+        let mut g = Geometry::default();
+        let kl = mk_model("kling", "kling-4.5-preview", "kling");
+        assert!(
+            g.check(
+                &kl,
+                &info(Kind::Image, "image/png", sjson!({"width":200,"height":200})),
+                "image",
+                100
+            )
+            .is_err()
+        );
+        g.check(
+            &kl,
+            &info(Kind::Image, "image/png", sjson!({"width":600,"height":600})),
+            "image",
+            100,
+        )
+        .unwrap();
+
+        // Adobe 10MB cap
+        let mut g = Geometry::default();
+        let ad = mk_model("adobe", "ff", "firefly-image");
+        assert!(
+            g.check(
+                &ad,
+                &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
+                "image",
+                11 * 1024 * 1024
+            )
+            .is_err()
+        );
+
+        // Director exact dimensions
+        let mut g = Geometry::default();
+        let nai = mk_model("novelai", "nai", "novel-image");
+        assert!(
+            g.check(
+                &nai,
+                &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
+                "director",
+                100
+            )
+            .is_err()
+        );
+        g.check(
+            &nai,
+            &info(
+                Kind::Image,
+                "image/png",
+                sjson!({"width":1024,"height":1536}),
+            ),
+            "director",
+            100,
+        )
+        .unwrap();
+
+        // Higgsfield video/audio duration caps
+        let mut g = Geometry::default();
+        let hf = mk_model("higgsfield", "hf", "higgsfield");
+        assert!(
+            g.check(
+                &hf,
+                &info(Kind::Video, "video/mp4", sjson!({"duration_ms":35000})),
+                "video",
+                100
+            )
+            .is_err()
+        );
+        let mut g = Geometry::default();
+        g.check(
+            &hf,
+            &info(Kind::Video, "video/mp4", sjson!({"duration_ms":5000})),
+            "video",
+            100,
+        )
+        .unwrap();
+        g.check(
+            &hf,
+            &info(Kind::Audio, "audio/wav", sjson!({"duration_ms":10000})),
+            "audio",
+            100,
+        )
+        .unwrap();
+
+        // Meta Muse minimum 4s
+        let mut g = Geometry::default();
+        let mv = mk_model("meta", "muse", "meta-video");
+        assert!(
+            g.check(
+                &mv,
+                &info(Kind::Video, "video/mp4", sjson!({"duration_ms":2000})),
+                "video",
+                100
+            )
+            .is_err()
+        );
+        g.check(
+            &mv,
+            &info(Kind::Video, "video/mp4", sjson!({"duration_ms":5000})),
+            "video",
+            100,
+        )
+        .unwrap();
+    }
+}

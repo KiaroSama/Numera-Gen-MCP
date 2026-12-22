@@ -4,6 +4,12 @@ mod media;
 mod novel;
 mod replies;
 mod tasks;
+#[cfg(test)]
+mod tests_prepare;
+#[cfg(test)]
+mod tests_prepare_media;
+#[cfg(test)]
+mod tests_transport;
 mod transport;
 
 use super::catalog::{Model, invalid};

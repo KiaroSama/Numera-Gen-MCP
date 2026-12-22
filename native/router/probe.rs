@@ -279,3 +279,191 @@ pub fn consume(g: &Generation, args: &Value) -> Result<(Compat, String)> {
     fs::remove_file(path).map_err(|_| expired())?;
     Ok((request, identity))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[test]
+    fn packed_and_sample_cover_catalog_shapes() {
+        assert_eq!(
+            packed(&json!([{"id":"models/gpt-image-2"}]), "gpt-image-2"),
+            Some(true)
+        );
+        assert_eq!(
+            packed(&json!({"data":[{"model_id":"m1"}]}), "m1"),
+            Some(true)
+        );
+        assert_eq!(packed(&json!({"models":[{"name":"m2"}]}), "m2"), Some(true));
+        assert_eq!(packed(&json!(["plain"]), "plain"), Some(true));
+        assert_eq!(
+            packed(&json!({"data":[{"id":"other"}]}), "missing"),
+            Some(false)
+        );
+        assert_eq!(packed(&json!({"nope":1}), "m"), None);
+
+        for (eng, id, mode, limits) in [
+            ("fal-queue", "fal-ai/flux/dev", "text-to-image", json!({})),
+            ("novel-image", "nai", "text-to-image", json!({})),
+            ("openai-image", "gpt", "text-to-image", json!({"step":16})),
+            ("openai-image", "gpt", "text-to-image", json!({})),
+            ("meta-image", "m", "text-to-image", json!({})),
+            ("openai-speech", "tts", "text-to-audio", json!({})),
+            (
+                "gemini-image",
+                "g",
+                "text-to-image",
+                json!({"resolutions":["1K"]}),
+            ),
+            ("kling", "k", "text-to-video", json!({})),
+            ("higgsfield", "h", "text-to-video", json!({})),
+            (
+                "veo",
+                "v",
+                "text-to-video",
+                json!({"durations":[4],"resolutions":["720p"]}),
+            ),
+            ("meta-video", "mv", "text-to-video", json!({})),
+            ("firefly-image", "f", "text-to-image", json!({})),
+            ("replicate", "r", "text-to-image", json!({})),
+            ("bfl-image", "b", "text-to-image", json!({})),
+            ("pixai-image", "p", "text-to-image", json!({})),
+            ("uncensored-image", "u", "text-to-image", json!({})),
+            ("grok-speech", "gs", "text-to-audio", json!({})),
+            ("deep-image", "d", "text-to-image", json!({})),
+            ("civitai", "c", "text-to-image", json!({})),
+            ("openrouter-image", "o", "text-to-image", json!({})),
+        ] {
+            let row = Model {
+                provider: "p".into(),
+                id: id.into(),
+                name: id.into(),
+                modes: vec![mode.into()],
+                engine: eng.into(),
+                limits,
+                note: None,
+            };
+            assert!(sample(&row).is_some(), "{eng}/{id}");
+        }
+        let img_only = Model {
+            provider: "p".into(),
+            id: "x".into(),
+            name: "x".into(),
+            modes: vec!["image-to-image".into()],
+            engine: "openai-image".into(),
+            limits: json!({}),
+            note: None,
+        };
+        assert!(sample(&img_only).is_none());
+    }
+
+    #[test]
+    fn eligible_checks_allow_and_deny_lists() {
+        let base = crate::compat::value::json!({
+            "adapter": "fal-queue",
+            "configuredModels": [{"id": "fal-ai/flux/dev"}],
+        });
+        assert!(eligible(&base, "fal-ai/flux/dev").is_ok());
+        assert!(eligible(&base, "fal-ai/other").is_err());
+
+        let denied = crate::compat::value::json!({
+            "adapter": "fal-queue",
+            "configuredModels": [{"id": "fal-ai/flux/dev"}],
+            "deniedModels": ["fal-ai/flux/dev"],
+        });
+        assert!(eligible(&denied, "fal-ai/flux/dev").is_err());
+
+        let allowed = crate::compat::value::json!({
+            "adapter": "fal-queue",
+            "configuredModels": [{"id": "fal-ai/flux/dev"}],
+            "allowedModels": ["fal-ai/other"],
+        });
+        assert!(eligible(&allowed, "fal-ai/flux/dev").is_err());
+    }
+
+    #[tokio::test]
+    async fn inspect_handles_loopback_and_unknown_routes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for body in [
+                json!({"system":{"os":"test"}}).to_string(),
+                json!({"data":[{"id":"m1"}]}).to_string(),
+                json!({"error":"boom"}).to_string(),
+            ] {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = s.write_all(head.as_bytes()).await;
+                let _ = s.write_all(body.as_bytes()).await;
+            }
+        });
+
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".ci-work")
+            .join(format!("probe-{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let rt = crate::runtime_paths::RuntimePaths::new(&tmp).unwrap();
+        let env = std::collections::HashMap::<String, String>::new();
+        let tok = CancellationToken::new();
+
+        // comfyui -> system_stats
+        let comfy = crate::compat::value::json!({
+            "adapter":"comfyui","baseUrl":base,"auth":{"type":"none"},
+            "allowLocalHttp":true,"allowInsecureLocalhost":true,"timeoutMs":5000
+        });
+        let pin = snapshot_credentials(&comfy, &env, &rt).await.unwrap();
+        let r = inspect(&pin, "m1", &tok).await.unwrap();
+        assert_eq!(r["access"], "responded");
+        assert_eq!(r["lookup"], "system_stats");
+
+        // omniroute fal-queue -> fal/models
+        let omni = crate::compat::value::json!({
+            "adapter":"fal-queue","gateway":"omniroute","baseUrl":base,
+            "auth":{"type":"bearer","apiKey":"k"},
+            "allowLocalHttp":true,"allowInsecureLocalhost":true,"timeoutMs":5000
+        });
+        let pin = snapshot_credentials(&omni, &env, &rt).await.unwrap();
+        let r = inspect(&pin, "m1", &tok).await.unwrap();
+        assert_eq!(r["model_listed"], true);
+
+        // error field rejected
+        let r = inspect(&pin, "m1", &tok).await;
+        assert!(r.is_err());
+
+        // direct fal-queue -> unknown without network call
+        let fal = crate::compat::value::json!({
+            "adapter":"fal-queue","baseUrl":"https://queue.fal.run",
+            "auth":{"type":"key","apiKey":"k"}
+        });
+        let pin = snapshot_credentials(&fal, &env, &rt).await.unwrap();
+        assert_eq!(
+            inspect(&pin, "m1", &tok).await.unwrap()["access"],
+            "unknown"
+        );
+
+        // generator with mismatched origin -> unknown
+        let generator = crate::compat::value::json!({
+            "adapter":"generator","provider":"openai","baseUrl":"https://other.example",
+            "auth":{"type":"bearer","apiKey":"k"}
+        });
+        let pin = snapshot_credentials(&generator, &env, &rt).await.unwrap();
+        assert_eq!(
+            inspect(&pin, "gpt-image-2", &tok).await.unwrap()["access"],
+            "unknown"
+        );
+
+        server.await.unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

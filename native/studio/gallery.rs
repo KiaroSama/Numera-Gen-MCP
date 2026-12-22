@@ -202,3 +202,35 @@ impl Studio {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gallery_helpers_render_paging_kind_and_info() {
+        assert_eq!(kind(&json!({})), "image");
+        assert_eq!(kind(&json!({"kind":"3d"})), "3d");
+        let label = info(&json!({
+            "mime_type": "video/mp4",
+            "media": {"width": 1280, "height": 720, "duration_ms": 4500},
+            "bytes": 2048
+        }));
+        assert!(label.contains("MP4"));
+        assert!(label.contains("1280 × 720"));
+        assert!(label.contains("4.5 s"));
+        assert!(label.contains("2.0 KiB"));
+
+        let q = Form {
+            fields: std::collections::BTreeMap::from([
+                ("offset".into(), "12".into()),
+                ("provider".into(), "openai".into()),
+            ]),
+            ..Form::default()
+        };
+        let rendered = paging(&q, "library", &json!({"next_offset": 24}), 12).into_string();
+        assert!(rendered.contains("Previous"));
+        assert!(rendered.contains("Next"));
+        assert!(rendered.contains("Page 2"));
+    }
+}

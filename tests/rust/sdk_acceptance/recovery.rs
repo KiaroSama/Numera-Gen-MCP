@@ -76,7 +76,7 @@ pub async fn run() {
                 .unwrap()
                 .tools
                 .len(),
-            13
+            20
         );
         host.close().await.unwrap();
     }

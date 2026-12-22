@@ -23,13 +23,14 @@ or cost permission.
 
 1. **Discover without billing:** call `router_catalog` (filter by `provider`, `mode`, `query`, or
    `available_only`), `list_connections`, `list_models`, and `get_model_capabilities`. Separate
-   packaged catalog entries, configured connections, API forwarding, website-only features, and
-   account entitlement. Each provider keeps its own sourced limits (for example, Google Nano Banana
-   supports up to `8K`, while Venice Nano Banana caps at `4K`).
+   configured `outputTypes` and `modes`, packaged catalog entries, API forwarding, website-only
+   features, and account entitlement. Each provider keeps its own sourced limits (for example,
+   Google Nano Banana supports up to `8K`, while Venice Nano Banana caps at `4K`).
 2. **Plan before spending:** call `plan_generation` with the intended prompt, optional typed
    references/masks, and explicit or `auto` mode. Verify the resolved mode, exact destination,
-   required input roles, reference ceiling, and price uncertainty. Never drop a mask or reference
-   silently, and never switch accounts or billable routes implicitly.
+   required input roles, reference ceiling, price uncertainty, and user authorization for cost and
+   inputs. Never drop a mask or reference silently, and never switch accounts or billable routes
+   implicitly.
 3. **Check access safely:** call `check_route` for free read-only probes (`models`, `key`, `pricing`,
    `object_info`, `user/subscription`, `account`, or `size`). A real paid probe requires the
    returned single-use `test_id` passed explicitly to `confirm_test` with `confirm_cost: true`.
