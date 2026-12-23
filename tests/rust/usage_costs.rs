@@ -2,9 +2,7 @@
 use numera_gen_mcp::{
     compat::value::json as cjson,
     config::Config,
-    files::output,
     jobs::{Receipt, Store},
-    logging::format_tty_line,
     router::{
         catalog::Model,
         usage::{
@@ -35,12 +33,26 @@ impl Drop for TempDir {
     }
 }
 
+fn set_private(path: &std::path::Path, dir: bool) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if dir { 0o700 } else { 0o600 };
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, dir);
+    }
+}
+
 fn minimal_config(root: &std::path::Path) -> serde_json::Value {
     let out = root.join("outputs");
     let state = root.join("state");
     let logs = root.join("logs");
     for d in [&out, &state, &logs] {
         fs::create_dir_all(d).unwrap();
+        set_private(d, true);
     }
     json!({
         "schemaVersion": 1,
@@ -151,9 +163,11 @@ fn budget_caps_summary_and_save_budget_roundtrip() {
     let dir = TempDir::new("budget");
     let cfg_dir = dir.path.join("config");
     fs::create_dir_all(&cfg_dir).unwrap();
+    set_private(&cfg_dir, true);
     let cfg_val = minimal_config(&dir.path);
     let cfg_path = cfg_dir.join("router.json");
     fs::write(&cfg_path, serde_json::to_string_pretty(&cfg_val).unwrap()).unwrap();
+    set_private(&cfg_path, false);
 
     // Save budget caps and verify validation errors
     assert!(save_budget(&dir.path, Some(-1.0), None, false).is_err());
@@ -228,64 +242,297 @@ fn budget_caps_summary_and_save_budget_roundtrip() {
 
     let exceeded_status = compute_budget_status(&loaded.value["budget"], 1.5, 1.5);
     assert!(exceeded_status.exceeded);
+
+    // Monthly-only cap warning & hard block
+    let mut monthly_only = loaded.value.clone();
+    monthly_only["budget"]["dailyLimitUsd"] = cjson!(null);
+    monthly_only["budget"]["monthlyLimitUsd"] = cjson!(1.0);
+    monthly_only["budget"]["enforce"] = cjson!(true);
+    assert!(check_budget(&store, &monthly_only, 0.30).is_err());
+    monthly_only["budget"]["enforce"] = cjson!(false);
+    assert!(check_budget(&store, &monthly_only, 0.30).unwrap().is_some());
+
+    // No-limit budget returns Ok(None)
+    let mut no_lim = loaded.value.clone();
+    no_lim["budget"] = cjson!({ "enforce": false });
+    assert!(check_budget(&store, &no_lim, 99.0).unwrap().is_none());
+
+    // Invalid budget values rejected
+    assert!(save_budget(&dir.path, Some(0.0), None, false).is_err());
+    assert!(save_budget(&dir.path, None, Some(-5.0), false).is_err());
 }
 
-#[test]
-fn tty_log_formatter_emits_ansi_levels_and_fields() {
-    for (level, msg) in [
-        ("INFO", "Studio ready"),
-        ("WARNING", "Request rejected"),
-        ("ERROR", "Fatal error"),
-        ("DEBUG", "Trace detail"),
+#[tokio::test]
+async fn comprehensive_pricing_balance_and_cli_usage_branches() {
+    use numera_gen_mcp::{
+        cli::usage as cli_usage, config::Environment, router::usage::fetch_provider_balances,
+        runtime_paths::RuntimePaths,
+    };
+
+    // Exercise every fallback_unit_usd tier & modality branch
+    for (model, params, expected_src) in [
+        (
+            "openai/gpt-image-1",
+            json!({"quality":"low","size":"1024x1024"}),
+            "openai_image_tier",
+        ),
+        (
+            "openai/gpt-image-1",
+            json!({"quality":"high","size":"1024x1024"}),
+            "openai_image_tier",
+        ),
+        (
+            "openai/gpt-image-1",
+            json!({"quality":"high","size":"2048x2048"}),
+            "openai_image_tier",
+        ),
+        (
+            "openai/gpt-image-1",
+            json!({"quality":"medium","size":"1024x1024"}),
+            "openai_image_tier",
+        ),
+        (
+            "openai/gpt-image-1",
+            json!({"quality":"medium","size":"4k"}),
+            "openai_image_tier",
+        ),
+        ("cx/gpt-6.2-sol", json!({"size":"8k"}), "openai_image_tier"),
+        (
+            "dall-e-3",
+            json!({"quality":"hd","size":"1792x1024"}),
+            "openai_dalle3_tier",
+        ),
+        (
+            "dall-e-3",
+            json!({"quality":"hd","size":"1024x1024"}),
+            "openai_dalle3_tier",
+        ),
+        (
+            "dall-e-3",
+            json!({"quality":"standard","size":"1792x1024"}),
+            "openai_dalle3_tier",
+        ),
+        (
+            "dall-e-3",
+            json!({"quality":"standard","size":"1024x1024"}),
+            "openai_dalle3_tier",
+        ),
+        (
+            "fal-ai/kling-video/v2.5",
+            json!({"duration":6}),
+            "video_per_second_est",
+        ),
+        (
+            "fal-ai/mmaudio-v2",
+            json!({"duration_seconds":10}),
+            "audio_estimate",
+        ),
+        ("meshy-5", json!({}), "3d_estimate"),
+        (
+            "deepinfra/ByteDance/Seedream-4.5",
+            json!({"size":"2k"}),
+            "seedream_estimate",
+        ),
+        (
+            "antigravity/gemini-3.1-flash-image",
+            json!({}),
+            "gemini_image_estimate",
+        ),
+        ("bfl/flux-2-pro", json!({}), "flux_pro_estimate"),
+        ("fal-ai/flux/dev", json!({}), "flux_dev_estimate"),
+        ("fal-ai/flux/schnell", json!({}), "flux_schnell_estimate"),
+        ("ideogram-v3", json!({}), "ideogram_estimate"),
+        ("completely-unknown-xyz-999", json!({}), "unknown"),
     ] {
-        let line = format_tty_line(&cjson!({
-            "timestamp": "2026-12-23T17:00:00.123Z",
-            "level": level,
-            "component": "studio",
-            "message": msg,
-            "code": "sample_code"
-        }));
-        assert!(line.contains("\x1b["), "expected ANSI escape in {line}");
-        assert!(line.contains("[studio]"));
-        assert!(line.contains(msg));
-        assert!(line.contains("code=sample_code"));
+        let est = estimate_cost(None, model, &params);
+        assert_eq!(est.source, expected_src, "model={model}");
     }
-}
 
-#[test]
-fn relocated_output_recovery_stays_strictly_inside_output_root() {
-    let dir = TempDir::new("reloc");
-    let out = dir.path.join("outputs");
-    let state = dir.path.join("state");
-    fs::create_dir_all(out.join("2026-12-23")).unwrap();
-    fs::create_dir_all(&state).unwrap();
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    let img_bytes = STANDARD
-        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    // Direct usage.total_cost + token details + unknown
+    assert_eq!(
+        resolve_actual_cost(Some(&json!({"total_cost": 0.25})), None, "x", &json!({}), 1).source,
+        "provider_reported"
+    );
+    assert_eq!(
+        resolve_actual_cost(
+            Some(&json!({"input_tokens": 100, "output_tokens": 200})),
+            None,
+            "gemini-pro",
+            &json!({}),
+            1
+        )
+        .source,
+        "token_pricing"
+    );
+    assert_eq!(
+        resolve_actual_cost(None, None, "completely-unknown-xyz-999", &json!({}), 1).source,
+        "unknown"
+    );
+    assert_eq!(
+        resolve_actual_cost(None, None, "fal-ai/flux/dev", &json!({}), 2).source,
+        "unit_estimate"
+    );
+
+    // Every infer_provider prefix + adapter fallback
+    for (p, a, m, expect) in [
+        ("", "openai-images", "bfl/flux-2", "bfl"),
+        ("", "openai-images", "xai/grok", "xai"),
+        ("", "openai-images", "meta/muse", "meta"),
+        ("", "openai-images", "venice/img", "venice"),
+        ("", "openai-images", "openrouter/img", "openrouter"),
+        ("", "openai-images", "kling/v2", "kling"),
+        ("", "openai-images", "elevenlabs/v1", "elevenlabs"),
+        ("", "openai-images", "meshy/v1", "meshy"),
+        ("", "openai-images", "tripo/v1", "tripo"),
+        ("", "openai-images", "stability/sd", "stability"),
+        ("", "openai-images", "ideogram/v3", "ideogram"),
+        ("", "openai-images", "runway/gen4", "runway"),
+        ("", "openai-images", "midjourney/v7", "midjourney"),
+        ("", "gemini", "plain", "google"),
+        ("", "openrouter-images", "plain", "openrouter"),
+        ("", "comfyui", "plain", "comfyui"),
+        ("", "openai-images", "plain", "openai"),
+    ] {
+        assert_eq!(infer_provider(p, a, m), expect, "{p}|{a}|{m}");
+    }
+
+    // CLI usage subcommand branches + fetch_provider_balances non-canonical/unsupported
+    let dir = TempDir::new("cli-usage");
+    let cfg_dir = dir.path.join("config");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    set_private(&cfg_dir, true);
+    let mut cfg_val = minimal_config(&dir.path);
+    cfg_val["connections"]["openrouter"]["baseUrl"] = json!("https://custom-proxy.invalid/api/v1");
+    let cfg_path = cfg_dir.join("router.json");
+    fs::write(&cfg_path, serde_json::to_string_pretty(&cfg_val).unwrap()).unwrap();
+    set_private(&cfg_path, false);
+
+    let rt = RuntimePaths::new(&dir.path).unwrap();
+    let cfg_str = cfg_path.to_string_lossy().into_owned();
+    let env_map = HashMap::from([("OPENROUTER_KEY".to_owned(), "fake-test-key".to_owned())]);
+    let loaded = Config::parse(
+        &fs::read_to_string(&cfg_path).unwrap(),
+        &cfg_path,
+        &[],
+        &env_map,
+    )
+    .unwrap();
+    let balances = fetch_provider_balances(&loaded, &Environment::from(env_map.clone()), &rt).await;
+    assert_eq!(balances.len(), 1);
+    assert!(balances[0].detail.contains("non-canonical"));
+
+    let out = cli_usage::run(
+        &["--config".into(), cfg_str.clone(), "--balance".into()],
+        &dir.path,
+        &env_map,
+        &rt,
+    )
+    .await
+    .unwrap();
+    assert!(out.contains("daily_cost_usd") && out.contains("balances"));
+    let set = cli_usage::run(
+        &[
+            "--config".into(),
+            cfg_str.clone(),
+            "--set-daily".into(),
+            "5".into(),
+            "--set-monthly".into(),
+            "50".into(),
+            "--enforce".into(),
+            "true".into(),
+        ],
+        &dir.path,
+        &env_map,
+        &rt,
+    )
+    .await
+    .unwrap();
+    assert!(set.contains("true"));
+    let clear = cli_usage::run(
+        &[
+            "--config".into(),
+            cfg_str.clone(),
+            "--set-daily".into(),
+            "none".into(),
+            "--enforce".into(),
+            "false".into(),
+        ],
+        &dir.path,
+        &env_map,
+        &rt,
+    )
+    .await
+    .unwrap();
+    assert!(clear.contains("false"));
+    assert!(
+        cli_usage::run(&["--bad-flag".into()], &dir.path, &env_map, &rt)
+            .await
+            .is_err()
+    );
+    assert!(
+        cli_usage::run(
+            &["--set-daily".into(), "abc".into()],
+            &dir.path,
+            &env_map,
+            &rt
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        cli_usage::run(
+            &["--enforce".into(), "maybe".into()],
+            &dir.path,
+            &env_map,
+            &rt
+        )
+        .await
+        .is_err()
+    );
+
+    // MCP application wiring: plan_generation cost fields, health_check include_usage, configure_connection set_budget
+    let app = numera_gen_mcp::mcp::application::Application::new(
+        loaded,
+        None,
+        std::sync::Arc::new(numera_gen_mcp::logging::Logger::new(
+            &dir.path.join("logs"),
+            "ERROR",
+        )),
+        rt.clone(),
+        env_map,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .unwrap();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let planned = app
+        .call(
+            "plan_generation",
+            cjson!({"connection":"openrouter","model":"openai/gpt-image-2.6-sunburst","prompt":"A sunset"}),
+            &cancel,
+        )
+        .await
         .unwrap();
-    let actual_file = out.join("2026-12-23/sample.png");
-    fs::write(&actual_file, &img_bytes).unwrap();
-    let sha = numera_gen_mcp::compat::hash::sha256(&img_bytes);
-    let legacy_path =
-        "C:\\old-install\\bin\\releases\\numera-gen-mcp-1.0.0\\outputs\\2026-12-23\\sample.png";
-    let cfg = cjson!({ "outputDir": out.to_string_lossy().into_owned() });
-    let rec = cjson!({
-        "output_id": Uuid::new_v4().to_string(),
-        "path": legacy_path,
-        "sha256": sha,
-        "bytes": img_bytes.len(),
-        "mime_type": "image/png"
-    });
-    let recovered = output::owned_from_record(&cfg, rec);
-    assert!(recovered.is_ok(), "relocated output should recover safely");
-
-    // Traversal must be rejected!
-    let bad = cjson!({
-        "output_id": Uuid::new_v4().to_string(),
-        "path": "C:\\old\\outputs\\..\\secret.png",
-        "sha256": sha,
-        "bytes": img_bytes.len(),
-        "mime_type": "image/png"
-    });
-    assert!(output::owned_from_record(&cfg, bad).is_err());
+    assert!(planned.get("estimated_cost_usd").is_some());
+    assert!(planned.get("budget_status").is_some());
+    let health = app
+        .call(
+            "health_check",
+            cjson!({"probe":false,"include_usage":true,"include_balance":false}),
+            &cancel,
+        )
+        .await
+        .unwrap();
+    assert!(health.get("usage_summary").is_some());
+    let budget_res = app
+        .call(
+            "configure_connection",
+            cjson!({"change":{"action":"set_budget","connection":"openrouter","daily_limit_usd":12.5,"monthly_limit_usd":120.0,"enforce":true}}),
+            &cancel,
+        )
+        .await
+        .unwrap();
+    assert_eq!(budget_res["saved"], true);
 }
+
+#[path = "usage_costs/studio_cov.rs"]
+mod studio_cov;

@@ -229,6 +229,7 @@ pub fn infer_provider(conn_provider: &str, adapter: &str, model_id: &str) -> Str
             "stability" => "stability",
             "ideogram" => "ideogram",
             "runway" => "runway",
+            "midjourney" => "midjourney",
             "replicate" => "replicate",
             "huggingface" => "huggingface",
             _ => match adapter {

@@ -389,5 +389,45 @@ mod tests {
         assert!(aud.contains("Audio controls"));
         let td = full_controls(None, "3d", &Form::default()).into_string();
         assert!(td.contains("3D mesh controls"));
+
+        // Catalog-backed Higgsfield & NovelAI models cover every setting() branch
+        let higgs = Model {
+            provider: "higgsfield".into(),
+            id: "h1".into(),
+            name: "Higgs".into(),
+            modes: vec!["text-to-video".into()],
+            engine: "higgsfield".into(),
+            limits: serde_json::json!({
+                "resolutions": ["720p", "1080p"],
+                "aspect_ratios": ["16:9", "9:16"],
+                "durations": [5, 10],
+                "min_side": 256,
+                "max_side": 2048,
+                "parameters": {
+                    "duration": {"type": "integer", "values": [5, 10]},
+                    "camera_fixed": {"type": "boolean"},
+                    "fps": {"type": "integer", "min": 12, "max": 60},
+                    "strength": {"type": "string"}
+                }
+            }),
+            note: None,
+        };
+        let hh = full_controls(Some(&higgs), "video", &q).into_string();
+        assert!(hh.contains("Camera, lighting and direction"));
+        assert!(hh.contains("1080p"));
+        let nai = Model {
+            provider: "novelai".into(),
+            id: "nai".into(),
+            name: "NAI".into(),
+            modes: vec!["text-to-image".into()],
+            engine: "novel-image".into(),
+            limits: serde_json::json!({ "sizes": ["832x1216"] }),
+            note: None,
+        };
+        assert!(
+            full_controls(Some(&nai), "image", &q)
+                .into_string()
+                .contains("NovelAI requires")
+        );
     }
 }

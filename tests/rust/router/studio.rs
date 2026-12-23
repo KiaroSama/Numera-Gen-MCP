@@ -172,10 +172,16 @@ async fn local_studio_session_and_all_read_only_pages() {
     for (route, match_text) in [
         ("home", "Connected providers"),
         ("providers", "All (32)"),
+        ("providers?cat=connected", "Connected"),
+        ("providers?cat=image", "OpenAI"),
         ("providers?cat=video", "Kling"),
+        ("providers?cat=audio", "ElevenLabs"),
+        ("providers?cat=3d", "Meshy"),
+        ("providers?cat=local", "ComfyUI"),
         ("providers?query=novelai", "NovelAI"),
         ("providers?query=zzznomatch", "No matching providers"),
         ("usage", "Spending caps"),
+        ("usage?refresh_balance=1", "Provider balances"),
         ("usage?theme=light", "data-theme=\"light\""),
         ("home?theme=dark", "data-theme=\"dark\""),
         ("create", "Connect a model"),
@@ -281,6 +287,37 @@ async fn local_studio_session_and_all_read_only_pages() {
         .await
         .unwrap();
     assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+    assert!(
+        b.html(&[
+            ("action", "budget_save"),
+            ("daily_limit_usd", "5.00"),
+            ("monthly_limit_usd", "50.00"),
+            ("enforce", "yes"),
+        ])
+        .await
+        .contains("Spending caps saved")
+    );
+    assert!(
+        b.html(&[
+            ("action", "budget_save"),
+            ("daily_limit_usd", "0"),
+            ("monthly_limit_usd", ""),
+        ])
+        .await
+        .contains("No cap set")
+    );
+    assert_eq!(
+        b.post(&[("action", "budget_save"), ("daily_limit_usd", "-1")])
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        b.post(&[("action", "budget_save"), ("daily_limit_usd", "abc")])
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         b.post(&[("action", "missing")]).await.status(),
         StatusCode::BAD_REQUEST

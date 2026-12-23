@@ -116,5 +116,56 @@ mod tests {
         }
         let cf = svg_bytes("cloudflare").expect("cloudflare svg");
         assert!(cf.contains("<svg"));
+        for alias in [
+            "adobe",
+            "bfl",
+            "flux",
+            "black-forest-labs",
+            "civitai",
+            "civitai-red",
+            "cloudflare",
+            "cloudflare-relay",
+            "comfyui",
+            "custom",
+            "deepinfra",
+            "elevenlabs",
+            "fal",
+            "fal-queue",
+            "flow",
+            "google",
+            "gemini",
+            "higgsfield",
+            "huggingface",
+            "ideogram",
+            "kling",
+            "lovart",
+            "meshy",
+            "meta",
+            "midjourney",
+            "novelai",
+            "openai",
+            "openai-images",
+            "openrouter",
+            "openrouter-images",
+            "pixai",
+            "replicate",
+            "runway",
+            "stability",
+            "surplus",
+            "tripo",
+            "uncensored",
+            "venice",
+            "vertex",
+            "xai",
+        ] {
+            assert!(svg_bytes(alias).is_some(), "missing {alias}");
+            assert!(!canonical_id(alias).is_empty());
+        }
+        assert_eq!(canonical_id("nonexistent-xyz"), "custom");
+        assert!(svg_bytes("nonexistent-xyz").is_none());
+        let html = badge("openai", "md", "OpenAI").into_string();
+        assert!(html.contains("provider-icon/openai.svg"));
+        assert_eq!(infer_provider_id("fal", "", ""), "fal");
+        assert_eq!(infer_provider_id("", "fal-queue", "fal-ai/flux/dev"), "fal");
     }
 }
