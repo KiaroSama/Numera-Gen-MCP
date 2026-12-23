@@ -1,6 +1,6 @@
 use numera_task::{
     signature_acceptance::{binary_members, require_rejection},
-    signing_tools::{TOOL_MEMBERS, archive_entries, openssl3},
+    signing_tools::{TOOL_MEMBERS, archive_entries, openssl_supported, openssl3},
 };
 use serde_json::json;
 use std::io::{Cursor, Write};
@@ -65,6 +65,31 @@ fn preinstalled_openssl_requires_a_real_version_three_banner() {
         assert!(!openssl3(version.as_bytes()));
     }
     assert!(!openssl3(&[0xff]));
+}
+
+#[test]
+fn preinstalled_openssl_supported_accepts_three_and_four_only() {
+    for version in [
+        "OpenSSL 3.0.0 7 Sep 2021\n",
+        "OpenSSL 3.5.7 9 Jun 2026\n",
+        "OpenSSL 4.0.0 7 Apr 2026\n",
+        "OpenSSL 4.1.2 15 Oct 2026\n",
+    ] {
+        assert!(openssl_supported(version.as_bytes()));
+    }
+    for version in [
+        "LibreSSL 4.0.0",
+        "OpenSSL 1.1.1",
+        "OpenSSL 2.0.0",
+        "OpenSSL 40.1.0",
+        "OpenSSL 4.1",
+        "OpenSSL 4.a.1",
+        "OpenSSL 4.1.0evil",
+        "prefix OpenSSL 4.1.0",
+    ] {
+        assert!(!openssl_supported(version.as_bytes()));
+    }
+    assert!(!openssl_supported(&[0xff]));
 }
 
 fn archive(names: &[&str]) -> Vec<u8> {

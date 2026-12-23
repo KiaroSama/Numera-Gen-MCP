@@ -27,11 +27,12 @@ pub const TOOL_MEMBERS: &[&str] = &[
 const ARCHIVE_LIMIT: usize = 4 * 1024 * 1024;
 const MEMBER_LIMIT: usize = 8 * 1024 * 1024;
 
-pub fn openssl3(bytes: &[u8]) -> bool {
+fn openssl_major(bytes: &[u8], major: &str) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
     };
-    let Some(tail) = text.strip_prefix("OpenSSL 3.") else {
+    let prefix = format!("OpenSSL {major}.");
+    let Some(tail) = text.strip_prefix(&prefix) else {
         return false;
     };
     let Some((minor, patch)) = tail.split_once('.') else {
@@ -46,6 +47,14 @@ pub fn openssl3(bytes: &[u8]) -> bool {
             .chars()
             .next()
             .is_none_or(|next| !next.is_alphanumeric() && next != '_')
+}
+
+pub fn openssl3(bytes: &[u8]) -> bool {
+    openssl_major(bytes, "3")
+}
+
+pub fn openssl_supported(bytes: &[u8]) -> bool {
+    openssl_major(bytes, "3") || openssl_major(bytes, "4")
 }
 
 pub fn archive_entries(bytes: &[u8]) -> io::Result<BTreeMap<String, Vec<u8>>> {
@@ -113,25 +122,34 @@ fn private_command(context: &Context, program: impl AsRef<OsStr>) -> Command {
     command
 }
 
-fn installed(program: &str) -> Option<PathBuf> {
+fn installed_all(program: &str) -> Vec<PathBuf> {
     let suffixes: &[&str] = if cfg!(windows) { &[".exe"] } else { &[""] };
-    let path = std::env::var_os("PATH")?;
+    let Some(path) = std::env::var_os("PATH") else {
+        return Vec::new();
+    };
+    let mut matches = Vec::new();
     for directory in std::env::split_paths(&path).filter(|directory| directory.is_absolute()) {
         for suffix in suffixes {
             let candidate = directory.join(format!("{program}{suffix}"));
             if candidate.is_file() {
-                return Some(candidate);
+                matches.push(candidate);
             }
         }
     }
-    None
+    matches
+}
+
+fn sanitized_banner(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let line = text.lines().next().unwrap_or("").trim();
+    line.chars()
+        .filter(|ch| ch.is_ascii() && !ch.is_ascii_control())
+        .take(48)
+        .collect()
 }
 
 fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Some(path) = installed("openssl") {
-        candidates.push(path);
-    }
+    let mut candidates = installed_all("openssl");
     if let Some(path) = std::env::var_os("OPENSSL_ROOT_DIR") {
         let path = PathBuf::from(path);
         candidates.push(if path.is_dir() {
@@ -144,7 +162,18 @@ fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
             path
         });
     }
+    #[cfg(windows)]
+    for path in [
+        r"C:\Program Files\OpenSSL\bin\openssl.exe",
+        r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
+        r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+        r"C:\Program Files\Git\usr\bin\openssl.exe",
+    ] {
+        candidates.push(PathBuf::from(path));
+    }
     let mut seen = HashSet::new();
+    let mut modern_fallback = None;
+    let mut banners = Vec::new();
     for candidate in candidates {
         if !candidate.is_absolute() || !candidate.is_file() {
             continue;
@@ -168,7 +197,23 @@ fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
         if outcome.code == 0 && openssl3(&outcome.stdout) {
             return Ok(candidate);
         }
+        if outcome.code == 0 && openssl_supported(&outcome.stdout) {
+            if modern_fallback.is_none() {
+                modern_fallback = Some(candidate);
+            }
+            continue;
+        }
+        banners.push(sanitized_banner(&outcome.stdout));
     }
+    if let Some(path) = modern_fallback {
+        return Ok(path);
+    }
+    context.logger.log(
+        "WARN",
+        "signing-tools",
+        "No compatible preinstalled OpenSSL banner matched.",
+        numera_gen_mcp::compat::value::json!({"checked": seen.len(), "banners": banners}),
+    );
     Err(fail(
         "Compatible preinstalled OpenSSL 3 is required; no legacy or install fallback.",
     ))
