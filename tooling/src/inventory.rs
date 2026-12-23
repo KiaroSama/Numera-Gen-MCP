@@ -163,6 +163,10 @@ fn is_allowed_comfy_node(path: &str) -> bool {
         && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
 }
 
+fn is_allowed_root_launcher(path: &str) -> bool {
+    matches!(path, "Run.ps1" | "run.sh" | "Install-NumeraGenCommand.ps1")
+}
+
 pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
     let hashes = tooling_hashes(manifest)?;
     let expected = hashes.keys().map(String::as_str).collect::<BTreeSet<_>>();
@@ -170,6 +174,7 @@ pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
         .split('\0')
         .filter(|path| {
             !is_allowed_comfy_node(path)
+                && !is_allowed_root_launcher(path)
                 && Path::new(path)
                     .extension()
                     .and_then(|value| value.to_str())
@@ -276,6 +281,7 @@ pub fn check(context: &Context, retired: bool) -> io::Result<()> {
             .unwrap_or("");
         if retired
             && !is_allowed_comfy_node(name)
+            && !is_allowed_root_launcher(name)
             && matches!(
                 extension,
                 "py" | "mjs" | "js" | "ts" | "cjs" | "ps1" | "psm1" | "cmd" | "bat" | "sh" | "bash"

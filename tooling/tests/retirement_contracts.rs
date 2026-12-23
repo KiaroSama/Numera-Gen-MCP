@@ -472,3 +472,13 @@ fn comfy_optional_python_node_is_allowlisted_without_opening_other_paths() {
     let escaped = "integrations/comfyui/../stray.py\0";
     assert!(inventory::tooling_inventory(&original, escaped).is_err());
 }
+
+#[test]
+fn root_launchers_are_allowlisted_without_opening_other_script_paths() {
+    let original = manifest();
+    let allowed = "native/main.rs\0Run.ps1\0run.sh\0Install-NumeraGenCommand.ps1\0";
+    inventory::tooling_inventory(&original, allowed).unwrap();
+    for rejected in ["scripts/Run.ps1\0", "extra.sh\0"] {
+        assert!(inventory::tooling_inventory(&original, rejected).is_err());
+    }
+}
