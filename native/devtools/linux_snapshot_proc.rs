@@ -414,7 +414,7 @@ pub fn sample_from_stdio() -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+mod branch_tests {
     use super::*;
 
     #[test]
