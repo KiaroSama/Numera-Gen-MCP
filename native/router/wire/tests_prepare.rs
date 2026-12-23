@@ -515,3 +515,207 @@ fn novel_image_and_director_tools_enforce_confirmation_and_roles() {
     );
     assert!(prep(&up, &r_bad, std::slice::from_ref(&img), &conn).is_err());
 }
+
+#[test]
+fn novel_and_image_error_and_variant_branches() {
+    let png = png_data();
+    let img = ref_item(Kind::Image, "image", &png);
+    let mask = ref_item(Kind::Image, "mask", &png);
+    let jpeg = ref_item(Kind::Image, "mask", "data:image/jpeg;base64,AA==");
+    let ctrl = ref_item(Kind::Image, "control", &png);
+    let dir = ref_item(Kind::Image, "director", &png);
+    let conn = cjson!({});
+
+    // NovelAI character validation errors
+    let m = model(
+        "novelai",
+        "nai-diffusion-5-full",
+        "novel-image",
+        &["text-to-image", "image-to-image"],
+        json!({"max_references":4,"mask":true}),
+    );
+    for bad in [
+        json!({"human_confirmed":true,"characters":[]}),
+        json!({"human_confirmed":true,"characters":[{"description":"x","centers":[{"x":0.5,"y":0.5}]}],"v4_prompt":{}}),
+        json!({"human_confirmed":true,"characters":[{"description":"x","centers":[{"x":2.0,"y":0.5}]}]}),
+        json!({"human_confirmed":true,"characters":[{"description":"x","centers":[{"x":0.5,"y":0.5}],"extra":1}]}),
+        json!({"human_confirmed":true,"unknown_field":1}),
+        json!({"human_confirmed":true,"img2img":{"strength":99.0}}),
+        json!({"human_confirmed":true,"upscale":{"bad":1}}),
+    ] {
+        let r = req("text-to-image", Some("p"), bad, vec![]);
+        assert!(prep(&m, &r, &[], &conn).is_err());
+    }
+    // Duplicate base image & mask on non-inpaint & director length mismatch
+    let r2 = req(
+        "image-to-image",
+        Some("p"),
+        json!({"human_confirmed":true}),
+        vec![
+            input_ref(Kind::Image, "image", &png),
+            input_ref(Kind::Image, "image", &png),
+        ],
+    );
+    assert!(prep(&m, &r2, &[img.clone(), img.clone()], &conn).is_err());
+    let rm = req(
+        "image-to-image",
+        Some("p"),
+        json!({"human_confirmed":true}),
+        vec![
+            input_ref(Kind::Image, "image", &png),
+            input_ref(Kind::Image, "mask", &png),
+        ],
+    );
+    assert!(prep(&m, &rm, &[img.clone(), mask.clone()], &conn).is_err());
+    let rd = req(
+        "image-to-image",
+        Some("p"),
+        json!({"human_confirmed":true,"director_reference_strength_values":[0.1,0.2]}),
+        vec![input_ref(Kind::Image, "director", &png)],
+    );
+    assert!(prep(&m, &rd, std::slice::from_ref(&dir), &conn).is_err());
+    let rc = req(
+        "image-to-image",
+        Some("p"),
+        json!({"human_confirmed":true}),
+        vec![input_ref(Kind::Image, "control", &png)],
+    );
+    assert!(prep(&m, &rc, std::slice::from_ref(&ctrl), &conn).is_ok());
+
+    // Novel tool errors
+    let aug = model(
+        "novelai",
+        "augment-image",
+        "novel-tool",
+        &["image-to-image"],
+        json!({"max_references":1}),
+    );
+    let r_bad_type = req(
+        "image-to-image",
+        None,
+        json!({"human_confirmed":true,"req_type":"nope","width":512,"height":512}),
+        vec![input_ref(Kind::Image, "image", &png)],
+    );
+    assert!(prep(&aug, &r_bad_type, std::slice::from_ref(&img), &conn).is_err());
+    let r_no_dim = req(
+        "image-to-image",
+        None,
+        json!({"human_confirmed":true,"req_type":"lineart"}),
+        vec![input_ref(Kind::Image, "image", &png)],
+    );
+    assert!(prep(&aug, &r_no_dim, std::slice::from_ref(&img), &conn).is_err());
+
+    // Image variants & mask errors
+    let oi = model(
+        "openai",
+        "gpt-image-2",
+        "openai-image",
+        &["image-to-image"],
+        json!({"max_references":2,"mask":true}),
+    );
+    let r_jmask = req(
+        "image-to-image",
+        Some("x"),
+        json!({}),
+        vec![
+            input_ref(Kind::Image, "image", &png),
+            input_ref(Kind::Image, "mask", "data:image/jpeg;base64,AA=="),
+        ],
+    );
+    assert!(prep(&oi, &r_jmask, &[img.clone(), jpeg], &conn).is_err());
+    let vi = model("venice", "v", "venice-image", &["text-to-image"], json!({}));
+    assert_eq!(
+        prep(
+            &vi,
+            &req(
+                "text-to-image",
+                Some("sky"),
+                json!({"width":512,"height":512}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "image/generate"
+    );
+    let ve = model(
+        "venice",
+        "v",
+        "venice-edit",
+        &["image-to-image"],
+        json!({"max_references":3,"combineImages":true}),
+    );
+    let r_me = req(
+        "image-to-image",
+        Some("sky"),
+        json!({}),
+        vec![
+            input_ref(Kind::Image, "image", &png),
+            input_ref(Kind::Image, "image", &png),
+        ],
+    );
+    assert_eq!(
+        prep(&ve, &r_me, &[img.clone(), img], &conn).unwrap().path,
+        "image/multi-edit"
+    );
+    let bfl = model(
+        "bfl",
+        "flux-pro",
+        "bfl-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    assert_eq!(
+        prep(
+            &bfl,
+            &req(
+                "text-to-image",
+                Some("sky"),
+                json!({"width":512,"height":512}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "flux-pro"
+    );
+    let gm = model("google", "g", "gemini-image", &["text-to-image"], json!({}));
+    assert!(
+        prep(
+            &gm,
+            &req(
+                "text-to-image",
+                Some("sky"),
+                json!({"aspect_ratio":"1:1"}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path
+        .contains(":generateContent")
+    );
+    let or = model(
+        "openrouter",
+        "o",
+        "openrouter-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    assert_eq!(
+        prep(
+            &or,
+            &req("text-to-image", Some("sky"), json!({}), vec![]),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "images"
+    );
+}

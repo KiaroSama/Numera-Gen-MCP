@@ -381,3 +381,305 @@ fn media_video_audio_and_3d_engines_prepare_and_validate() {
         "generation/image-to-model"
     );
 }
+
+#[test]
+fn media_error_and_edge_branches() {
+    let png = png_data();
+    let img = ref_item(Kind::Image, "first_frame", &png);
+    let img_plain = ref_item(Kind::Image, "image", &png);
+    let mesh = ref_item(Kind::Model3d, "model", "data:model/gltf-binary;base64,AA==");
+    let vid = ref_item(Kind::Video, "video", "https://example.com/v.mp4");
+    let aud = ref_item(Kind::Audio, "audio", "https://example.com/a.mp3");
+    let conn = cjson!({});
+
+    // kling-draft rejects prompt; higgsfield rejects Model3d & handles video/audio refs
+    let kd = model(
+        "kling",
+        "kling-draft",
+        "kling-draft",
+        &["video-to-video"],
+        json!({}),
+    );
+    assert!(
+        prep(
+            &kd,
+            &req(
+                "video-to-video",
+                Some("bad"),
+                json!({"draft_id":"d1"}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        prep(
+            &kd,
+            &req("video-to-video", None, json!({}), vec![]),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+
+    let hf = model(
+        "higgsfield",
+        "h",
+        "higgsfield",
+        &["image-to-video"],
+        json!({"max_references":4}),
+    );
+    let r_mesh = req(
+        "image-to-video",
+        Some("x"),
+        json!({}),
+        vec![input_ref(
+            Kind::Model3d,
+            "model",
+            "https://example.com/m.glb",
+        )],
+    );
+    assert!(prep(&hf, &r_mesh, &[mesh], &conn).is_err());
+    let r_va = req(
+        "image-to-video",
+        Some("<<<image_1>>> <<<video_1>>> <<<audio_1>>>"),
+        json!({"duration":5}),
+        vec![
+            input_ref(Kind::Image, "image", "https://example.com/a.png"),
+            input_ref(Kind::Video, "video", "https://example.com/v.mp4"),
+            input_ref(Kind::Audio, "audio", "https://example.com/a.mp3"),
+        ],
+    );
+    assert!(
+        prep(
+            &hf,
+            &r_va,
+            &[
+                ref_item(Kind::Image, "image", "https://example.com/a.png"),
+                vid,
+                aud
+            ],
+            &conn
+        )
+        .is_ok()
+    );
+
+    // openrouter-video upscale without prompt & bad duration
+    let orv = model(
+        "openrouter",
+        "o",
+        "openrouter-video",
+        &["image-to-video"],
+        json!({"upscale_factor":2,"durations":[5],"frames":["first_frame"],"inputs":[{"type":"image"}],"max_references":2}),
+    );
+    assert!(
+        prep(
+            &orv,
+            &req(
+                "image-to-video",
+                None,
+                json!({"duration":5}),
+                vec![input_ref(Kind::Image, "first_frame", &png)]
+            ),
+            std::slice::from_ref(&img),
+            &conn
+        )
+        .is_ok()
+    );
+    assert!(
+        prep(
+            &orv,
+            &req(
+                "image-to-video",
+                Some("x"),
+                json!({"duration":99}),
+                vec![input_ref(Kind::Image, "first_frame", &png)]
+            ),
+            std::slice::from_ref(&img),
+            &conn
+        )
+        .is_err()
+    );
+
+    // veo missing projectId/location
+    let veo = model("vertex", "veo", "veo", &["text-to-video"], json!({}));
+    assert!(
+        prep(
+            &veo,
+            &req("text-to-video", Some("hi"), json!({"duration":8}), vec![]),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+
+    // grok-edit video-to-video
+    let ge = model(
+        "xai",
+        "ge",
+        "grok-edit",
+        &["video-to-video"],
+        json!({"max_references":1}),
+    );
+    assert!(
+        prep(
+            &ge,
+            &req(
+                "video-to-video",
+                Some("edit"),
+                json!({"operation":"edit"}),
+                vec![input_ref(Kind::Video, "video", "https://example.com/v.mp4")]
+            ),
+            &[ref_item(Kind::Video, "video", "https://example.com/v.mp4")],
+            &conn
+        )
+        .is_ok()
+    );
+
+    // pixai-video missing firstFrameMediaId
+    let pv = model("pixai", "p", "pixai-video", &["image-to-video"], json!({}));
+    assert!(
+        prep(
+            &pv,
+            &req("image-to-video", Some("pan"), json!({"duration":5}), vec![]),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+
+    // venice-video unsupported audio/hdr
+    let vv = model(
+        "venice",
+        "v",
+        "venice-video",
+        &["image-to-video"],
+        json!({"max_references":1}),
+    );
+    assert!(
+        prep(
+            &vv,
+            &req(
+                "image-to-video",
+                Some("pan"),
+                json!({"duration":5,"audio":true}),
+                vec![input_ref(Kind::Image, "first_frame", &png)]
+            ),
+            std::slice::from_ref(&img),
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        prep(
+            &vv,
+            &req(
+                "image-to-video",
+                Some("pan"),
+                json!({"duration":5,"hdr":true}),
+                vec![input_ref(Kind::Image, "first_frame", &png)]
+            ),
+            std::slice::from_ref(&img),
+            &conn
+        )
+        .is_err()
+    );
+
+    // runway bad ratio; audio missing required fields; 3d rejects prompt with image & tripo non-https
+    let rw = model(
+        "runway",
+        "gen4.5",
+        "runway",
+        &["text-to-video"],
+        json!({"ratios":["1280:720"]}),
+    );
+    assert!(
+        prep(
+            &rw,
+            &req(
+                "text-to-video",
+                Some("sky"),
+                json!({"duration":5,"ratio":"99:1"}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    let el = model("elevenlabs", "e", "eleven", &["text-to-audio"], json!({}));
+    assert!(
+        prep(
+            &el,
+            &req("text-to-audio", Some("hi"), json!({}), vec![]),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    let sm = model(
+        "surplus",
+        "sm",
+        "surplus-music",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert!(
+        prep(
+            &sm,
+            &req(
+                "text-to-audio",
+                Some("rock"),
+                json!({"lyrics":"la la","duration_seconds":10}),
+                vec![]
+            ),
+            &[],
+            &conn
+        )
+        .is_ok()
+    );
+    let meshy = model(
+        "meshy",
+        "m",
+        "meshy",
+        &["image-to-3d"],
+        json!({"max_references":1}),
+    );
+    assert!(
+        prep(
+            &meshy,
+            &req(
+                "image-to-3d",
+                Some("nope"),
+                json!({}),
+                vec![input_ref(Kind::Image, "image", &png)]
+            ),
+            std::slice::from_ref(&img_plain),
+            &conn
+        )
+        .is_err()
+    );
+    let tripo = model(
+        "tripo",
+        "t",
+        "tripo",
+        &["image-to-3d"],
+        json!({"max_references":1}),
+    );
+    assert!(
+        prep(
+            &tripo,
+            &req(
+                "image-to-3d",
+                None,
+                json!({}),
+                vec![input_ref(Kind::Image, "image", &png)]
+            ),
+            &[img_plain],
+            &conn
+        )
+        .is_err()
+    );
+}

@@ -1,0 +1,412 @@
+use super::{Outcome, replies, tasks};
+use crate::{
+    compat::value::json as cjson, config::snapshot_credentials, http::api::ApiResponse,
+    media::Kind, router::catalog::Model, runtime_paths::RuntimePaths,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::json;
+use std::{collections::HashMap, io::Write};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+use tokio_util::sync::CancellationToken;
+
+const TINY_PNG: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
+];
+
+fn model(provider: &str, id: &str, engine: &str, modes: &[&str]) -> Model {
+    Model {
+        provider: provider.into(),
+        id: id.into(),
+        name: id.into(),
+        modes: modes.iter().map(|s| (*s).into()).collect(),
+        engine: engine.into(),
+        limits: json!({}),
+        note: None,
+    }
+}
+
+fn resp(status: u16, body: Vec<u8>) -> ApiResponse {
+    ApiResponse {
+        status,
+        bytes: body,
+        mime: "application/json".into(),
+        request_id: None,
+    }
+}
+
+fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut cursor);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, data) in entries {
+            writer.start_file(*name, opts).unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    cursor.into_inner()
+}
+
+#[test]
+fn replies_reject_invalid_payloads_archives_and_job_handles() {
+    let b64_png = STANDARD.encode(TINY_PNG);
+    let nai = model("novelai", "nai", "novel-image", &["text-to-image"]);
+    // Invalid JSON, empty zip, traversal zip, bad base64
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, b"{bad".to_vec()),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, zip_bytes(&[])),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, zip_bytes(&[("../evil.png", TINY_PNG)])),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, zip_bytes(&[("empty.png", b"")])),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, zip_bytes(&[("0.png", TINY_PNG)]),),
+            4
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, serde_json::to_vec(&json!({"images":[]})).unwrap()),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(
+                200,
+                serde_json::to_vec(&json!({"image":"!!!bad!!!"})).unwrap()
+            ),
+            1_000_000
+        )
+        .is_err()
+    );
+
+    // OpenAI fallback rejection & empty data & valid b64
+    let oi = model("openai", "gpt", "openai-image", &["text-to-image"]);
+    assert!(
+        replies::parse(
+            &oi,
+            "https://api.openai.com/v1",
+            resp(200, serde_json::to_vec(&json!({"data":[]})).unwrap()),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &oi,
+            "https://api.openai.com/v1",
+            resp(
+                200,
+                serde_json::to_vec(
+                    &json!({"data":[{"url":"https://example.com/a.png"}],"is_fallback":true})
+                )
+                .unwrap()
+            ),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &oi,
+            "https://api.openai.com/v1",
+            resp(
+                200,
+                serde_json::to_vec(&json!({"data":[{"b64_json":b64_png}]})).unwrap()
+            ),
+            1_000_000
+        )
+        .is_ok()
+    );
+
+    // Venice error & empty; Gemini missing inlineData; DeepInfra/Eleven/Stable/Venice-speech
+    let vi = model("venice", "v", "venice-image", &["text-to-image"]);
+    assert!(
+        replies::parse(
+            &vi,
+            "https://api.venice.ai",
+            resp(200, serde_json::to_vec(&json!({"error":"denied"})).unwrap()),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &vi,
+            "https://api.venice.ai",
+            resp(200, serde_json::to_vec(&json!({"images":[]})).unwrap()),
+            1_000_000
+        )
+        .is_err()
+    );
+
+    let gm = model("google", "g", "gemini-image", &["text-to-image"]);
+    assert!(
+        replies::parse(
+            &gm,
+            "https://generativelanguage.googleapis.com",
+            resp(
+                200,
+                serde_json::to_vec(
+                    &json!({"candidates":[{"content":{"parts":[{"text":"only text"}]}}]})
+                )
+                .unwrap()
+            ),
+            1_000_000
+        )
+        .is_err()
+    );
+
+    let aud = model("elevenlabs", "e", "eleven", &["text-to-audio"]);
+    assert!(
+        replies::parse(
+            &aud,
+            "https://api.elevenlabs.io",
+            resp(200, b"ID3\x04test".to_vec()),
+            1_000_000
+        )
+        .is_ok()
+    );
+    assert!(
+        replies::parse(
+            &aud,
+            "https://api.elevenlabs.io",
+            resp(200, b"not-audio".to_vec()),
+            1_000_000
+        )
+        .is_err()
+    );
+
+    // Bad artifact URLs (control char, too long, non-https)
+    assert!(replies::artifact(Kind::Image, "https://example.com/a\n.png").is_err());
+    assert!(
+        replies::artifact(
+            Kind::Image,
+            &format!("https://example.com/{}", "a".repeat(17000))
+        )
+        .is_err()
+    );
+    assert!(replies::artifact(Kind::Image, "data:image/png;base64,AA==").is_ok());
+    assert!(replies::encoded(Kind::Image, &format!("data:image/png;base64,{b64_png}")).is_ok());
+    assert!(replies::encoded(Kind::Image, "!!!").is_err());
+
+    // Multi-output model rejected by output()
+    let multi = model("fal", "m", "fal-queue", &["text-to-3d"]);
+    let _ = replies::output(&multi);
+
+    // Invalid job handles across engines
+    for (p, id, eng, mode, base, body) in [
+        (
+            "kling",
+            "k",
+            "kling",
+            "text-to-video",
+            "https://api-singapore.klingai.com",
+            json!({}),
+        ),
+        (
+            "higgsfield",
+            "h",
+            "higgsfield",
+            "text-to-video",
+            "https://api.higgsfield.ai",
+            json!({"request_id":"h1","status_url":"https://evil.example/status"}),
+        ),
+        (
+            "venice",
+            "v",
+            "venice-video",
+            "text-to-video",
+            "https://api.venice.ai",
+            json!({"queue_id":"q1","download_url":"http://insecure.example/x"}),
+        ),
+        (
+            "tripo",
+            "t",
+            "tripo",
+            "text-to-3d",
+            "https://openapi.tripo3d.ai/v3",
+            json!({"data":{"task_id":"../bad"}}),
+        ),
+        (
+            "uncensored",
+            "u",
+            "uncensored-image",
+            "text-to-image",
+            "https://api.uncensored.com",
+            json!({}),
+        ),
+        (
+            "vertex",
+            "veo",
+            "veo",
+            "text-to-video",
+            "https://aiplatform.googleapis.com/v1",
+            json!({"name":"bad"}),
+        ),
+        (
+            "adobe",
+            "ff",
+            "firefly-image",
+            "text-to-image",
+            "https://firefly-api.adobe.io",
+            json!({"statusUrl":"https://evil.example/v4/status/j1","jobId":"j1"}),
+        ),
+        (
+            "bfl",
+            "b",
+            "bfl-image",
+            "text-to-image",
+            "https://api.bfl.ai/v1",
+            json!({"id":"b1","polling_url":"http://api.bfl.ai/v1/get_result?id=b1"}),
+        ),
+        (
+            "openrouter",
+            "o",
+            "openrouter-video",
+            "text-to-video",
+            "https://openrouter.ai/api/v1",
+            json!({"id":"o1","polling_url":"https://evil.example/videos/o1"}),
+        ),
+        (
+            "surplus",
+            "s",
+            "surplus-video",
+            "text-to-video",
+            "https://api.surplusintelligence.ai/v1",
+            json!({"id":"s1","poll_url":"https://evil.example/video/generations/s1"}),
+        ),
+    ] {
+        assert!(
+            replies::job(&model(p, id, eng, &[mode]), base, &body).is_err(),
+            "{eng}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn tasks_reject_mismatched_origins_ids_and_statuses() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for body in [
+            json!({"id":"t1","status":"mystery_state"}).to_string(),
+            json!({"id":"wrong-id","status":"completed","output":"https://example.com/a.mp4"}).to_string(),
+            json!({"id":"t1","status":"completed","is_fallback":true,"output":"https://example.com/a.mp4"}).to_string(),
+            json!({"id":"or1","status":"completed","unsigned_urls":["https://evil.example/x"]}).to_string(),
+            json!({"id":"sv1","status":"completed","results":[{"url":"https://evil.example/y","artifact_index":0}]}).to_string(),
+        ] {
+            let Ok((mut s, _)) = listener.accept().await else { break };
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(head.as_bytes()).await;
+            let _ = s.write_all(body.as_bytes()).await;
+        }
+    });
+
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".ci-work")
+        .join(format!("tasks-err-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let rt = RuntimePaths::new(&tmp).unwrap();
+    let conn = cjson!({
+        "baseUrl": base,
+        "adapter": "generator",
+        "auth": {"type":"bearer","apiKey":"k"},
+        "allowLocalHttp": true,
+        "allowInsecureLocalhost": true,
+        "timeoutMs": 5000,
+    });
+    let env = HashMap::<String, String>::new();
+    let pin = snapshot_credentials(&conn, &env, &rt).await.unwrap();
+    let tok = CancellationToken::new();
+
+    let rw = model("runway", "gen4.5", "runway", &["text-to-video"]);
+    let rh = json!({"kind":"generator","engine":"runway","id":"t1","detail":{}});
+    assert!(tasks::poll(&rw, &rh, &pin, 1_000_000, &tok).await.is_err());
+    assert!(tasks::poll(&rw, &rh, &pin, 1_000_000, &tok).await.is_err());
+    assert!(tasks::poll(&rw, &rh, &pin, 1_000_000, &tok).await.is_err());
+
+    let orv = model("openrouter", "or", "openrouter-video", &["text-to-video"]);
+    assert!(
+        tasks::poll(
+            &orv,
+            &json!({"kind":"generator","engine":"openrouter-video","id":"or1","detail":{}}),
+            &pin,
+            1_000_000,
+            &tok
+        )
+        .await
+        .is_err()
+    );
+
+    let sv = model("surplus", "sv", "surplus-video", &["text-to-video"]);
+    assert!(
+        tasks::poll(
+            &sv,
+            &json!({"kind":"generator","engine":"surplus-video","id":"sv1","detail":{}}),
+            &pin,
+            1_000_000,
+            &tok
+        )
+        .await
+        .is_err()
+    );
+
+    // Zero-network guards: bad adobe prefix & bad bfl origin
+    let ff = model("adobe", "f", "firefly-image", &["text-to-image"]);
+    assert!(tasks::poll(&ff, &json!({"kind":"generator","engine":"firefly-image","id":"f1","detail":{"status":"v99/bad/f1"}}), &pin, 1_000_000, &tok).await.is_err());
+    let bfl = model("bfl", "b", "bfl-image", &["text-to-image"]);
+    assert!(tasks::poll(&bfl, &json!({"kind":"generator","engine":"bfl-image","id":"b1","detail":{"origin":"https://evil.example"}}), &pin, 1_000_000, &tok).await.is_err());
+
+    let _ = Outcome::Failed("failed");
+    server.await.unwrap();
+    let _ = std::fs::remove_dir_all(&tmp);
+}

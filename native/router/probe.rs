@@ -466,4 +466,70 @@ mod tests {
         server.await.unwrap();
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[tokio::test]
+    async fn check_setup_required_and_consume_guards() {
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".ci-work")
+            .join(format!("probe-c-{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let rt = crate::runtime_paths::RuntimePaths::new(&tmp).unwrap();
+        let file = crate::config::managed::initialize(&tmp).unwrap();
+        let _ = file;
+        let change = json!({
+            "action": "save",
+            "connection": "oa",
+            "provider": "openai",
+            "models": ["gpt-image-2"],
+            "default": true,
+        });
+        let rev = crate::config::managed::change(&tmp, &change, None, None).unwrap();
+        crate::config::managed::change(&tmp, &change, rev["revision"].as_str(), None).unwrap();
+        let cfg = crate::config::load_config(&[], &std::collections::HashMap::new(), &tmp).unwrap();
+        let state = tmp.join("state");
+        fs::create_dir_all(&state).unwrap();
+        let store = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::jobs::Store::open(&state).unwrap(),
+        ));
+        let gen_ctx = Generation {
+            config: std::sync::Arc::new(cfg),
+            store,
+            logger: std::sync::Arc::new(crate::logging::Logger::new(&tmp.join("logs"), "INFO")),
+            runtime: rt,
+            env: crate::config::Environment::from(std::collections::HashMap::new()),
+            active: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+        };
+        let tok = CancellationToken::new();
+        let res = check(
+            &gen_ctx,
+            &json!({"connection":"oa","model":"gpt-image-2"}),
+            &tok,
+        )
+        .await
+        .unwrap();
+        assert_eq!(res["probe"]["access"], "setup_required");
+        assert!(consume(&gen_ctx, &json!({"confirm_cost":false,"test_id":"x"})).is_err());
+        assert!(
+            consume(
+                &gen_ctx,
+                &json!({"confirm_cost":true,"test_id":"x","extra":1})
+            )
+            .is_err()
+        );
+        assert!(
+            consume(
+                &gen_ctx,
+                &json!({"confirm_cost":true,"test_id":"not-a-uuid"})
+            )
+            .is_err()
+        );
+        assert!(
+            consume(
+                &gen_ctx,
+                &json!({"confirm_cost":true,"test_id":Uuid::new_v4()})
+            )
+            .is_err()
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

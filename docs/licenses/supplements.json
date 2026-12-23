@@ -14,5 +14,21 @@
     "source_url": "https://raw.githubusercontent.com/modelcontextprotocol/rust-sdk/79437f291b2c44053d00dcd5db969fd0cca7c887/LICENSE",
     "file": "docs/licenses/rmcp-3.5.1/LICENSE",
     "sha256": "0382b0057770ca05e9c350a50aa3b1c1fea84da0bc81d723bf00b9aa841be58a"
+  },
+  "maud@0.28.0": {
+    "license": "MIT OR Apache-2.0",
+    "crate_sha256": "1129c3b3978ae78a5973e5d3c44ac8d5cbbfd97b5a4c837b68308ce2eeab0e6e",
+    "source_revision": "d814806e913e9d20cd1c1ac50105f61e1b979a71",
+    "source_url": "https://github.com/lambda-fairy/maud/tree/d814806e913e9d20cd1c1ac50105f61e1b979a71",
+    "file": "docs/licenses/maud-0.28.0/LICENSE",
+    "sha256": "b1a05e3939239eb0043bf4ba88093ac5aeb9b7c0c12fd59d51d9cca7765f5a8d"
+  },
+  "maud_macros@0.28.0": {
+    "license": "MIT OR Apache-2.0",
+    "crate_sha256": "d48f330f2c75758717d4027033ad8f233da16c60a4c487f6aa48e87c3202f63a",
+    "source_revision": "d814806e913e9d20cd1c1ac50105f61e1b979a71",
+    "source_url": "https://github.com/lambda-fairy/maud/tree/d814806e913e9d20cd1c1ac50105f61e1b979a71",
+    "file": "docs/licenses/maud_macros-0.28.0/LICENSE",
+    "sha256": "b1a05e3939239eb0043bf4ba88093ac5aeb9b7c0c12fd59d51d9cca7765f5a8d"
   }
 }

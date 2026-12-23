@@ -9,6 +9,8 @@ mod tests_prepare;
 #[cfg(test)]
 mod tests_prepare_media;
 #[cfg(test)]
+mod tests_replies;
+#[cfg(test)]
 mod tests_transport;
 mod transport;
 

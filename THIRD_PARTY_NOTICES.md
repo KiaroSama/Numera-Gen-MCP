@@ -23,6 +23,12 @@ The published `alloc-stdlib 0.3.0` crate omits its BSD-3-Clause notice. The dist
 [the original upstream notice](docs/licenses/alloc-stdlib-0.3.0/LICENSE) from the archive's exact
 source revision. [Supplement provenance](docs/licenses/supplements.json) pins the crate checksum,
 source revision and notice hash; an unknown missing notice or mismatched supplement fails packaging.
+The published `maud 0.28.0` and `maud_macros 0.28.0` crates also omit their repository-root MIT and
+Apache-2.0 license files. Both verbatim upstream notices from revision
+`d814806e913e9d20cd1c1ac50105f61e1b979a71` are preserved in
+[maud-0.28.0/LICENSE](docs/licenses/maud-0.28.0/LICENSE) and
+[maud_macros-0.28.0/LICENSE](docs/licenses/maud_macros-0.28.0/LICENSE) with pinned crate checksums
+and hashes in [supplements.json](docs/licenses/supplements.json).
 The published `rmcp 3.5.1` crate also omits its repository-root license. Its
 [complete original notice](docs/licenses/rmcp-3.5.1/LICENSE), including Apache-2.0/MIT transition
 terms and the documentation attribution statement, is preserved verbatim from the archive's source

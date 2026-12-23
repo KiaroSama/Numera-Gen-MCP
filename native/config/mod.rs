@@ -10,6 +10,8 @@ pub mod media;
 mod reload;
 mod route;
 mod runtime_environment;
+#[cfg(test)]
+mod tests_managed;
 mod validate;
 
 use crate::compat::value::{Object, Value, json};

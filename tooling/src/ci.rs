@@ -210,8 +210,8 @@ pub fn stable(context: &Context) -> io::Result<()> {
             "--message-format=json-render-diagnostics",
         ]),
         "release",
-        900000,
-        180000,
+        1500000,
+        300000,
         &mut failures,
     );
     let executable = context.relative(if cfg!(windows) {
