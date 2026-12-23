@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.0 - 2026-12-23
+
+- Added `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh` launchers registering the
+  `numeragen` command (default Studio port **`22500`**, custom `--port N`, prints the one-time
+  local link and auto-opens the default browser; `--no-open` disables browser launch).
+- Added **Cloudflare Relay** across Studio UI (`/relay`), CLI (`Numera-Gen cloudflare-relay deploy | check`),
+  and MCP (`configure_connection` actions `deploy_cloudflare_relay` and `check_cloudflare_relay`),
+  mirroring OmniRoute's hardened Worker relay (`x-relay-auth`, nonce health probe, inline SSRF
+  guard, raw multipart Service Worker upload). API tokens are never saved or logged.
+- Extended `schemas/config.schema.json`, `native/config/validate.rs`,
+  `native/config/credentials.rs`, and `native/http/api.rs` for `proxy.type = "cloudflare-relay"`
+  with `secretEnv`, `secretFile`, and `secretDpapiFile` support.
+- Updated dependencies: `thiserror` `2.0.21` -> `2.0.24`, `uuid` `1.29.3` -> `1.30.0`.
+- Bumped all 15 plugin manifests, `.hermes-plugin/plugin.yaml`, and `skills/numera-gen/SKILL.md` to
+  `2.1.0`.
+- Removed `THIRD_PARTY_NOTICES.md` from the repository and `v2.1.0` distribution packages
+  (historical `0.2.0` bootstrap verification remains intact).
+- Rewrote `README.md` and refreshed `docs/STUDIO.md`, `docs/LINUX.md`, `docs/WINDOWS-WSL.md`, and
+  `docs/CONFIGURATION.md` for `2.1.0`.
+
 ## 2.0.0 - 2026-12-23
 
 Version 2.0.0 turns Numera Gen MCP into a pure-Rust media-generation router, loopback web studio,

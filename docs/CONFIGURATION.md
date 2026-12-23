@@ -1,5 +1,29 @@
 # Configuration
 
+Numera Gen `2.1.0` stores managed configuration at `<installation-root>/config/router.json` with
+encrypted secrets under `config/credentials/` (`secretDpapiFile` on Windows, owner-only `0600`
+`secretFile` on Linux, or `secretEnv`). Legacy `.env` files remain readable during migration.
+
+## Cloudflare Relay (`proxy.type = "cloudflare-relay"`)
+
+Every connection accepts an optional `proxy` block supporting either standard HTTP/HTTPS proxies
+or a protected Cloudflare Worker relay:
+
+```json
+"proxy": {
+  "type": "cloudflare-relay",
+  "url": "https://numera-gen-relay.<subdomain>.workers.dev",
+  "secretDpapiFile": "C:/path/to/config/credentials/<uuid>.key"
+}
+```
+
+On Linux, use `"secretFile"` (mode `0600`) or `"secretEnv"`. Auto-deploy via Studio
+(`Connections -> Cloudflare Relay`), CLI (`numeragen cloudflare-relay deploy`), or MCP
+(`configure_connection` with `action: "deploy_cloudflare_relay"`). The Cloudflare API token is
+used once to upload the Worker and is never saved or logged.
+
+---
+
 ## Simple env setup (Windows, Linux)
 
 Copy [.env.example](../.env.example) to .env in the extracted installation root (parent of `bin/`). Never

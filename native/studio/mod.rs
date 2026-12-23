@@ -5,6 +5,7 @@ mod compose;
 mod forms;
 mod gallery;
 mod pages;
+mod relay;
 mod settings;
 mod shell;
 

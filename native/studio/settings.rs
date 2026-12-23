@@ -22,7 +22,12 @@ impl Studio {
             html! {
                 div.between{
                     p.lead{"Keep each account, model list and proxy together."}
-                    @if managed{a.btn.primary href="setup"{(icon("plus")) "Add connection"}}
+                    @if managed{
+                        div.actions{
+                            a.btn href="relay"{"Cloudflare Relay"}
+                            a.btn.primary href="setup"{(icon("plus")) "Add connection"}
+                        }
+                    }
                 }
                 @if !managed{p.warnbox{"This session uses an external profile. Start Studio with the managed router to edit connections."}}
                 @if configured.is_empty(){

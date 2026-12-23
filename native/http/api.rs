@@ -279,16 +279,30 @@ async fn request_inner(
         &Value::Object(params),
     )?;
     let building = Instant::now();
-    let client = if let Some(proxy) = connection.get("proxy") {
+    let is_cf_relay =
+        connection.get("proxy").and_then(|p| p["type"].as_str()) == Some("cloudflare-relay");
+    let (client, target_url, relay_headers) = if is_cf_relay {
+        let proxy = connection.get("proxy").ok_or_else(NumeraError::runtime)?;
+        let relay_url =
+            String::from_utf16_lossy(proxy["url"].as_utf16().ok_or_else(NumeraError::runtime)?);
+        let auth = proxy_auth.ok_or_else(|| {
+            NumeraError::new(
+                "missing_credentials",
+                "Cloudflare Relay auth secret was not resolved for this request.",
+            )
+        })?;
+        let rh = crate::router::cloudflare_relay::build_relay_headers(url.as_str(), auth)?;
+        let parsed_relay = reqwest::Url::parse(&relay_url).map_err(|_| {
+            NumeraError::new("invalid_configuration", "Invalid Cloudflare Relay URL.")
+        })?;
+        (pooled_default_client()?, parsed_relay, Some(rh))
+    } else if let Some(proxy) = connection.get("proxy") {
         let proxy_url =
             String::from_utf16_lossy(proxy["url"].as_utf16().ok_or_else(NumeraError::runtime)?);
-        let auth = if let Some(secret_env) = proxy.get("secretEnv") {
-            if secret_env.as_str().is_none_or(str::is_empty) {
-                return Err(NumeraError::new(
-                    "invalid_configuration",
-                    "Invalid proxy secretEnv configuration.",
-                ));
-            }
+        let auth = if proxy.get("secretEnv").is_some()
+            || proxy.get("secretFile").is_some()
+            || proxy.get("secretDpapiFile").is_some()
+        {
             Some(proxy_auth.ok_or_else(|| {
                 NumeraError::new(
                     "missing_credentials",
@@ -298,17 +312,26 @@ async fn request_inner(
         } else {
             None
         };
-        pooled_proxy_client(&proxy_url, auth, crate::router::proxy_binding(proxy)?)?
+        (
+            pooled_proxy_client(&proxy_url, auth, crate::router::proxy_binding(proxy)?)?,
+            url,
+            None,
+        )
     } else {
-        pooled_default_client()?
+        (pooled_default_client()?, url, None)
     };
     let client_build_ms = building.elapsed().as_millis() as u64;
     let expects_body = method != Method::HEAD;
     let mut request = client
-        .request(method, url)
+        .request(method, target_url)
         .timeout(Duration::from_millis(timeout));
     for (name, value) in headers {
         request = request.header(name, value);
+    }
+    if let Some(rh) = relay_headers {
+        for (name, value) in rh {
+            request = request.header(name, value);
+        }
     }
     request = match body {
         Body::Json(value) => request

@@ -16,7 +16,7 @@ mod validate;
 
 use crate::compat::value::{Object, Value, json};
 use crate::error::{NumeraError, Result};
-pub use credentials::{PinnedConnection, credentials, snapshot_credentials};
+pub use credentials::{PinnedConnection, credentials, resolve_proxy_auth, snapshot_credentials};
 pub use env::{MAX_CONFIG_BYTES, parse_env_config, read_config_text};
 pub use json::{clone_json, drop_json};
 pub use load::{config_file, load_config, user_root};

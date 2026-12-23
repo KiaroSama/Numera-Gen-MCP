@@ -77,34 +77,99 @@ fn application(
     )?))
 }
 
+pub const DEFAULT_STUDIO_PORT: u16 = 22500;
+
+fn split_open_args(args: &[String]) -> (bool, Vec<String>) {
+    let mut open = false;
+    let mut rest = Vec::with_capacity(args.len());
+    for arg in args {
+        match arg.as_str() {
+            "--open" => open = true,
+            "--no-open" => open = false,
+            _ => rest.push(arg.clone()),
+        }
+    }
+    (open, rest)
+}
+
+fn open_browser(url: &str, logger: &Logger) {
+    let ok = url::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    });
+    if !ok {
+        return;
+    }
+    #[cfg(windows)]
+    let status = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(0x0800_0000)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    };
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if status.is_err() {
+        logger.log(
+            "WARNING",
+            "studio",
+            "Could not launch the default browser automatically; open the printed URL manually.",
+            json!({}),
+        );
+    }
+}
+
 async fn studio(
     args: &[String],
     root: &Path,
     env: HashMap<String, String>,
     runtime: RuntimePaths,
 ) -> Result<()> {
-    let (port, params) = numera_gen_mcp::cli::http_settings::split_port_args(args)?;
-    let listener =
-        tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port.unwrap_or(0)))
-            .await
-            .map_err(|_| {
-                NumeraError::new(
-                    "network_error",
-                    "Studio cannot bind to this local port. Choose a free port.",
-                )
-            })?;
+    let (should_open, cleaned) = split_open_args(args);
+    let (port, params) = numera_gen_mcp::cli::http_settings::split_port_args(&cleaned)?;
+    let listener = tokio::net::TcpListener::bind((
+        std::net::Ipv4Addr::LOCALHOST,
+        port.unwrap_or(DEFAULT_STUDIO_PORT),
+    ))
+    .await
+    .map_err(|_| {
+        NumeraError::new(
+            "network_error",
+            "Studio cannot bind to this local port. Choose a free port with --port.",
+        )
+    })?;
     let port = listener
         .local_addr()
         .map_err(|_| NumeraError::runtime())?
         .port();
     let app = application(params, root, env, runtime)?;
     let stop = app.stop.clone();
+    let logger = app.logger.clone();
     let studio = numera_gen_mcp::studio::Studio::new(app, port)?;
+    let entry = studio.entry();
     // The one-use URL goes to the initiating terminal. It never enters file logs.
-    writeln!(std::io::stdout().lock(), "{}", studio.entry()).map_err(|_| NumeraError::runtime())?;
+    writeln!(std::io::stdout().lock(), "{entry}").map_err(|_| NumeraError::runtime())?;
     std::io::stdout()
         .flush()
         .map_err(|_| NumeraError::runtime())?;
+    if should_open {
+        open_browser(&entry, &logger);
+    }
     let running = studio.serve(listener);
     tokio::pin!(running);
     tokio::select! {
@@ -238,7 +303,7 @@ fn main() {
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "help")) {
         println!(
-            "Numera Gen 2.0\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio    Open the local browser workspace\n  bridge    Serve MCP over stdio\n  http      Serve MCP on 127.0.0.1 at /mcp\n  call TOOL Read a JSON object from stdin\n  readiness Check configuration and MCP startup\n  menu      Manage local HTTP settings\n  register  Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
+            "Numera Gen 2.1\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
         );
         return;
     }
@@ -279,6 +344,16 @@ fn main() {
                     "Read-only readiness has unresolved blockers.",
                 ))
             };
+        }
+        if args.first().is_some_and(|s| s == "cloudflare-relay") {
+            let output = executor.block_on(numera_gen_mcp::cli::relay::run(
+                &args[1..],
+                &root,
+                &env,
+                &runtime,
+            ))?;
+            println!("{output}");
+            return Ok(());
         }
         if args.first().is_some_and(|s| s == "studio") {
             return executor.block_on(studio(&args[1..], &root, env, runtime));
@@ -330,5 +405,24 @@ fn main() {
         } else {
             1
         });
+    }
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+
+    #[test]
+    fn default_studio_port_and_open_flags() {
+        assert_eq!(DEFAULT_STUDIO_PORT, 22500);
+        assert_eq!(
+            split_open_args(&["--open".into(), "--port".into(), "21500".into()]),
+            (true, vec!["--port".into(), "21500".into()])
+        );
+        assert_eq!(
+            split_open_args(&["--open".into(), "--no-open".into()]),
+            (false, vec![])
+        );
+        assert_eq!(split_open_args(&[]), (false, vec![]));
     }
 }

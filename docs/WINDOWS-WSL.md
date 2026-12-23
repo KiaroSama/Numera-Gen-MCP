@@ -1,32 +1,48 @@
-# Native Windows and Linux
+# Windows and WSL setup
 
-Ready native archives are the installation target. At `f3e3165`, run `44942765654`, attempt 1, passed
-all eleven active qualification and protected signing jobs across Windows and Linux (x64 and ARM64).
-[1.0.0 verification](releases/1.0.0.md) separates verified artifacts from actual owner-host activation.
+Signed native Windows archives (`x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`) ship the
+single binary `bin/Numera-Gen.exe` plus `Install-NumeraGenCommand.ps1` and `Run.ps1`. Download the
+matching archive and `.sha256` sidecar from
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.1.0), verify the checksum,
+and extract into a writable folder.
 
-Windows uses a native MSVC `.exe`; Linux uses its native executable. macOS support was removed in 0.4.0. Choose the matching
-x86_64 or ARM64 archive from the verified Release. Normal users do not install Node/npm/Rust/Python or
-build locally. The binary does not bundle ComfyUI, GPU drivers, models/checkpoints or custom nodes.
+## Installing the `numeragen` command (PowerShell 7+)
 
-A client starts the native executable with `args: ["bridge"]`. It does not need a launcher or background
-service. Keep binary/config/storage in a writable location; the managed temporary/cache directories are
-inside the installation root, never a global fallback. Preserve all private configuration, originals,
-receipts/journals and migration snapshots during updates.
+Run once from the extracted folder to add `function numeragen` to your PowerShell 7 profile:
 
-Use native path syntax per host. Existing Windows DPAPI secret files require the same Windows user;
-DPAPI files cannot be decrypted on Linux. POSIX private secret files require owner-only permissions.
-Windows supports declared absolute local/UNC inputs and rejects device paths/alternate data streams;
-POSIX paths use allowed input roots and reject resolved escapes. Actual OS-specific behavior belongs to
-native CI fixtures, not an SDK-only or cross-compilation claim.
+```pwsh
+pwsh -NoProfile -File .\Install-NumeraGenCommand.ps1
+```
+
+Open a new PowerShell 7 terminal:
+
+```pwsh
+# Starts Studio on default port 22500, prints the local URL, and opens your browser
+numeragen
+
+# Starts Studio on a custom port
+numeragen --port 21500
+
+# Runs any CLI subcommand directly
+numeragen readiness --config "G:\path\to\Numera Gen MCP\config\router.json"
+numeragen cloudflare-relay check --connection default --config "G:\path\to\Numera Gen MCP\config\router.json"
+```
+
+You can also invoke `.\Run.ps1` directly without touching your PowerShell profile.
+
+## Secrets and paths
+
+- Windows stores credentials and Cloudflare Relay secrets as CurrentUser DPAPI hex files under
+  `config/credentials/` (`secretDpapiFile`). DPAPI files are tied to the same Windows user and
+  cannot be decrypted on Linux.
+- Managed temporary and cache directories live at `<installation-root>\.runtime\temp` and
+  `\.runtime\cache`.
+- Windows supports declared absolute local and UNC input paths and rejects device paths and
+  alternate data streams.
 
 ## WSL
 
-WSL is a separate Linux environment. Windows hosts do not inherently execute a Linux ELF binary, and
-Linux processes do not inherently have Windows local file access. Choose the native Windows binary for
-a Windows local stdio host, or explicitly configure a supported WSL-aware host with Linux paths.
-Do not assume source or data paths are interchangeable. Keep project-owned Linux temp/cache/build state
-inside its canonical Linux workspace; do not clear shared/global runtimes or another project.
-
-Offline/native CI tests and actual Claude/Codex GUI behavior are different evidence. A successful
-provider probe or listed model does not prove paid generation/editing entitlement. GPU/live image tests
-require their own prerequisites and authorization; the Rust rewrite does not authorize them.
+WSL runs as a separate Linux environment. Use the native Windows binary (`bin/Numera-Gen.exe`) for
+Windows desktop hosts, or extract the native Linux archive (`bin/Numera-Gen`) inside WSL with Linux
+paths and `0600` private secret files. Do not mix Windows DPAPI files or runtime temp directories
+across OS boundaries.

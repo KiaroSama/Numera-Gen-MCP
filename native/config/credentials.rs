@@ -72,22 +72,59 @@ pub async fn snapshot_credentials(
     })
 }
 
-fn resolve_proxy_auth(connection: &Value, env: &impl EnvironmentSource) -> Result<Option<String>> {
+pub fn resolve_proxy_auth(
+    connection: &Value,
+    env: &impl EnvironmentSource,
+) -> Result<Option<String>> {
     let Some(proxy) = connection.get("proxy") else {
         return Ok(None);
     };
-    let Some(secret_env) = proxy.get("secretEnv") else {
+    let value = if let Some(secret_env) = proxy.get("secretEnv") {
+        let Some(name) = secret_env.as_str().filter(|s| !s.is_empty()) else {
+            return Err(invalid("Invalid proxy secretEnv configuration."));
+        };
+        env.value(name)?
+            .filter(|v| !v.is_empty() && !v.contains(['\r', '\n', '\0']))
+            .ok_or_else(|| {
+                missing("The configured proxy credential environment variable is missing or empty.")
+            })?
+    } else if let Some(secret_file) = proxy.get("secretFile") {
+        let Some(raw) = secret_file.as_str().filter(|s| !s.is_empty()) else {
+            return Err(invalid("Invalid proxy secretFile configuration."));
+        };
+        let path = Path::new(raw);
+        if !validate::absolute(path) {
+            return Err(invalid("Proxy secret file path must be absolute."));
+        }
+        read_private(path)
+            .map_err(|_| missing("Cannot read the declared private proxy secret file."))?
+    } else if let Some(dpapi_file) = proxy.get("secretDpapiFile") {
+        #[cfg(not(windows))]
+        {
+            let _ = dpapi_file;
+            return Err(invalid("DPAPI requires an absolute Windows secret file."));
+        }
+        #[cfg(windows)]
+        {
+            let Some(raw) = dpapi_file.as_str().filter(|s| !s.is_empty()) else {
+                return Err(invalid("Invalid proxy secretDpapiFile configuration."));
+            };
+            let path = Path::new(raw);
+            if !validate::absolute(path) {
+                return Err(invalid("DPAPI requires an absolute Windows secret file."));
+            }
+            super::dpapi::decrypt(path).map_err(|_| {
+                missing("Cannot decrypt the declared DPAPI proxy secret for this Windows user.")
+            })?
+        }
+    } else {
         return Ok(None);
     };
-    let Some(name) = secret_env.as_str().filter(|s| !s.is_empty()) else {
-        return Err(invalid("Invalid proxy secretEnv configuration."));
-    };
-    let value = env
-        .value(name)?
-        .filter(|v| !v.is_empty() && !v.contains(['\r', '\n', '\0']))
-        .ok_or_else(|| {
-            missing("The configured proxy credential environment variable is missing or empty.")
-        })?;
+    if value.is_empty() || value.contains(['\r', '\n', '\0']) {
+        return Err(missing(
+            "The configured proxy credential is empty or invalid.",
+        ));
+    }
     reqwest::header::HeaderValue::from_str(&value)
         .map_err(|_| invalid("Invalid proxy credential."))?;
     Ok(Some(value))

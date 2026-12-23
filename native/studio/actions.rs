@@ -213,6 +213,9 @@ impl Studio {
         match form.get("action"){
             "apply"=>self.approve(form).await,
             "save"|"manage"=>self.settings_review(form).await,
+            "relay_deploy"=>self.relay_deploy(form).await,
+            "relay_connect"=>self.relay_connect(form).await,
+            "relay_check"=>self.relay_check(form).await,
             "compose"=>self.composition_review(form).await,
             "check"=>{
                 let mut args=json!({"connection":form.required("connection")?});

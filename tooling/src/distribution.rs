@@ -13,7 +13,9 @@ use std::{
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ASSETS: &[&str] = &[
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
+    "Run.ps1",
+    "run.sh",
+    "Install-NumeraGenCommand.ps1",
     "README.md",
     "docs/STUDIO.md",
     "docs/PROVIDERS.md",

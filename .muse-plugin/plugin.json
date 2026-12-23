@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "numera-gen",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Workflow skill for Numera Gen 2.0 media router, local web studio, CLI, and MCP server: image, video, audio, 3D, ComfyUI, and five creative handoff profiles.",
   "displayName": "Numera Gen 2.0",
   "compat": {

@@ -231,12 +231,99 @@ impl Application {
                     ));
                 }
                 let change = crate::router::typed(&args["change"])?;
-                Value::from_serde(&crate::config::managed::change(
-                    &generation.runtime.root,
-                    &change,
-                    optional_string(&args, "revision")?,
-                    None,
-                )?)
+                match change["action"].as_str() {
+                    Some("deploy_cloudflare_relay") => {
+                        let conn_id = change["connection"].as_str().ok_or_else(|| {
+                            NumeraError::new("invalid_input", "Specify a target connection.")
+                        })?;
+                        let account_id = change["account_id"].as_str().ok_or_else(|| {
+                            NumeraError::new("invalid_input", "Specify a Cloudflare account_id.")
+                        })?;
+                        let worker_name = change["worker_name"]
+                            .as_str()
+                            .unwrap_or(crate::router::cloudflare_relay::DEFAULT_WORKER_NAME);
+                        let token_env = change["token_env"]
+                            .as_str()
+                            .unwrap_or(crate::router::cloudflare_relay::DEFAULT_TOKEN_ENV);
+                        let api_base = change["api_base"]
+                            .as_str()
+                            .unwrap_or(crate::router::cloudflare_relay::CLOUDFLARE_API_BASE);
+                        let token =
+                            crate::config::EnvironmentSource::value(&generation.env, token_env)?
+                                .ok_or_else(|| {
+                                    NumeraError::new(
+                                        "missing_credentials",
+                                        &format!(
+                                            "Set {token_env} in the environment before deploying."
+                                        ),
+                                    )
+                                })?;
+                        let deployed = crate::router::cloudflare_relay::deploy_worker(
+                            api_base,
+                            account_id,
+                            &token,
+                            worker_name,
+                        )
+                        .await?;
+                        let probe_auth = String::from_utf8(deployed.relay_auth.0.clone())
+                            .map_err(|_| NumeraError::runtime())?;
+                        let saved = crate::router::cloudflare_relay::save_relay_for_connection(
+                            &generation.runtime.root,
+                            conn_id,
+                            &deployed.relay_url,
+                            deployed.relay_auth,
+                        )?;
+                        let health = crate::router::cloudflare_relay::check_relay(
+                            &deployed.relay_url,
+                            &probe_auth,
+                        )
+                        .await?;
+                        Value::from_serde(&serde_json::json!({
+                            "deployed": true,
+                            "worker_name": deployed.worker_name,
+                            "saved": saved,
+                            "health": health,
+                        }))
+                    }
+                    Some("check_cloudflare_relay") => {
+                        let conn_id = change["connection"].as_str().ok_or_else(|| {
+                            NumeraError::new("invalid_input", "Specify a target connection.")
+                        })?;
+                        let (_, conn) = config.select(Some(conn_id))?;
+                        if conn["proxy"]["type"].as_str() != Some("cloudflare-relay") {
+                            return Err(NumeraError::new(
+                                "invalid_configuration",
+                                "This connection does not use a Cloudflare Relay.",
+                            ));
+                        }
+                        let relay_url = conn["proxy"]["url"].as_str().ok_or_else(|| {
+                            NumeraError::new(
+                                "invalid_configuration",
+                                "Cloudflare Relay URL is missing.",
+                            )
+                        })?;
+                        let auth = crate::config::resolve_proxy_auth(&conn, &generation.env)?
+                            .ok_or_else(|| {
+                                NumeraError::new(
+                                    "missing_credentials",
+                                    "Cloudflare Relay auth secret is missing.",
+                                )
+                            })?;
+                        let health =
+                            crate::router::cloudflare_relay::check_relay(relay_url, &auth).await?;
+                        Value::from_serde(&serde_json::json!({
+                            "connection": conn_id,
+                            "relay_url": relay_url,
+                            "health": health,
+                        }))
+                    }
+                    _ => Value::from_serde(&crate::config::managed::change(
+                        &generation.runtime.root,
+                        &change,
+                        optional_string(&args, "revision")?,
+                        None,
+                    )?),
+                }
             }
             "check_route" => {
                 let data = crate::router::typed(&args)?;

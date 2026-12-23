@@ -254,11 +254,14 @@ pub fn verify(directory: &Path) -> Result<Prepared> {
                 "skills",
                 "README.md",
                 "LICENSE",
-                "THIRD_PARTY_NOTICES.md",
                 "SECURITY.md",
+                "Run.ps1",
+                "run.sh",
+                "Install-NumeraGenCommand.ps1",
                 ".env.example",
             ]
             .contains(&first)
+                && !(previous && first == "THIRD_PARTY_NOTICES.md")
             || member.path.split('/').any(|part| {
                 matches!(
                     part,

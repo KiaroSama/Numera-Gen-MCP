@@ -43,6 +43,7 @@ impl Studio {
             "create" => self.composer(q, None).await,
             "models" => self.catalog_page(q),
             "connections" => self.connections().await,
+            "relay" => self.relay_page(q),
             "setup" => self.setup(q),
             "library" => self.library(q).await,
             "jobs" => self.jobs(q).await,

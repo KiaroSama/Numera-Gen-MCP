@@ -1,5 +1,6 @@
 //! Generator-only route planning. Network calls belong to the provider adapters.
 pub mod catalog;
+pub mod cloudflare_relay;
 pub mod fal_path;
 pub mod handoff;
 pub mod plan;

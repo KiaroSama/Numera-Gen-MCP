@@ -75,15 +75,30 @@ pub(crate) fn cross_validate(config: &mut Value, timeout: Option<&str>) -> Resul
                     .ok_or_else(|| invalid("Invalid proxy URL."))?,
             ))
             .map_err(|_| invalid("Invalid proxy URL."))?;
+            let is_relay = proxy["type"].as_str() == Some("cloudflare-relay");
+            let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
             if !["http", "https"].contains(&url.scheme())
+                || (is_relay && url.scheme() != "https" && !loopback)
                 || !url.username().is_empty()
                 || url.password().is_some_and(|p| !p.is_empty())
                 || url.query().is_some_and(|q| !q.is_empty())
                 || url.fragment().is_some_and(|f| !f.is_empty())
             {
                 return Err(invalid(
-                    "Proxy URL must not contain credentials, query or fragments.",
+                    "Proxy URL must not contain credentials, query or fragments; Cloudflare Relay requires HTTPS (or loopback HTTP for tests).",
                 ));
+            }
+            let secret_sources = ["secretEnv", "secretFile", "secretDpapiFile"]
+                .iter()
+                .filter(|field| proxy[**field].as_utf16().is_some_and(|v| !v.is_empty()))
+                .count();
+            if is_relay && secret_sources != 1 {
+                return Err(invalid(
+                    "Cloudflare Relay requires exactly one secret source (secretEnv, secretFile, or secretDpapiFile).",
+                ));
+            }
+            if !is_relay && secret_sources > 1 {
+                return Err(invalid("Select at most one proxy secret source."));
             }
         }
         validate_base(connection)?;

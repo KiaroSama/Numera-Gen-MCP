@@ -1,4 +1,4 @@
-//! Proxy family detection from OmniRoute d0bc2234. See THIRD_PARTY_NOTICES.md.
+//! Proxy family detection adapted from OmniRoute d0bc2234 (MIT).
 #![forbid(unsafe_code)]
 
 pub fn strip_ipv6_brackets(host: String) -> Result<String, String> {

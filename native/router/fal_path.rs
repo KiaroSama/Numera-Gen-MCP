@@ -1,4 +1,4 @@
-//! fal endpoint rules from OmniRoute d0bc2234. See THIRD_PARTY_NOTICES.md.
+//! fal endpoint rules adapted from OmniRoute d0bc2234 (MIT).
 #![forbid(unsafe_code)]
 
 const ALIASES: &[(&str, &str)] = &[

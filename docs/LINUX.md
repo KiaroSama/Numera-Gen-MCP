@@ -1,61 +1,63 @@
 # Linux setup
 
-The native target is a ready executable, not a source-build prerequisite. Linux and Windows (x64 and
-ARM64) are the supported platforms; macOS was removed in 0.4.0. At `f3e3165`, run `44942765654`,
-attempt 1, passed all eleven active qualification and protected signing jobs across all four targets.
-[1.0.0 verification](releases/1.0.0.md) records the artifacts and trust limits; install the verified
-archive before switching a live client.
+Signed native Linux archives (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`) ship the
+single binary `bin/Numera-Gen` plus the POSIX launcher `run.sh`. Download the matching archive and
+`.sha256` sidecar from [Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.1.0),
+verify the checksum, and extract into a writable folder.
 
-Current examples use Numera Gen MCP's `numera-gen-mcp` executable and `numera-gen-mcp` host entry.
-The immutable historical 0.2.0 archives still contain `numera-image-gen-mcp`; substitute that actual
-filename when using those signed assets. Migrate an old Numera host entry explicitly with a backup;
-do not automatically remove it or run both entries against the same state.
+No Node, Python, or Rust installation is required to run `bin/Numera-Gen` (only the optional
+ComfyUI custom node uses Python).
 
-1. Download the matching Linux x86_64 or ARM64 archive and `.sha256` from this repository's
-   Release. Verify the checksum, then extract into a writable installation folder.
-2. Copy `.env.example` to `.env` in the extracted root (parent of `bin/`) only if no private config exists.
-   Set API_ENDPOINT, API_KEY and exact MODEL_1_ID/MODEL_1_NAME; preserve existing data/config.
-3. Register the absolute native executable with `bridge`; the host starts it automatically, without
-   a launcher or separately running service.
+## Launching Studio
 
-No Node/npm/Rust/Python installation or local build is needed for normal usage. The tar archive
-preserves the binary's executable bit. Private plaintext configuration remains owner-only:
+```sh
+# Default port 22500 (prints link and opens default browser via xdg-open)
+./run.sh
 
-```bash
-chmod 600 .env
+# Custom port
+./run.sh --port 21500
+
+# Headless / SSH
+./run.sh --no-open
 ```
 
-Claude Code registration from the extracted root:
+## Configuration (`config/router.json`)
 
-```bash
-claude mcp add --transport stdio --scope user numera-gen-mcp -- "$PWD/bin/numera-gen-mcp" bridge
+Managed settings live at `<installation-root>/config/router.json`. Credentials are stored under
+`config/credentials/` with owner-only permissions:
+
+```sh
+chmod 600 config/router.json config/credentials/*
 ```
 
-Codex registration:
+Cloudflare Relay auth secrets use `secretFile` (or `secretEnv`). The Cloudflare API token used during
+`cloudflare-relay deploy` is never stored on disk.
 
-```bash
-codex mcp add numera-gen-mcp -- "$PWD/bin/numera-gen-mcp" bridge
+## Registering MCP hosts
+
+Point your MCP host to the absolute path of `bin/Numera-Gen` with `args: ["bridge"]` and
+`NUMERA_CONFIG` set to `<installation-root>/config/router.json`.
+
+Claude Code:
+
+```sh
+claude mcp add --transport stdio --scope user Numera-Gen-mcp \
+  -e NUMERA_CONFIG="$PWD/config/router.json" -- "$PWD/bin/Numera-Gen" bridge
 ```
 
-Claude Desktop uses the absolute native POSIX command and `args: ["bridge"]` in only Numera's entry.
-Linux server support does not establish Desktop application support on Linux. An explicit absolute
-NUMERA_CONFIG can point to an existing private file; otherwise discovery is installation-relative,
-never caller CWD. API keys never go in host settings. Keep long-operation timeouts appropriately sized.
+Codex:
 
-After reconnect call `health_check`, `list_connections`, `list_models` and model capabilities before
-approving generation. Passing a probe does not prove account/model entitlement. Saved settings reload
-without a new submission; storage/security policy changes require restart.
+```sh
+codex mcp add Numera-Gen-mcp -- "$PWD/bin/Numera-Gen" bridge
+```
 
-Managed temp/cache stays at `<installation-root>/.runtime/temp` and `.runtime/cache`; changing
-`NUMERA_CONFIG` or caller CWD does not move it. Keep the new executable under the owning project's
-`bin/`; optional TEMP/TMP/TMPDIR must select that same project's `.runtime/temp`. Output/state/log/input
-defaults stay beside the selected private config. Preserve originals, receipts/journals and migration snapshots. Keep the old
-runtime until the owner has switched configuration and verified the actual native connection; then
-remove only inspected obsolete project-local dependencies/build/temp/cache, never global caches.
+Check local startup without making any provider calls:
 
-Optional native `menu` provides direct HTTP start, port changes and connection guidance on Linux. `http` defaults to `127.0.0.1:1969/mcp`, requires a private local Bearer token, and
-runs in foreground; Ctrl+C stops it. It is separate from automatic stdio `bridge` startup.
-[HTTP/menu details](HTTP.md) describe verified native transports and safe client authentication;
-actual owner reconnection remains separate from signed artifact verification.
+```sh
+./bin/Numera-Gen readiness --config "$PWD/config/router.json"
+```
 
-[Installation](../README.md#installation-and-setup) · [Claude clients](CLAUDE.md) · [Codex](CODEX.md).
+Managed temporary and cache files live inside `<installation-root>/.runtime/temp` and
+`.runtime/cache`. Optional loopback HTTP transport runs via `./bin/Numera-Gen http` on
+`127.0.0.1:1969/mcp` with a local Bearer token. See [HTTP.md](HTTP.md),
+[CONFIGURATION.md](CONFIGURATION.md), and [STUDIO.md](STUDIO.md).

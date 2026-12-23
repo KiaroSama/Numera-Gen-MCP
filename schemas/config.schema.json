@@ -487,6 +487,10 @@
           "proxy": {
             "type": "object",
             "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["http", "cloudflare-relay"]
+              },
               "family": {
                 "type": "string",
                 "enum": ["auto", "ipv4", "ipv6"]
@@ -496,6 +500,12 @@
                 "format": "uri"
               },
               "secretEnv": {
+                "type": "string"
+              },
+              "secretFile": {
+                "type": "string"
+              },
+              "secretDpapiFile": {
                 "type": "string"
               }
             },

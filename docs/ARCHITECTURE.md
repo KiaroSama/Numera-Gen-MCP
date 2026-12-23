@@ -1,16 +1,17 @@
 # Architecture
 
-Native Rust CLI `bridge` -> bounded stdio RMCP transport -> schema-validated tools (13 tools in 1.0.0,
-adding `list_jobs` and MCP `notifications/progress` to the 12 tools from 0.3.0) -> application
-services -> pure adapter mapping -> bounded HTTP -> normalization -> validated original outputs (PNG,
-JPEG, WebP, single-frame and animated GIF, WAV including `WAVE_FORMAT_EXTENSIBLE`, MP4 with optional
-`mp4a`/`Opus` audio tracks, and GLB 2.0 with safe Khronos extensions) and transactional SQLite WAL
-receipts. The released 1.0.0 source `f3e3165` passed run `44942765654`, attempt 1 (all eleven active
-qualification and protected signing jobs across Windows and Linux x64/ARM64); see
-[test results](TEST-RESULTS.md) and [1.0.0 verification](releases/1.0.0.md).
-The tracked production runtime is Rust. Historical 0.2.0 has reviewed mappings for all 470 frozen
-cases and 50 suites, with exact hosted execution at `f253557` / run `40244894089`, attempt2. All sixteen jobs, six real publisher
-signing/negative checks and signed extracted SDK checks passed; owner-host cutover remains separate.
+Native Rust CLI (`bin/Numera-Gen.exe` / `bin/Numera-Gen`) unifies **four entry surfaces** over one
+shared validation, receipt, and routing core:
+
+- **Studio (`studio`, default port `22500`):** loopback-only English web UI (`maud` + `multer`).
+- **Stdio MCP (`bridge`):** bounded RMCP transport exposing **20 tools**.
+- **Streamable HTTP MCP (`http`, port `1969`):** optional loopback `/mcp` with local Bearer token.
+- **JSON CLI (`call TOOL` & `cloudflare-relay`):** exact parity with MCP and Studio.
+
+Release `2.1.0` adds `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh` launchers (default
+Studio port `22500`, auto-open browser), Cloudflare Workers proxy relay
+(`native/router/cloudflare_relay.rs`), and updated `thiserror`/`uuid` crates. First-party code is
+GPL-3.0-or-later and targets Windows and Linux (x64 and ARM64) under Rust `1.100.1`.
 
 ## Boundaries
 

@@ -1,44 +1,33 @@
 # Codex setup
 
-The native target runs directly over stdio. No launcher, Node runtime or manually started service is
-needed: Codex runs the absolute native executable with `args = ["bridge"]`. At `f3e3165` /
-run `44942765654`, attempt 1, all eleven active qualification and signing jobs passed across all four
-native targets plus coverage and signed execution matrices. [1.0.0 verification](releases/1.0.0.md)
-records the artifacts, live E2E checks and trust limits. Install the verified binary first; actual
-owner-host reconnection remains a separate check.
+Numera Gen `2.1.0` connects to Codex via the single native binary `bin/Numera-Gen.exe` (Windows) or
+`bin/Numera-Gen` (Linux) using `args: ["bridge"]` and `NUMERA_CONFIG` pointing to your absolute
+`config/router.json`.
 
-Current Numera Gen MCP examples use `numera-gen-mcp` and host entry `numera-gen-mcp`. Historical signed
-0.2.0 archives retain the old executable name. Existing `numera-image-gen` tables remain untouched;
-explicitly migrate the selected Numera table with a backup, avoiding duplicate shared-state processes.
+Back up `~/.codex/config.toml` before editing and keep provider API keys inside
+`config/credentials/` (Windows DPAPI or Linux `0600` files), never inside `config.toml`.
 
-Merge only Numera's table into the actual user configuration, preserving other entries:
+## Example `~/.codex/config.toml` entry
 
 ```toml
-[mcp_servers.numera-gen-mcp]
-command = "C:/tools/numera-gen-mcp/bin/numera-gen-mcp.exe"
+[mcp_servers.Numera-Gen-mcp]
+command = "C:/tools/Numera Gen MCP/bin/Numera-Gen.exe"
 args = ["bridge"]
-startup_timeout_sec = 10
-tool_timeout_sec = 360
-env = { NUMERA_CONFIG = "C:/tools/numera-gen-mcp/.env", TEMP = "C:/tools/numera-gen-mcp/.runtime/temp", TMP = "C:/tools/numera-gen-mcp/.runtime/temp", TMPDIR = "C:/tools/numera-gen-mcp/.runtime/temp" }
+env = { NUMERA_CONFIG = "C:/tools/Numera Gen MCP/config/router.json" }
 ```
 
-The paths are examples. Linux use the actual absolute POSIX binary and configuration paths.
-`NUMERA_CONFIG` can be omitted when the private `.env` is in the installation root (parent of `bin/`).
-Temporary files and cache are `<installation-root>/.runtime/temp` and `.runtime/cache`; changing
-`NUMERA_CONFIG` does not move them. Keep the executable inside the owning project's `bin/` and adapt
-all three temp paths to that same root. No cache environment key is needed. The current-name binary
-ships in 0.3.0 and later; do not rename a signed 0.2.0 binary.
-Never put an API key in the table. Restart/reconnect after command changes, then call `health_check`,
-`list_connections` and `list_models`. Settings reload does not authorize or resubmit an image.
+To keep the entry registered on demand without auto-starting on every Codex session, preserve:
 
-CLI registration from the extracted Linux installation root:
-
-```bash
-codex mcp add numera-gen-mcp -- "$PWD/bin/numera-gen-mcp" bridge
+```toml
+enabled = false
+startup_readiness = "catalog"
 ```
 
-[Codex example](../examples/codex.toml) · [Official MCP documentation](https://developers.openai.com/codex/mcp).
+## Local readiness check
 
-Numera changes no host chat model. Never treat a configured/listed model as account entitlement;
-inspect capabilities, explicitly authorize a potentially billable media operation and retain its request ID.
-Unknown outcomes are inspected with `get_job`, never replaced automatically.
+```pwsh
+.\bin\Numera-Gen.exe readiness --config "C:\tools\Numera Gen MCP\config\router.json"
+```
+
+Verify `local_ready: true`, `credentials_ready: true`, and `tool_count: 20` before using the server.
+See [CONFIGURATION.md](CONFIGURATION.md) and [STUDIO.md](STUDIO.md).
