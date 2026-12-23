@@ -5,10 +5,13 @@
 - Added `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh` launchers registering the
   `numeragen` command (default Studio port **`22500`**, custom `--port N`, prints the one-time
   local link and auto-opens the default browser; `--no-open` disables browser launch).
-- Added **Cloudflare Relay** across Studio UI (`/relay`), CLI (`Numera-Gen cloudflare-relay deploy | check`),
-  and MCP (`configure_connection` actions `deploy_cloudflare_relay` and `check_cloudflare_relay`),
-  mirroring OmniRoute's hardened Worker relay (`x-relay-auth`, nonce health probe, inline SSRF
-  guard, raw multipart Service Worker upload). API tokens are never saved or logged.
+- Added **Cloudflare Relay** across Studio UI (`/relay`), CLI (`Numera-Gen cloudflare-relay deploy | set-domain | check`),
+  and MCP (`configure_connection` actions `deploy_cloudflare_relay`, `update_cloudflare_relay_domain`,
+  and `check_cloudflare_relay`), mirroring OmniRoute's hardened Worker relay (`x-relay-auth`, nonce
+  health probe, inline SSRF guard, raw multipart Service Worker upload) **plus custom domain
+  auto-binding (`PUT /accounts/{account_id}/workers/domains` with automatic `GET /zones` lookup or
+  explicit `zone_id`) and in-place domain switching**, fixing OmniRoute's `workers.dev`-only
+  limitation. API tokens are never saved or logged.
 - Extended `schemas/config.schema.json`, `native/config/validate.rs`,
   `native/config/credentials.rs`, and `native/http/api.rs` for `proxy.type = "cloudflare-relay"`
   with `secretEnv`, `secretFile`, and `secretDpapiFile` support.

@@ -34,10 +34,12 @@ files, or falling back to a different model.
 - **One-command launchers (`numeragen`):** `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh`
   start the local Studio on default port **`22500`** (override with `--port N`), print the one-time
   loopback URL, and open your default browser automatically.
-- **Cloudflare Relay:** deploy a protected Cloudflare Worker proxy relay straight from an API token
-  (or attach an existing `workers.dev` relay) in Studio, CLI, or MCP. The Worker enforces random
-  `x-relay-auth` secrets, nonce health probes, and an inline SSRF guard. Your Cloudflare API token
-  is never saved or logged.
+- **Cloudflare Relay (with Custom Domain support):** deploy a protected Cloudflare Worker proxy relay
+  straight from an API token to either your own custom domain (`relay.example.com`, auto-attached
+  via Cloudflare Custom Domains — fixing OmniRoute's `workers.dev`-only limitation) or a
+  `workers.dev` endpoint, and switch domains anytime without re-entering the secret. The Worker
+  enforces random `x-relay-auth` secrets, nonce health probes, and an inline SSRF guard. Your
+  Cloudflare API token is never saved or logged.
 - **Updated dependencies & clean repo:** bumped `thiserror` to `2.0.24` and `uuid` to `1.30.0`,
   aligned all 15 plugin manifests and Hermes metadata to `2.1.0`, and removed stale v1 references.
 
@@ -119,16 +121,21 @@ format. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for full schema detai
 
 Route provider traffic through your own Cloudflare Worker without storing the Cloudflare API token:
 
-- **Studio UI:** Open **Connections -> Cloudflare Relay** to auto-deploy a new Worker, connect an
-  existing `workers.dev` URL, or run a nonce health probe.
+- **Studio UI:** Open **Connections -> Cloudflare Relay** to auto-deploy a new Worker (optionally
+  binding your own **Custom domain** and optional **Zone ID**), connect an existing URL or bare
+  custom hostname, switch a configured relay's domain in place (**Change domain**), or run a nonce
+  health probe.
 - **CLI:**
   ```pwsh
   $env:CLOUDFLARE_API_TOKEN = "..."
-  numeragen cloudflare-relay deploy --connection default --account-id <ACCOUNT_ID> --worker-name numera-gen-relay
+  numeragen cloudflare-relay deploy --connection default --account-id <ACCOUNT_ID> --worker-name numera-gen-relay --custom-domain relay.example.com
+  numeragen cloudflare-relay set-domain --connection default --domain relay.example.com
   numeragen cloudflare-relay check --connection default --config "C:\path\to\config\router.json"
   ```
-- **MCP:** Call `configure_connection` with `action: "deploy_cloudflare_relay"` (reads
-  `CLOUDFLARE_API_TOKEN` from the server environment) or `action: "check_cloudflare_relay"`.
+- **MCP:** Call `configure_connection` with `action: "deploy_cloudflare_relay"` (optional
+  `custom_domain` and `zone_id`; reads `CLOUDFLARE_API_TOKEN` from the server environment),
+  `action: "update_cloudflare_relay_domain"` (`relay_url` or `custom_domain`), or
+  `action: "check_cloudflare_relay"`.
 
 The generated Worker uses classic Service Worker syntax (`body_part: "index.js"`), checks
 `x-relay-auth` in constant time, answers `GET` probes carrying `x-numera-relay-check` with `204`
@@ -190,7 +197,8 @@ Numera-Gen bridge [--config ABSOLUTE_PATH]
 Numera-Gen http [--config ABSOLUTE_PATH]
 Numera-Gen call TOOL [--config ABSOLUTE_PATH]
 Numera-Gen readiness [--config ABSOLUTE_PATH] [--connection NAME]
-Numera-Gen cloudflare-relay deploy --connection ID --account-id ID [--worker-name NAME] [--token-env VAR]
+Numera-Gen cloudflare-relay deploy --connection ID --account-id ID [--worker-name NAME] [--custom-domain HOST] [--zone-id ID] [--token-env VAR]
+Numera-Gen cloudflare-relay set-domain --connection ID --domain HOST_OR_URL [--config ABSOLUTE_PATH]
 Numera-Gen cloudflare-relay check --connection ID [--config ABSOLUTE_PATH]
 Numera-Gen menu | register | setup | protect-secret | identity | bounded
 Numera-Gen --version | --logo | --help

@@ -52,8 +52,8 @@ session URL to file logs. Inactive sessions expire automatically.
 - **Models:** filterable view of all 32 packaged provider profiles and route-level limits (for
   example, Google `8K` vs Venice `4K`).
 - **Connections & Cloudflare Relay:** add or edit named connections, proxy settings, default
-  models, ComfyUI API workflows, and auto-deploy or connect a protected Cloudflare Worker relay
-  (`/relay`) with nonce health checks.
+  models, ComfyUI API workflows, and auto-deploy, bind a custom domain, switch domains in place,
+  or connect a protected Cloudflare Worker relay (`/relay`) with nonce health checks.
 - **Jobs and Library:** inspect receipts, recover existing handles without resubmitting paid POSTs,
   and view or download original validated files.
 - **Storage:** preview and remove expired disposable scratch files inside `.runtime/temp` and

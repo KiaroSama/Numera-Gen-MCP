@@ -43,10 +43,11 @@ pub fn definitions() -> Result<Vec<Tool>> {
     }
     catalog["available_only"] = json!({"type":"boolean","default":false});
     let connection = object(
-        json!({"action":{"enum":["save","remove","default","enable","disable","deploy_cloudflare_relay","check_cloudflare_relay"]},"connection":string(),"provider":string(),
+        json!({"action":{"enum":["save","remove","default","enable","disable","deploy_cloudflare_relay","update_cloudflare_relay_domain","check_cloudflare_relay"]},"connection":string(),
+        "provider":string(),
         "models":{"type":"array","minItems":1,"maxItems":100,"items":string()},
         "default":{"type":"boolean"},"enabled":{"type":"boolean"},"base_url":string(),"adapter":string(),
-        "project_id":string(),"location":string(),"client_id":string(),"account_id":string(),"worker_name":string(),"token_env":string(),"api_base":string(),
+        "project_id":string(),"location":string(),"client_id":string(),"account_id":string(),"worker_name":string(),"custom_domain":string(),"zone_id":string(),"relay_url":string(),"token_env":string(),"api_base":string(),
         "workflow":{"type":"object"},"edit":{"type":["object","null"]},"proxy":{"type":["object","null"]}}),
         &["action", "connection"],
     );

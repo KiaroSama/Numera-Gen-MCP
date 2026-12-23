@@ -35,7 +35,7 @@ pub async fn run(
     let action = args
         .first()
         .map(String::as_str)
-        .ok_or_else(|| bad("Use cloudflare-relay deploy or cloudflare-relay check."))?;
+        .ok_or_else(|| bad("Use cloudflare-relay deploy, set-domain, or check."))?;
     let connection = flag(args, "--connection")
         .ok_or_else(|| bad("Pass --connection <ID> to cloudflare-relay."))?;
     match action {
@@ -43,6 +43,8 @@ pub async fn run(
             let account_id = flag(args, "--account-id")
                 .ok_or_else(|| bad("Pass --account-id <ID> to cloudflare-relay deploy."))?;
             let worker_name = flag(args, "--worker-name").unwrap_or(relay::DEFAULT_WORKER_NAME);
+            let custom_domain = flag(args, "--custom-domain");
+            let zone_id = flag(args, "--zone-id");
             let token_env = flag(args, "--token-env").unwrap_or(relay::DEFAULT_TOKEN_ENV);
             let api_base = flag(args, "--api-base").unwrap_or(relay::CLOUDFLARE_API_BASE);
             let token = env.get(token_env).map(String::as_str).ok_or_else(|| {
@@ -51,7 +53,15 @@ pub async fn run(
                     &format!("Set {token_env} in the environment before running deploy."),
                 )
             })?;
-            let deployed = relay::deploy_worker(api_base, account_id, token, worker_name).await?;
+            let deployed = relay::deploy_worker_with_domain(
+                api_base,
+                account_id,
+                token,
+                worker_name,
+                custom_domain,
+                zone_id,
+            )
+            .await?;
             let probe_auth = String::from_utf8(deployed.relay_auth.0.clone())
                 .map_err(|_| NumeraError::runtime())?;
             let saved = relay::save_relay_for_connection(
@@ -64,6 +74,31 @@ pub async fn run(
             Ok(json!({
                 "deployed": true,
                 "worker_name": deployed.worker_name,
+                "saved": saved,
+                "health": health,
+            }))
+        }
+        "set-domain" => {
+            let endpoint = flag(args, "--domain")
+                .or_else(|| flag(args, "--relay-url"))
+                .ok_or_else(|| {
+                    bad("Pass --domain <hostname-or-url> to cloudflare-relay set-domain.")
+                })?;
+            let saved = relay::update_relay_url_for_connection(root, connection, endpoint)?;
+            let relay_url = saved["relay_url"].as_str().unwrap_or(endpoint);
+            let cfg_args: Vec<String> = flag(args, "--config")
+                .map(|path| vec!["--config".to_owned(), path.to_owned()])
+                .unwrap_or_default();
+            let cfg = config::load_config(&cfg_args, env, root)?;
+            let (_, conn) = cfg.select(Some(connection))?;
+            let auth = config::resolve_proxy_auth(&conn, env)?.ok_or_else(|| {
+                NumeraError::new(
+                    "missing_credentials",
+                    "Cloudflare Relay auth secret is missing.",
+                )
+            })?;
+            let health = relay::check_relay(relay_url, &auth).await?;
+            Ok(json!({
                 "saved": saved,
                 "health": health,
             }))
@@ -93,8 +128,6 @@ pub async fn run(
                 "health": health,
             }))
         }
-        _ => Err(bad(
-            "Use cloudflare-relay deploy or cloudflare-relay check.",
-        )),
+        _ => Err(bad("Use cloudflare-relay deploy, set-domain, or check.")),
     }
 }

@@ -242,6 +242,8 @@ impl Application {
                         let worker_name = change["worker_name"]
                             .as_str()
                             .unwrap_or(crate::router::cloudflare_relay::DEFAULT_WORKER_NAME);
+                        let custom_domain = change["custom_domain"].as_str();
+                        let zone_id = change["zone_id"].as_str();
                         let token_env = change["token_env"]
                             .as_str()
                             .unwrap_or(crate::router::cloudflare_relay::DEFAULT_TOKEN_ENV);
@@ -258,11 +260,13 @@ impl Application {
                                         ),
                                     )
                                 })?;
-                        let deployed = crate::router::cloudflare_relay::deploy_worker(
+                        let deployed = crate::router::cloudflare_relay::deploy_worker_with_domain(
                             api_base,
                             account_id,
                             &token,
                             worker_name,
+                            custom_domain,
+                            zone_id,
                         )
                         .await?;
                         let probe_auth = String::from_utf8(deployed.relay_auth.0.clone())
@@ -281,6 +285,41 @@ impl Application {
                         Value::from_serde(&serde_json::json!({
                             "deployed": true,
                             "worker_name": deployed.worker_name,
+                            "saved": saved,
+                            "health": health,
+                        }))
+                    }
+                    Some("update_cloudflare_relay_domain") => {
+                        let conn_id = change["connection"].as_str().ok_or_else(|| {
+                            NumeraError::new("invalid_input", "Specify a target connection.")
+                        })?;
+                        let endpoint = change["relay_url"]
+                            .as_str()
+                            .or_else(|| change["custom_domain"].as_str())
+                            .ok_or_else(|| {
+                                NumeraError::new(
+                                    "invalid_input",
+                                    "Specify relay_url or custom_domain.",
+                                )
+                            })?;
+                        let saved =
+                            crate::router::cloudflare_relay::update_relay_url_for_connection(
+                                &generation.runtime.root,
+                                conn_id,
+                                endpoint,
+                            )?;
+                        let relay_url = saved["relay_url"].as_str().unwrap_or(endpoint);
+                        let (_, conn) = config.select(Some(conn_id))?;
+                        let auth = crate::config::resolve_proxy_auth(&conn, &generation.env)?
+                            .ok_or_else(|| {
+                                NumeraError::new(
+                                    "missing_credentials",
+                                    "Cloudflare Relay auth secret is missing.",
+                                )
+                            })?;
+                        let health =
+                            crate::router::cloudflare_relay::check_relay(relay_url, &auth).await?;
+                        Value::from_serde(&serde_json::json!({
                             "saved": saved,
                             "health": health,
                         }))

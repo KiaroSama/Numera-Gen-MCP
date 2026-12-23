@@ -12,15 +12,20 @@ or a protected Cloudflare Worker relay:
 ```json
 "proxy": {
   "type": "cloudflare-relay",
-  "url": "https://numera-gen-relay.<subdomain>.workers.dev",
+  "url": "https://relay.example.com",
   "secretDpapiFile": "C:/path/to/config/credentials/<uuid>.key"
 }
 ```
 
+Both custom domains (for example `https://relay.example.com`, bound automatically via
+`--custom-domain` with auto-detected or explicit `--zone-id`) and `workers.dev` URLs are supported.
 On Linux, use `"secretFile"` (mode `0600`) or `"secretEnv"`. Auto-deploy via Studio
 (`Connections -> Cloudflare Relay`), CLI (`numeragen cloudflare-relay deploy`), or MCP
-(`configure_connection` with `action: "deploy_cloudflare_relay"`). The Cloudflare API token is
-used once to upload the Worker and is never saved or logged.
+(`configure_connection` with `action: "deploy_cloudflare_relay"`). Switch domains anytime without
+re-entering the relay secret via Studio (**Change domain**), CLI
+(`numeragen cloudflare-relay set-domain`), or MCP (`action: "update_cloudflare_relay_domain"`).
+The Cloudflare API token is used once to upload the Worker (and attach a custom domain when
+requested) and is never saved or logged.
 
 ---
 

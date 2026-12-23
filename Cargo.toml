@@ -60,6 +60,10 @@ name = "cloudflare_relay"
 path = "tests/rust/cloudflare_relay.rs"
 
 [[test]]
+name = "cloudflare_relay_domain"
+path = "tests/rust/cloudflare_relay_domain.rs"
+
+[[test]]
 name = "media_acceptance"
 path = "tests/rust/media_acceptance.rs"
 

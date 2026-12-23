@@ -215,6 +215,7 @@ impl Studio {
             "save"|"manage"=>self.settings_review(form).await,
             "relay_deploy"=>self.relay_deploy(form).await,
             "relay_connect"=>self.relay_connect(form).await,
+            "relay_update_url"=>self.relay_update_url(form).await,
             "relay_check"=>self.relay_check(form).await,
             "compose"=>self.composition_review(form).await,
             "check"=>{

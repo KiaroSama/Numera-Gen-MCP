@@ -117,6 +117,84 @@ pub fn validate_relay_url(value: &str) -> Result<String> {
     Ok(value.trim().trim_end_matches('/').to_owned())
 }
 
+/// Validates and lowercases a custom domain hostname (bare or `https://hostname/`).
+pub fn validate_custom_domain(value: &str) -> Result<String> {
+    let raw = value.trim();
+    if raw.is_empty() {
+        return Err(bad(
+            "Enter a custom domain hostname such as relay.example.com.",
+        ));
+    }
+    let without_scheme = if let Some(rest) = raw.strip_prefix("https://") {
+        rest.trim_end_matches('/')
+    } else if raw.contains("://") {
+        return Err(bad(
+            "Custom domain must use HTTPS or be a bare hostname like relay.example.com.",
+        ));
+    } else {
+        raw.trim_end_matches('/')
+    };
+    if without_scheme.is_empty()
+        || without_scheme.len() > 253
+        || without_scheme.contains(['/', '?', '#', '@', ':', ' ', '\t', '\r', '\n'])
+        || without_scheme.contains("..")
+        || without_scheme.starts_with('.')
+        || without_scheme.ends_with('.')
+    {
+        return Err(bad(
+            "Enter a valid custom domain hostname without paths, ports, queries, or credentials.",
+        ));
+    }
+    let host = without_scheme.to_ascii_lowercase();
+    if host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() {
+        return Err(bad(
+            "Custom domain must be a public DNS hostname, not localhost or an IP address.",
+        ));
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2
+        || labels.iter().any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return Err(bad(
+            "Enter a valid DNS hostname with dot-separated labels (for example relay.example.com).",
+        ));
+    }
+    Ok(host)
+}
+
+pub fn validate_zone_id(value: &str) -> Result<&str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(bad(
+            "Enter a valid Cloudflare Zone ID (letters, numbers, hyphens, or underscores).",
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// Accepts either a full relay URL (`https://...` or loopback test `http://...`) or a bare hostname.
+pub fn normalize_relay_endpoint(value: &str) -> Result<String> {
+    let trimmed = value.trim();
+    if trimmed.contains("://") {
+        validate_relay_url(trimmed)
+    } else {
+        Ok(format!("https://{}", validate_custom_domain(trimmed)?))
+    }
+}
+
 /// Hardened classic Cloudflare Service Worker script matching OmniRoute's relay envelope.
 pub fn build_worker_script() -> String {
     r#"// Numera Gen Cloudflare Worker proxy relay — generated at deploy time.
@@ -296,15 +374,133 @@ fn sanitize_cf_error(bytes: &[u8]) -> String {
     }
 }
 
+async fn resolve_zone_id(
+    client: &reqwest::Client,
+    base: &str,
+    account: &str,
+    token: &str,
+    hostname: &str,
+) -> Result<String> {
+    let labels: Vec<&str> = hostname.split('.').collect();
+    let max_probes = labels.len().saturating_sub(1).min(6);
+    for start in 0..max_probes {
+        let candidate = labels[start..].join(".");
+        let mut query_url = Url::parse(&format!("{base}/zones"))
+            .map_err(|_| bad("Invalid Cloudflare API base URL."))?;
+        query_url
+            .query_pairs_mut()
+            .append_pair("name", &candidate)
+            .append_pair("account.id", account);
+        let resp = client
+            .get(query_url)
+            .header("Authorization", format!("Bearer {token}"))
+            .send()
+            .await
+            .map_err(|_| {
+                NumeraError::new(
+                    "network_error",
+                    "Could not query Cloudflare zones for the custom domain.",
+                )
+            })?;
+        if !resp.status().is_success() {
+            let err_bytes = resp.bytes().await.unwrap_or_default();
+            let message = sanitize_cf_error(&err_bytes);
+            return Err(NumeraError::new(
+                "upstream_error",
+                &format!(
+                    "Could not look up Cloudflare zone for {hostname}: {message}. Grant Zone:Read permission or pass a Zone ID."
+                ),
+            ));
+        }
+        let payload = resp.json::<Value>().await.unwrap_or(Value::Null);
+        if let Some(id) = payload["result"][0]["id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Ok(id.to_owned());
+        }
+    }
+    Err(NumeraError::new(
+        "upstream_error",
+        &format!(
+            "No matching Cloudflare zone found for {hostname} in this account. Grant Zone:Read or provide Zone ID explicitly."
+        ),
+    ))
+}
+
+async fn attach_custom_domain(
+    client: &reqwest::Client,
+    base: &str,
+    account: &str,
+    token: &str,
+    worker_name: &str,
+    hostname: &str,
+    zone_id: Option<&str>,
+) -> Result<String> {
+    let zone = match zone_id.map(str::trim).filter(|z| !z.is_empty()) {
+        Some(explicit) => validate_zone_id(explicit)?.to_owned(),
+        None => resolve_zone_id(client, base, account, token, hostname).await?,
+    };
+    let body = json!({
+        "hostname": hostname,
+        "service": worker_name,
+        "zone_id": zone,
+        "environment": "production",
+        "override_existing_origin": true,
+    });
+    let resp = client
+        .put(format!("{base}/accounts/{account}/workers/domains"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| {
+            NumeraError::new(
+                "network_error",
+                "Worker deployed, but could not reach Cloudflare to attach the custom domain.",
+            )
+        })?;
+    if !resp.status().is_success() {
+        let err_bytes = resp.bytes().await.unwrap_or_default();
+        let message = sanitize_cf_error(&err_bytes);
+        return Err(NumeraError::new(
+            "upstream_error",
+            &format!("Cloudflare custom domain attachment failed: {message}"),
+        ));
+    }
+    Ok(format!("https://{hostname}"))
+}
+
 pub async fn deploy_worker(
     api_base: &str,
     account_id: &str,
     api_token: &str,
     worker_name: &str,
 ) -> Result<DeployedRelay> {
+    deploy_worker_with_domain(api_base, account_id, api_token, worker_name, None, None).await
+}
+
+pub async fn deploy_worker_with_domain(
+    api_base: &str,
+    account_id: &str,
+    api_token: &str,
+    worker_name: &str,
+    custom_domain: Option<&str>,
+    zone_id: Option<&str>,
+) -> Result<DeployedRelay> {
     let base = validate_api_base(api_base)?;
     let account = validate_account_id(account_id)?;
     let name = validate_worker_name(worker_name)?;
+    let validated_domain = match custom_domain.map(str::trim).filter(|d| !d.is_empty()) {
+        Some(domain) => Some(validate_custom_domain(domain)?),
+        None => None,
+    };
+    let validated_zone = match zone_id.map(str::trim).filter(|z| !z.is_empty()) {
+        Some(zone) => Some(validate_zone_id(zone)?.to_owned()),
+        None => None,
+    };
     let token = api_token.trim();
     if token.is_empty() || token.len() > 8192 || token.chars().any(char::is_control) {
         return Err(bad("Provide a valid Cloudflare API token."));
@@ -334,43 +530,56 @@ pub async fn deploy_worker(
             &format!("Cloudflare Worker upload failed: {message}"),
         ));
     }
-    // Enable workers.dev route (non-fatal if already enabled on the account).
-    let _ = client
-        .post(format!("{script_url}/subdomain"))
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Content-Type", "application/json")
-        .body(r#"{"enabled":true}"#)
-        .send()
-        .await;
-    let sub_res = client
-        .get(format!("{base}/accounts/{account}/workers/subdomain"))
-        .header("Authorization", format!("Bearer {token}"))
-        .send()
-        .await
-        .map_err(|_| {
-            NumeraError::new(
+    let relay_url = if let Some(hostname) = validated_domain.as_deref() {
+        attach_custom_domain(
+            &client,
+            &base,
+            account,
+            token,
+            name,
+            hostname,
+            validated_zone.as_deref(),
+        )
+        .await?
+    } else {
+        // Enable workers.dev route (non-fatal if already enabled on the account).
+        let _ = client
+            .post(format!("{script_url}/subdomain"))
+            .header("Authorization", format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .body(r#"{"enabled":true}"#)
+            .send()
+            .await;
+        let sub_res = client
+            .get(format!("{base}/accounts/{account}/workers/subdomain"))
+            .header("Authorization", format!("Bearer {token}"))
+            .send()
+            .await
+            .map_err(|_| {
+                NumeraError::new(
+                    "upstream_error",
+                    "Worker deployed, but could not query the workers.dev subdomain.",
+                )
+            })?;
+        if !sub_res.status().is_success() {
+            return Err(NumeraError::new(
                 "upstream_error",
-                "Worker deployed, but could not query the workers.dev subdomain.",
-            )
-        })?;
-    if !sub_res.status().is_success() {
-        return Err(NumeraError::new(
-            "upstream_error",
-            "Worker deployed, but failed to read workers.dev subdomain. Enable workers.dev in Cloudflare first.",
-        ));
-    }
-    let sub_json = sub_res.json::<Value>().await.unwrap_or(Value::Null);
-    let subdomain = sub_json["result"]["subdomain"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-        .ok_or_else(|| {
-            NumeraError::new(
-                "upstream_error",
-                "Worker deployed, but no workers.dev subdomain was returned. Set up workers.dev in Cloudflare first.",
-            )
-        })?;
-    let relay_url = format!("https://{name}.{subdomain}.workers.dev");
+                "Worker deployed, but failed to read workers.dev subdomain. Enable workers.dev in Cloudflare first.",
+            ));
+        }
+        let sub_json = sub_res.json::<Value>().await.unwrap_or(Value::Null);
+        let subdomain = sub_json["result"]["subdomain"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            .ok_or_else(|| {
+                NumeraError::new(
+                    "upstream_error",
+                    "Worker deployed, but no workers.dev subdomain was returned. Set up workers.dev in Cloudflare first.",
+                )
+            })?;
+        format!("https://{name}.{subdomain}.workers.dev")
+    };
     Ok(DeployedRelay {
         worker_name: name.to_owned(),
         relay_url,
@@ -379,7 +588,7 @@ pub async fn deploy_worker(
 }
 
 pub async fn check_relay(relay_url: &str, relay_auth: &str) -> Result<RelayHealth> {
-    let url = validate_relay_url(relay_url)?;
+    let url = normalize_relay_endpoint(relay_url)?;
     if relay_auth.is_empty() || relay_auth.contains(['\r', '\n', '\0']) {
         return Ok(RelayHealth {
             status: "rejected".to_owned(),
@@ -443,7 +652,7 @@ pub fn save_relay_for_connection(
     relay_url: &str,
     relay_auth: Secret,
 ) -> Result<Value> {
-    let url = validate_relay_url(relay_url)?;
+    let url = normalize_relay_endpoint(relay_url)?;
     let directory = config_directory(root)?;
     let file = directory.join("router.json");
     let _lock = settings_lock(&directory)?;
@@ -473,6 +682,40 @@ pub fn save_relay_for_connection(
     let mut encoded = serde_json::to_string_pretty(&raw).map_err(|_| NumeraError::storage())?;
     encoded.push('\n');
     // Validate the resulting full config before committing atomically.
+    crate::config::Config::parse(&encoded, &file, &[], &std::collections::HashMap::new())?;
+    atomic_write(&directory, &file, &encoded, Some(&text))?;
+    Ok(json!({
+        "saved": true,
+        "connection": connection_id,
+        "relay_type": "cloudflare-relay",
+        "relay_url": url,
+    }))
+}
+
+/// Switches the URL/custom domain of an existing Cloudflare Relay without touching its stored secret.
+pub fn update_relay_url_for_connection(
+    root: &Path,
+    connection_id: &str,
+    new_endpoint: &str,
+) -> Result<Value> {
+    let url = normalize_relay_endpoint(new_endpoint)?;
+    let directory = config_directory(root)?;
+    let file = directory.join("router.json");
+    let _lock = settings_lock(&directory)?;
+    let text = read_private(&file, MAX_CONFIG_BYTES)?
+        .ok_or_else(|| bad("Initialize config/router.json before updating a Cloudflare Relay."))?;
+    let mut raw: Value = serde_json::from_str(&text)
+        .map_err(|_| bad("config/router.json must contain valid JSON."))?;
+    let proxy = raw["connections"]
+        .get(connection_id)
+        .and_then(|c| c.get("proxy"))
+        .ok_or_else(|| bad("Selected connection does not have a Cloudflare Relay configured."))?;
+    if proxy["type"].as_str() != Some("cloudflare-relay") {
+        return Err(bad("Selected connection does not use a Cloudflare Relay."));
+    }
+    raw["connections"][connection_id]["proxy"]["url"] = json!(url);
+    let mut encoded = serde_json::to_string_pretty(&raw).map_err(|_| NumeraError::storage())?;
+    encoded.push('\n');
     crate::config::Config::parse(&encoded, &file, &[], &std::collections::HashMap::new())?;
     atomic_write(&directory, &file, &encoded, Some(&text))?;
     Ok(json!({

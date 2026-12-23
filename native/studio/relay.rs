@@ -48,7 +48,9 @@ impl Studio {
                             (select("connection", "Target connection", &names, selected, ""))
                             label{"Cloudflare Account ID" input name="account_id" required maxlength="64" pattern="[a-zA-Z0-9_-]+" placeholder="32-char account ID";}
                             label{"Worker name" input name="worker_name" required maxlength="63" value=(relay::DEFAULT_WORKER_NAME) pattern="[a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]";}
-                            label{"Cloudflare API Token (Workers Scripts Edit)" input type="password" name="key" required autocomplete="new-password" maxlength="8192";}
+                            label{"Custom domain (optional, replaces workers.dev)" input name="custom_domain" maxlength="253" placeholder="relay.example.com";}
+                            label{"Cloudflare Zone ID (optional, auto-detected from domain)" input name="zone_id" maxlength="64" pattern="[a-zA-Z0-9_-]*";}
+                            label{"Cloudflare API Token (Workers Scripts Edit; Zone Read if auto-detecting zone)" input type="password" name="key" required autocomplete="new-password" maxlength="8192";}
                             div.actions{button.primary type="submit"{"Deploy and attach relay"(icon("next"))} a.btn href="connections"{"Back to connections"}}
                         }
                     }
@@ -57,7 +59,7 @@ impl Studio {
                         form method="post" action="action" enctype="multipart/form-data" autocomplete="off"{
                             (self.security("relay_connect"))
                             (select("connection", "Target connection", &names, selected, ""))
-                            label{"Relay URL" input type="url" name="relay_url" required placeholder="https://numera-gen-relay.example.workers.dev";}
+                            label{"Relay URL or custom domain" input type="text" name="relay_url" required maxlength="512" placeholder="https://relay.example.com or relay.example.com";}
                             label{"Relay auth secret (x-relay-auth)" input type="password" name="key" required autocomplete="new-password" maxlength="8192";}
                             div.actions{button.primary type="submit"{"Save and test relay"(icon("check"))}}
                         }
@@ -67,11 +69,18 @@ impl Studio {
                         @for (name, conn) in connections {
                             @let is_relay = conn["proxy"]["type"].as_str() == Some("cloudflare-relay");
                             @let conn_name = name.checked_str().unwrap_or("");
+                            @let current_url = conn["proxy"]["url"].as_str().unwrap_or("");
                             @if is_relay && !conn_name.is_empty() {
                                 div.between{
-                                    div{strong{(conn_name)} p{code{(conn["proxy"]["url"].as_str().unwrap_or(""))}}}
+                                    div{strong{(conn_name)} p{code{(current_url)}}}
                                     div.actions{
                                         (tag("cloudflare-relay"))
+                                        form method="post" action="action"{
+                                            (self.security("relay_update_url"))
+                                            (hidden("connection", conn_name))
+                                            input type="text" name="relay_url" required maxlength="512" value=(current_url) placeholder="relay.example.com";
+                                            button.small type="submit"{"Change domain"}
+                                        }
                                         form method="post" action="action"{
                                             (self.security("relay_check"))
                                             (hidden("connection", conn_name))
@@ -99,6 +108,8 @@ impl Studio {
             .opt("worker_name")
             .unwrap_or(relay::DEFAULT_WORKER_NAME)
             .to_owned();
+        let custom_domain = form.opt("custom_domain").map(str::to_owned);
+        let zone_id = form.opt("zone_id").map(str::to_owned);
         let secret = form
             .secret
             .take()
@@ -107,7 +118,15 @@ impl Studio {
             .map_err(|_| invalid("Cloudflare API token must be UTF-8."))?
             .to_owned();
         drop(secret);
-        let deployed = relay::deploy_worker(api_base, &account_id, &token, &worker_name).await?;
+        let deployed = relay::deploy_worker_with_domain(
+            api_base,
+            &account_id,
+            &token,
+            &worker_name,
+            custom_domain.as_deref(),
+            zone_id.as_deref(),
+        )
+        .await?;
         drop(token);
         let relay_auth_probe = String::from_utf8(deployed.relay_auth.0.clone())
             .map_err(|_| invalid("Generated relay secret is invalid."))?;
@@ -124,7 +143,7 @@ impl Studio {
 
     pub(super) async fn relay_connect(&self, mut form: Form) -> Result<Html> {
         let connection = form.required("connection")?.to_owned();
-        let relay_url = relay::validate_relay_url(form.required("relay_url")?)?;
+        let relay_url = relay::normalize_relay_endpoint(form.required("relay_url")?)?;
         let secret: Secret = form
             .secret
             .take()
@@ -135,6 +154,26 @@ impl Studio {
         let snapshot = self.app.current()?;
         relay::save_relay_for_connection(&snapshot.runtime.root, &connection, &relay_url, secret)?;
         let health = relay::check_relay(&relay_url, &probe_secret).await?;
+        Ok(self.relay_result(&connection, &relay_url, &health, false))
+    }
+
+    pub(super) async fn relay_update_url(&self, form: Form) -> Result<Html> {
+        let connection = form.required("connection")?.to_owned();
+        let new_endpoint = form.required("relay_url")?.to_owned();
+        let snapshot = self.app.current()?;
+        let saved = relay::update_relay_url_for_connection(
+            &snapshot.runtime.root,
+            &connection,
+            &new_endpoint,
+        )?;
+        let relay_url = saved["relay_url"]
+            .as_str()
+            .ok_or_else(|| invalid("Updated relay URL is missing."))?
+            .to_owned();
+        let (_, conn) = snapshot.config.select(Some(&connection))?;
+        let auth = config::resolve_proxy_auth(&conn, &snapshot.env)?
+            .ok_or_else(|| invalid("Cloudflare Relay auth secret is missing."))?;
+        let health = relay::check_relay(&relay_url, &auth).await?;
         Ok(self.relay_result(&connection, &relay_url, &health, false))
     }
 
@@ -379,6 +418,34 @@ mod tests {
         let checked = studio.relay_check(chk_ok).await.unwrap().into_string();
         assert!(checked.contains("Accepted"));
         probe_task.await.unwrap();
+
+        // Update domain preserves stored secret and probes new endpoint
+        let mut upd_bad = Form::default();
+        upd_bad.fields.insert("connection".into(), "demo".into());
+        upd_bad
+            .fields
+            .insert("relay_url".into(), "http://bad.example.com".into());
+        assert!(studio.relay_update_url(upd_bad).await.is_err());
+
+        let probe2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let probe2_url = format!("http://{}", probe2.local_addr().unwrap());
+        let probe2_task = tokio::spawn(async move {
+            let (mut s, _) = probe2.accept().await.unwrap();
+            let (_, _, ch) = read_req(&mut s).await;
+            let h = ch.unwrap_or_default();
+            let resp = format!(
+                "HTTP/1.1 204 No Content\r\n{}: {h}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                relay::CHECK_HEADER
+            );
+            s.write_all(resp.as_bytes()).await.unwrap();
+        });
+        let mut upd_ok = Form::default();
+        upd_ok.fields.insert("connection".into(), "demo".into());
+        upd_ok.fields.insert("relay_url".into(), probe2_url.clone());
+        let updated = studio.relay_update_url(upd_ok).await.unwrap().into_string();
+        assert!(updated.contains("Accepted"));
+        assert!(updated.contains(&probe2_url));
+        probe2_task.await.unwrap();
 
         // Mock Cloudflare API for relay_deploy_with_base
         let cf_api = TcpListener::bind("127.0.0.1:0").await.unwrap();
