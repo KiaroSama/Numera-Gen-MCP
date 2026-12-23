@@ -582,5 +582,99 @@ mod branch_tests {
 
         let mut fal = json!({"adapter":"fal-queue"});
         assert!(bind_models(&mut fal, "fal", &[json!("fal-ai/flux/dev")]).is_ok());
+
+        // write_secret clauses
+        let raw_tmp = std::env::temp_dir().join(format!("numera-managed-sec-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&raw_tmp).unwrap();
+        let tmp = std::fs::canonicalize(&raw_tmp).unwrap();
+        assert!(write_secret(&tmp, Secret(" ".into())).is_err());
+        assert!(write_secret(&tmp, Secret(" lead".into())).is_err());
+        assert!(write_secret(&tmp, Secret("a\nb".into())).is_err());
+        assert!(write_secret(&tmp, Secret("x".repeat(65537).into())).is_err());
+        let written = write_secret(&tmp, Secret("valid-token-value".into())).unwrap();
+        assert!(written.exists());
+        let mut none_conn = json!({"baseUrl":"https://api.openai.com/v1","auth":{"type":"none"}});
+        assert!(bind_secret(&mut none_conn, &written).is_ok());
+        let mut comfy_conn =
+            json!({"baseUrl":"http://127.0.0.1:8188","adapter":"comfyui","auth":{"type":"none"}});
+        assert!(bind_secret(&mut comfy_conn, &written).is_err());
+        let mut bearer_conn =
+            json!({"baseUrl":"https://api.openai.com/v1","auth":{"type":"bearer"}});
+        assert!(bind_secret(&mut bearer_conn, &written).is_ok());
+
+        // preset clauses
+        let prev = json!({"provider":"openai","baseUrl":"https://api.openai.com/v1","adapter":"generator"});
+        assert!(
+            preset(
+                &json!({"provider":"fal","models":["fal-ai/flux/dev"]}),
+                &prev
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"openai","enabled":"yes","models":["gpt-image-2"]}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(preset(&json!({"provider":"openai","models":[]}), &json!(null)).is_err());
+        assert!(
+            preset(
+                &json!({"provider":"openai","models":["gpt-image-2"],"edit":{}}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"openai","models":["gpt-image-2"],"workflow":{}}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"comfyui","base_url":"http://127.0.0.1:8188","models":["m1"]}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"openai","models":["gpt-image-2"],"proxy":{"secretEnv":"X"}}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"openai","models":["gpt-image-2"],"proxy":null}),
+                &json!(null)
+            )
+            .is_ok()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"vertex","models":["gemini-nano-banana-3"]}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"adobe","models":["firefly-image-5"]}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        assert!(
+            preset(
+                &json!({"provider":"openai","models":["gpt-image-2"],"project_id":"p1"}),
+                &json!(null)
+            )
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

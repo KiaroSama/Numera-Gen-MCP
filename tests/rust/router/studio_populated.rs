@@ -392,6 +392,43 @@ async fn studio_populated_connections_models_and_settings_branches() {
         .await
         .unwrap();
 
+    // Extra settings & gallery routes (settings.rs + gallery.rs branches)
+    for path in [
+        "setup?provider=comfyui",
+        "setup?provider=openai&id=art",
+        "setup?provider=openai&id=missing",
+        "setup?provider=openai&id=fal-main",
+        "library?id=00000000-0000-4000-8000-000000000001",
+        "jobs?id=00000000-0000-4000-8000-000000000001",
+        "jobs?status=completed",
+    ] {
+        let _ = get_page(path).await;
+    }
+    let csrf_now = get_page("create")
+        .await
+        .1
+        .split_once("name=\"csrf\" value=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned();
+    for form in [
+        format!("csrf={csrf_now}&action=manage&connection=art&change=remove"),
+        format!(
+            "csrf={csrf_now}&action=save&provider=openai&connection=art&chosen=gpt-image-2&first=missing"
+        ),
+        format!(
+            "csrf={csrf_now}&action=save&provider=custom&connection=c1&base_url=https://api.example.com/v1&adapter=openai-images&models=m1&edit=%7B%22mode%22%3A%22a%22%7D&proxy_url=http://127.0.0.1:8080&family=http"
+        ),
+        format!(
+            "csrf={csrf_now}&action=save&provider=comfyui&connection=cf1&base_url=http://127.0.0.1:8188&models=m1&bindings=%7B%7D"
+        ),
+    ] {
+        let _ = post_form(form).await;
+    }
+
     stop.cancel();
     let _ = task.await;
 }

@@ -649,6 +649,10 @@ pub(super) fn inspect(bytes: &[u8], max_pixels: u64) -> Result<Value> {
 }
 
 #[cfg(test)]
+#[path = "tests_mp4_hvcc.rs"]
+mod hvcc_tests;
+
+#[cfg(test)]
 mod branch_tests {
     use super::*;
 

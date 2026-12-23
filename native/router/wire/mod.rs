@@ -15,6 +15,8 @@ mod tests_prepare_media;
 #[cfg(test)]
 mod tests_replies;
 #[cfg(test)]
+mod tests_replies_more;
+#[cfg(test)]
 mod tests_shape_audio;
 #[cfg(test)]
 mod tests_transport;
