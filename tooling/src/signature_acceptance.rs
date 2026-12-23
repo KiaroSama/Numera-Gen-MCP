@@ -54,6 +54,10 @@ pub fn binary_members(manifest: &Value, target: &str) -> io::Result<[String; 1]>
     Ok(expected)
 }
 
+fn cmd_path(path: &Path) -> PathBuf {
+    numera_gen_mcp::runtime_paths::command_path(path)
+}
+
 fn tool(name: &str) -> io::Result<PathBuf> {
     let path = std::env::var_os(format!("NUMERA_{}", name.to_uppercase()))
         .map(PathBuf::from)
@@ -62,7 +66,7 @@ fn tool(name: &str) -> io::Result<PathBuf> {
         return Err(fail("Qualified signing tool path must be absolute."));
     }
     read_regular(&path, MAX_BYTES)?;
-    path.canonicalize()
+    Ok(cmd_path(&path.canonicalize()?))
 }
 
 fn command(context: &Context, program: &Path) -> Command {
@@ -136,7 +140,7 @@ fn fixture_identity(
             "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-sha256", "-days", "1", "-batch",
             "-config",
         ])
-        .arg(&config)
+        .arg(cmd_path(&config))
         .args([
             "-subj",
             "/CN=Unrelated fixture signer",
@@ -148,13 +152,14 @@ fn fixture_identity(
             "keyUsage=critical,digitalSignature",
             "-keyout",
         ])
-        .arg(&key)
+        .arg(cmd_path(&key))
         .arg("-out")
-        .arg(&cert);
+        .arg(cmd_path(&cert));
     completed(context, &mut request, false)?;
+    let password_cmd = cmd_path(&password_file);
     let pass = format!(
         "file:{}",
-        password_file
+        password_cmd
             .to_str()
             .ok_or_else(|| fail("Fixture password path is not Unicode."))?
     );
@@ -162,11 +167,11 @@ fn fixture_identity(
         context,
         command(context, openssl)
             .args(["pkcs12", "-export", "-inkey"])
-            .arg(&key)
+            .arg(cmd_path(&key))
             .arg("-in")
-            .arg(&cert)
+            .arg(cmd_path(&cert))
             .arg("-out")
-            .arg(&pfx)
+            .arg(cmd_path(&pfx))
             .arg("-passout")
             .arg(pass),
         false,
@@ -215,10 +220,10 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
             context,
             command(context, &openssl)
                 .args(["dgst", "-sha256", "-verify"])
-                .arg(&public)
+                .arg(cmd_path(&public))
                 .arg("-signature")
-                .arg(prepared.join("manifest.sig"))
-                .arg(prepared.join("manifest.json")),
+                .arg(cmd_path(&prepared.join("manifest.sig")))
+                .arg(cmd_path(&prepared.join("manifest.json"))),
             false,
         )?;
         let wrong_signature = scratch.path.join("wrong-manifest.sig");
@@ -227,20 +232,20 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
             context,
             command(context, &openssl)
                 .args(["dgst", "-sha256", "-sign"])
-                .arg(&key)
+                .arg(cmd_path(&key))
                 .arg("-out")
-                .arg(&wrong_signature)
-                .arg(prepared.join("manifest.json")),
+                .arg(cmd_path(&wrong_signature))
+                .arg(cmd_path(&prepared.join("manifest.json"))),
             false,
         )?;
         completed(
             context,
             command(context, &openssl)
                 .args(["dgst", "-sha256", "-verify"])
-                .arg(&public)
+                .arg(cmd_path(&public))
                 .arg("-signature")
-                .arg(&wrong_signature)
-                .arg(prepared.join("manifest.json")),
+                .arg(cmd_path(&wrong_signature))
+                .arg(cmd_path(&prepared.join("manifest.json"))),
             true,
         )?;
         let mut wrong_tree = entries.clone();
@@ -261,10 +266,10 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
             context,
             command(context, &openssl)
                 .args(["dgst", "-sha256", "-verify"])
-                .arg(&public)
+                .arg(cmd_path(&public))
                 .arg("-signature")
-                .arg(prepared.join("manifest.sig"))
-                .arg(changed_root.join("manifest.json")),
+                .arg(cmd_path(&prepared.join("manifest.sig")))
+                .arg(cmd_path(&changed_root.join("manifest.json"))),
             true,
         )?;
         rejected(artifact::verify(&changed_root))?;
@@ -302,9 +307,9 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
                     context,
                     command(context, &signer)
                         .args(["remove-signature", "-in"])
-                        .arg(&original)
+                        .arg(cmd_path(&original))
                         .arg("-out")
-                        .arg(&unsigned),
+                        .arg(cmd_path(&unsigned)),
                     false,
                 )?;
                 rejected(artifact::verify_native(&unsigned))?;
@@ -312,20 +317,20 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
                     context,
                     command(context, &signer)
                         .args(["sign", "-pkcs12"])
-                        .arg(scratch.path.join("wrong.pfx"))
+                        .arg(cmd_path(&scratch.path.join("wrong.pfx")))
                         .arg("-readpass")
-                        .arg(scratch.path.join("fixture-password.txt"))
+                        .arg(cmd_path(&scratch.path.join("fixture-password.txt")))
                         .args(["-h", "sha256", "-in"])
-                        .arg(&unsigned)
+                        .arg(cmd_path(&unsigned))
                         .arg("-out")
-                        .arg(&wrong),
+                        .arg(cmd_path(&wrong)),
                     false,
                 )?;
                 let certificate = completed(
                     context,
                     command(context, &openssl)
                         .args(["x509", "-in"])
-                        .arg(&cert)
+                        .arg(cmd_path(&cert))
                         .args(["-outform", "DER"]),
                     false,
                 )?;
@@ -333,11 +338,11 @@ pub fn verify(context: &Context, target: &str) -> io::Result<()> {
                     context,
                     command(context, &signer)
                         .args(["verify", "-CAfile"])
-                        .arg(&cert)
+                        .arg(cmd_path(&cert))
                         .args(["-ignore-cdp", "-require-leaf-hash"])
                         .arg(format!("sha256:{}", sha(&certificate)))
                         .arg("-in")
-                        .arg(&wrong),
+                        .arg(cmd_path(&wrong)),
                     false,
                 )?;
                 rejected(artifact::verify_native(&wrong))?;

@@ -9,7 +9,7 @@ use std::{
     ffi::OsStr,
     fs,
     io::{self, Cursor, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -148,6 +148,89 @@ fn sanitized_banner(bytes: &[u8]) -> String {
         .collect()
 }
 
+fn probe_openssl_pkcs12(context: &Context, openssl: &Path) -> io::Result<bool> {
+    let dir = context
+        .relative(".ci-work/signing-probe")?
+        .join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir_all(&dir)?;
+    let result = (|| -> io::Result<bool> {
+        let dir_cmd = numera_gen_mcp::runtime_paths::command_path(&dir);
+        let cfg = dir_cmd.join("probe.cnf");
+        let pw = dir_cmd.join("probe-password.txt");
+        let key = dir_cmd.join("probe-key.pem");
+        let cert = dir_cmd.join("probe-cert.pem");
+        let pfx = dir_cmd.join("probe.pfx");
+        let sig = dir_cmd.join("probe.sig");
+        fs::write(
+            &cfg,
+            b"[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Numera Probe\n",
+        )?;
+        fs::write(&pw, b"ProbePassword123")?;
+        let pw_text = pw
+            .to_str()
+            .ok_or_else(|| fail("OpenSSL probe password path must be Unicode."))?;
+        let pass_arg = format!("file:{pw_text}");
+        let mut req = private_command(context, openssl);
+        req.args([
+            "req", "-x509", "-newkey", "rsa:2048", "-noenc", "-sha256", "-days", "1", "-batch",
+            "-config",
+        ])
+        .arg(&cfg)
+        .args(["-subj", "/CN=Numera Probe", "-keyout"])
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert);
+        let mut export = private_command(context, openssl);
+        export
+            .args(["pkcs12", "-export", "-inkey"])
+            .arg(&key)
+            .arg("-in")
+            .arg(&cert)
+            .arg("-out")
+            .arg(&pfx)
+            .arg("-passout")
+            .arg(&pass_arg);
+        let mut inspect = private_command(context, openssl);
+        inspect
+            .args(["pkcs12", "-in"])
+            .arg(&pfx)
+            .args(["-clcerts", "-nokeys", "-passin"])
+            .arg(&pass_arg);
+        let mut sign = private_command(context, openssl);
+        sign.args(["dgst", "-sha256", "-keyform", "P12", "-sign"])
+            .arg(&pfx)
+            .arg("-passin")
+            .arg(&pass_arg)
+            .arg("-out")
+            .arg(&sig)
+            .arg(&cert);
+        for (step, command) in [
+            ("req", &mut req),
+            ("pkcs12_export", &mut export),
+            ("pkcs12_read", &mut inspect),
+            ("dgst_p12", &mut sign),
+        ] {
+            let outcome = context.outcome(command, 15000, 5000, 65536)?;
+            if outcome.code != 0 || outcome.reason.is_some() || !outcome.cleanup_verified {
+                context.logger.log(
+                    "WARN",
+                    "signing-tools",
+                    "OpenSSL PKCS#12 capability probe failed.",
+                    numera_gen_mcp::compat::value::json!({
+                        "step": step,
+                        "exit_code": outcome.code,
+                        "stderr": sanitized_banner(&outcome.stderr),
+                    }),
+                );
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
 fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
     let mut candidates = installed_all("openssl");
     if let Some(path) = std::env::var_os("OPENSSL_ROOT_DIR") {
@@ -164,10 +247,12 @@ fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
     }
     #[cfg(windows)]
     for path in [
-        r"C:\Program Files\OpenSSL\bin\openssl.exe",
-        r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
+        r"C:\Program Files\Git\ucrt64\bin\openssl.exe",
+        r"C:\Program Files\Git\clangarm64\bin\openssl.exe",
         r"C:\Program Files\Git\mingw64\bin\openssl.exe",
         r"C:\Program Files\Git\usr\bin\openssl.exe",
+        r"C:\Program Files\OpenSSL\bin\openssl.exe",
+        r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
     ] {
         candidates.push(PathBuf::from(path));
     }
@@ -178,13 +263,14 @@ fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
         if !candidate.is_absolute() || !candidate.is_file() {
             continue;
         }
-        let candidate = candidate.canonicalize()?;
-        if !seen.insert(candidate.clone()) {
+        let canonical = candidate.canonicalize()?;
+        if !seen.insert(canonical.clone()) {
             continue;
         }
-        read_regular(&candidate, 256 * 1024 * 1024)?;
+        let exec_path = numera_gen_mcp::runtime_paths::command_path(&canonical);
+        read_regular(&canonical, 256 * 1024 * 1024)?;
         let outcome = context.outcome(
-            private_command(context, &candidate).arg("version"),
+            private_command(context, &exec_path).arg("version"),
             10000,
             5000,
             65536,
@@ -194,16 +280,34 @@ fn preinstalled_openssl(context: &Context) -> io::Result<PathBuf> {
                 "OpenSSL qualification did not complete within its owned bounds.",
             ));
         }
-        if outcome.code == 0 && openssl3(&outcome.stdout) {
-            return Ok(candidate);
-        }
-        if outcome.code == 0 && openssl_supported(&outcome.stdout) {
-            if modern_fallback.is_none() {
-                modern_fallback = Some(candidate);
-            }
+        let banner = sanitized_banner(&outcome.stdout);
+        let is_v3 = outcome.code == 0 && openssl3(&outcome.stdout);
+        let is_supported = outcome.code == 0 && openssl_supported(&outcome.stdout);
+        context.logger.log(
+            "INFO",
+            "signing-tools",
+            "Evaluated preinstalled OpenSSL candidate.",
+            numera_gen_mcp::compat::value::json!({
+                "index": seen.len(),
+                "banner": banner,
+                "openssl3": is_v3,
+                "supported": is_supported,
+            }),
+        );
+        if !is_supported {
+            banners.push(banner);
             continue;
         }
-        banners.push(sanitized_banner(&outcome.stdout));
+        if !probe_openssl_pkcs12(context, &exec_path)? {
+            banners.push(format!("{banner} (probe failed)"));
+            continue;
+        }
+        if is_v3 {
+            return Ok(exec_path);
+        }
+        if modern_fallback.is_none() {
+            modern_fallback = Some(exec_path);
+        }
     }
     if let Some(path) = modern_fallback {
         return Ok(path);
@@ -348,7 +452,10 @@ pub async fn tools(context: &Context, target: &str) -> io::Result<()> {
                     "Signing tool version differs from the authenticated release.",
                 ));
             }
-            values.insert("NUMERA_OSSLSIGNCODE", signer);
+            values.insert(
+                "NUMERA_OSSLSIGNCODE",
+                numera_gen_mcp::runtime_paths::command_path(&signer),
+            );
             publish_environment(context, &values)
         })();
         if result.is_err() {

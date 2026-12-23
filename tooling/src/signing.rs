@@ -111,7 +111,9 @@ fn tool(name: &str) -> io::Result<PathBuf> {
     if !path.is_absolute() || !path.is_file() {
         return Err(fail("Qualified signing tool unavailable."));
     }
-    path.canonicalize()
+    Ok(numera_gen_mcp::runtime_paths::command_path(
+        &path.canonicalize()?,
+    ))
 }
 pub fn codesign_failure(output: &[u8]) -> io::Error {
     let diagnostic = output.to_ascii_lowercase();
@@ -210,8 +212,10 @@ fn openssl(context: &Context, args: &[&str]) -> io::Result<Vec<u8>> {
         true,
     )
 }
-fn text(path: &Path) -> io::Result<&str> {
-    path.to_str()
+fn text(path: &Path) -> io::Result<String> {
+    numera_gen_mcp::runtime_paths::command_path(path)
+        .to_str()
+        .map(str::to_owned)
         .ok_or_else(|| fail("Signing path must be Unicode."))
 }
 
@@ -247,17 +251,13 @@ pub fn sign(context: &Context, target: &str) -> io::Result<()> {
     let operation = (|| -> io::Result<()> {
         let mut manifest: Value = serde_json::from_slice(&inventory["manifest.json"])
             .map_err(|_| fail("Invalid signing candidate."))?;
-        let pass = format!("file:{}", text(&inputs.password)?);
+        let pfx_text = text(&inputs.pfx)?;
+        let password_text = text(&inputs.password)?;
+        let pass = format!("file:{password_text}");
         let cert = openssl(
             context,
             &[
-                "pkcs12",
-                "-in",
-                text(&inputs.pfx)?,
-                "-clcerts",
-                "-nokeys",
-                "-passin",
-                &pass,
+                "pkcs12", "-in", &pfx_text, "-clcerts", "-nokeys", "-passin", &pass,
             ],
         )?;
         verify_certificate_output(&cert)?;
@@ -277,22 +277,24 @@ pub fn sign(context: &Context, target: &str) -> io::Result<()> {
                     uuid::Uuid::new_v4()
                 ));
                 let signer = tool("osslsigncode")?;
+                let file_text = text(file)?;
+                let signed_text = text(&signed)?;
                 let result = context
                     .run(
                         private_command(context, &signer).args([
                             "sign",
                             "-pkcs12",
-                            text(&inputs.pfx)?,
+                            &pfx_text,
                             "-readpass",
-                            text(&inputs.password)?,
+                            &password_text,
                             "-h",
                             "sha256",
                             "-n",
                             "Numera Gen MCP",
                             "-in",
-                            text(file)?,
+                            &file_text,
                             "-out",
-                            text(&signed)?,
+                            &signed_text,
                         ]),
                         30000,
                         15000,
@@ -322,6 +324,8 @@ pub fn sign(context: &Context, target: &str) -> io::Result<()> {
             .map_err(|_| fail("Cannot encode signed manifest."))?;
         bytes.push(b'\n');
         fs::write(prepared.join("manifest.json"), bytes)?;
+        let manifest_sig = text(&prepared.join("manifest.sig"))?;
+        let manifest_json = text(&prepared.join("manifest.json"))?;
         openssl(
             context,
             &[
@@ -330,12 +334,12 @@ pub fn sign(context: &Context, target: &str) -> io::Result<()> {
                 "-keyform",
                 "P12",
                 "-sign",
-                text(&inputs.pfx)?,
+                &pfx_text,
                 "-passin",
                 &pass,
                 "-out",
-                text(&prepared.join("manifest.sig"))?,
-                text(&prepared.join("manifest.json"))?,
+                &manifest_sig,
+                &manifest_json,
             ],
         )?;
         artifact::verify_activation(&prepared).map_err(|_| fail("Signed candidate rejected."))?;
