@@ -529,23 +529,103 @@ mod branch_tests {
     #[test]
     fn compose_helpers_cover_prefix_lookup_and_parsing() {
         let mut c = Compat::from_serde(&json!({"adapter": "openai-images"})).unwrap();
-        let found = model_row(&c, "openai/gpt-image-2.6-sunburst")
-            .or_else(|| model_row(&c, "deepinfra/google/nano-banana-pro"));
-        let _ = found;
-        assert!(max_resolution_badge(None).is_none());
-        c = Compat::from_serde(&json!({"adapter": "fal-queue"})).unwrap();
+        let _ = model_row(&c, "openai/gpt-image-2.6-sunburst");
+        let _ = model_row(&c, "deepinfra/google/nano-banana-pro");
+        assert!(model_row(&c, "nope/unknown/xyz-999").is_none());
+        c = Compat::from_serde(&json!({"provider": "fal", "adapter": "fal-queue"})).unwrap();
         let _ = model_row(&c, "fal-ai/flux/dev");
 
+        let mk_model = |limits: Value, modes: Vec<&str>, engine: &str| Model {
+            provider: "test".into(),
+            id: "m".into(),
+            name: "M".into(),
+            modes: modes.into_iter().map(str::to_owned).collect(),
+            engine: engine.into(),
+            limits,
+            note: None,
+        };
+        assert!(max_resolution_badge(None).is_none());
+        assert_eq!(
+            max_resolution_badge(Some(&mk_model(
+                json!({"resolutions": ["720p", "1080p"]}),
+                vec![],
+                "x"
+            ))),
+            Some("Max 1080p".into())
+        );
+        assert_eq!(
+            max_resolution_badge(Some(&mk_model(
+                json!({"sizes": ["512x512", "1536x1024"]}),
+                vec![],
+                "x"
+            ))),
+            Some("Max 1536x1024".into())
+        );
+        assert_eq!(
+            max_resolution_badge(Some(&mk_model(json!({"max_side": 2048}), vec![], "x"))),
+            Some("Max 2048px".into())
+        );
+        assert_eq!(
+            max_resolution_badge(Some(&mk_model(json!({}), vec![], "x"))),
+            None
+        );
+
+        let typed = mk_model(
+            json!({
+                "parameters": {
+                    "s": { "type": "string" },
+                    "n": { "type": "number" },
+                    "i": { "type": "integer" },
+                    "b": { "type": "boolean" }
+                }
+            }),
+            vec![],
+            "x",
+        );
+        assert_eq!(parse_control(Some(&typed), "s", "hi").unwrap(), json!("hi"));
+        assert_eq!(parse_control(Some(&typed), "n", "3.5").unwrap(), json!(3.5));
+        assert!(parse_control(Some(&typed), "n", "abc").is_err());
+        assert_eq!(parse_control(Some(&typed), "i", "4").unwrap(), json!(4));
+        assert!(parse_control(Some(&typed), "i", "bad").is_err());
+        assert_eq!(
+            parse_control(Some(&typed), "b", "false").unwrap(),
+            json!(false)
+        );
         assert_eq!(
             parse_control(None, "size", "1024x1024").unwrap(),
             json!("1024x1024")
         );
         assert_eq!(parse_control(None, "flag", "true").unwrap(), json!(true));
+        assert_eq!(parse_control(None, "flag2", "false").unwrap(), json!(false));
+        assert_eq!(parse_control(None, "obj", "{}").unwrap(), json!({}));
         assert_eq!(parse_control(None, "arr", "[1,2]").unwrap(), json!([1, 2]));
         assert_eq!(parse_control(None, "bad", "{oops").unwrap(), json!("{oops"));
         assert_eq!(
             parse_control(None, "plain", "hello").unwrap(),
             json!("hello")
+        );
+
+        let public_m = mk_model(json!({"public_urls": true}), vec![], "x");
+        let video_m = mk_model(json!({"mask": true}), vec!["image-to-video"], "x");
+        let comfy_m = mk_model(json!({}), vec![], "comfy");
+        let q_src = Form {
+            fields: std::collections::BTreeMap::from([("source_id".into(), "out-1".into())]),
+            ..Form::default()
+        };
+        assert!(
+            form_sources(Some(&public_m), &Form::default())
+                .into_string()
+                .contains("public HTTPS")
+        );
+        assert!(
+            form_sources(Some(&video_m), &Form::default())
+                .into_string()
+                .contains("First frame")
+        );
+        assert!(
+            form_sources(Some(&comfy_m), &q_src)
+                .into_string()
+                .contains("Mask (PNG")
         );
         assert!(
             !form_sources(None, &Form::default())

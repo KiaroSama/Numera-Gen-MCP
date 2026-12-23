@@ -462,6 +462,57 @@ mod tests {
                 .into_string()
                 .contains("$0.0123")
         );
+        assert!(
+            cost_badge(&json!({"cost_usd": 0.0005}))
+                .into_string()
+                .contains("$0.000500")
+        );
         assert!(cost_badge(&json!({})).into_string().is_empty());
+
+        // info() without media object and without bytes, plus paging with all filter keys
+        let bare = info(&json!({"mime_type": "image/png"}));
+        assert_eq!(bare, "PNG");
+        assert_eq!(kind(&json!({"kind": "video"})), "video");
+        assert_eq!(kind(&json!({"kind": "audio"})), "audio");
+        let full_q = Form {
+            fields: std::collections::BTreeMap::from([
+                ("offset".into(), "12".into()),
+                ("provider".into(), "openai".into()),
+                ("mode".into(), "text-to-image".into()),
+                ("query".into(), "cat".into()),
+                ("status".into(), "completed".into()),
+                ("available_only".into(), "1".into()),
+                ("kind".into(), "image".into()),
+                ("ignored".into(), "x".into()),
+            ]),
+            ..Form::default()
+        };
+        let p_full = paging(&full_q, "library", &json!({"next_offset": 24}), 12).into_string();
+        assert!(p_full.contains("Previous") && p_full.contains("Next"));
+        let p_empty = paging(&Form::default(), "library", &json!({}), 12).into_string();
+        assert!(!p_empty.contains("Previous") && !p_empty.contains("Next"));
+
+        // read_recent_logs: missing dir, empty dir, non-.log only, invalid+valid JSON lines
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(".ci-work")
+            .join(format!("gallery-tests-{}", uuid::Uuid::new_v4()));
+        assert!(read_recent_logs(&base, 10).is_empty());
+        std::fs::create_dir_all(&base).unwrap();
+        assert!(read_recent_logs(&base, 10).is_empty());
+        std::fs::write(base.join("ignore.txt"), "{}\n").unwrap();
+        assert!(read_recent_logs(&base, 10).is_empty());
+        std::fs::write(
+            base.join("a.log"),
+            "not-json\n{\"level\":\"INFO\",\"message\":\"first\"}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("b.log"),
+            "bad-line\n{\"level\":\"WARNING\",\"message\":\"second\"}\n",
+        )
+        .unwrap();
+        let entries = read_recent_logs(&base, 10);
+        assert_eq!(entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

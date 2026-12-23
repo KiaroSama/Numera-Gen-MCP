@@ -536,3 +536,6 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
 
 #[path = "usage_costs/studio_cov.rs"]
 mod studio_cov;
+
+#[path = "usage_costs/pricing_cov.rs"]
+mod pricing_cov;

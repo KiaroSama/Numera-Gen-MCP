@@ -297,3 +297,20 @@ impl Studio {
         ))
     }
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn usage_formatters_cover_every_tier() {
+        assert_eq!(money(0.0), "$0.00");
+        assert_eq!(money(0.0005), "$0.000500");
+        assert_eq!(money(0.25), "$0.2500");
+        assert_eq!(money(12.5), "$12.50");
+
+        assert_eq!(bar_class(50.0), "budget-fill");
+        assert_eq!(bar_class(85.0), "budget-fill warn");
+        assert_eq!(bar_class(100.0), "budget-fill bad");
+    }
+}

@@ -79,10 +79,16 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
     .unwrap();
     let rt = RuntimePaths::new(&dir.path).unwrap();
     let stop = CancellationToken::new();
+    let reload = numera_gen_mcp::config::ConfigReload::new(
+        loaded.clone(),
+        cfg_path.clone(),
+        vec![],
+        env_map.clone(),
+    );
     let app = Arc::new(
         Application::new(
             loaded,
-            None,
+            Some(reload),
             Arc::new(Logger::new(&log_dir, "ERROR")),
             rt,
             env_map,
@@ -96,9 +102,11 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
     let req1 = Uuid::new_v4().to_string();
     let req2 = Uuid::new_v4().to_string();
     let req3 = Uuid::new_v4().to_string();
+    let req4 = Uuid::new_v4().to_string();
+    let req5 = Uuid::new_v4().to_string();
     let now = numera_gen_mcp::time_utc::rfc3339_millis();
     let limits = numera_gen_mcp::jobs::SubmissionLimits {
-        queued: 8,
+        queued: 16,
         global: 4,
         connection: 2,
         bytes: 10_000_000,
@@ -185,6 +193,41 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
         r3.value["usage"] = cjson!({ "cost": 0.015 });
         r3.value["outputs"] = cjson!([{ "output_id": Uuid::new_v4().to_string() }]);
         store.update(&mut r3).unwrap();
+
+        let mut r4 = store
+            .prepare_submission(
+                Receipt::new(cjson!({
+                    "request_id": req4, "connection": "openrouter", "adapter": "openrouter-images",
+                    "requested_model": "openai/gpt-image-1", "status": "running",
+                    "outputs": [], "errors": [], "warnings": [], "deviations": [],
+                    "created_at": now, "updated_at": now
+                })),
+                "hash-pop-4",
+                "id-pop-4",
+                limits,
+            )
+            .unwrap()
+            .receipt;
+        r4.value["status"] = cjson!("running");
+        store.update(&mut r4).unwrap();
+
+        let mut r5 = store
+            .prepare_submission(
+                Receipt::new(cjson!({
+                    "request_id": req5, "connection": "openrouter", "adapter": "openrouter-images",
+                    "requested_model": "fal-ai/flux/dev", "status": "outcome_unknown",
+                    "outputs": [], "errors": [], "warnings": [], "deviations": [],
+                    "created_at": now, "updated_at": now
+                })),
+                "hash-pop-5",
+                "id-pop-5",
+                limits,
+            )
+            .unwrap()
+            .receipt;
+        r5.value["status"] = cjson!("outcome_unknown");
+        r5.value["outputs"] = cjson!([{ "output_id": Uuid::new_v4().to_string() }]);
+        store.update(&mut r5).unwrap();
     }
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -230,12 +273,19 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
         ("library?kind=video", "No files"),
         (&format!("library?id={real_out_id}"), "Verified"),
         ("jobs", "antigravity/gemini-3.1-flash-image"),
+        (
+            "jobs?status=completed",
+            "antigravity/gemini-3.1-flash-image",
+        ),
         (&format!("jobs?id={req1}"), "$0.4200"),
         (&format!("jobs?id={req2}"), "Original file unavailable"),
+        (&format!("jobs?id={req4}"), "Cancel job"),
+        (&format!("jobs?id={req5}"), "Check existing job"),
         ("jobs?tab=logs", "Latest runtime log"),
         ("relay", "Cloudflare Workers Relay"),
         ("connections", "openrouter"),
     ];
+    let mut usage_html = String::new();
     for (route, needle) in routes {
         let resp = client
             .get(format!("{prefix}{route}"))
@@ -247,8 +297,358 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
         let body = resp.text().await.unwrap();
         assert!(!body.contains("<script"), "script tag in {route}");
         assert!(body.contains(needle), "route={route} missing {needle}");
+        if route == "usage" {
+            usage_html = body;
+        }
     }
 
+    // Static assets, provider icons, theme cookies, thumbnails, originals, range, download
+    let origin = format!("http://127.0.0.1:{port}");
+    assert_eq!(
+        client
+            .get(format!("{prefix}studio.css"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}logo.png"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}provider-icon/openai.svg"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    for bad_icon in ["no-such-prov.svg", "BAD_CAPS.svg", ".svg"] {
+        assert_eq!(
+            client
+                .get(format!("{prefix}provider-icon/{bad_icon}"))
+                .header(reqwest::header::COOKIE, &cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            reqwest::StatusCode::NOT_FOUND
+        );
+    }
+    let light = client
+        .get(format!("{prefix}home?theme=light"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        light.headers()[reqwest::header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .contains("numera_theme=light")
+    );
+    let dark = client
+        .get(format!("{prefix}home?theme=dark"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        dark.headers()[reqwest::header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .contains("numera_theme=dark")
+    );
+    let other_theme = client
+        .get(format!("{prefix}home?theme=other"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        other_theme
+            .headers()
+            .get(reqwest::header::SET_COOKIE)
+            .is_none()
+    );
+    for theme_cookie in ["numera_theme=light", "numera_theme=weird"] {
+        assert_eq!(
+            client
+                .get(format!("{prefix}home"))
+                .header(reqwest::header::COOKIE, format!("{cookie}; {theme_cookie}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            reqwest::StatusCode::OK
+        );
+    }
+    assert_eq!(
+        client
+            .get(format!("{prefix}thumbnail?id={real_out_id}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}thumbnail?id=bad-uuid"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}original?id={real_out_id}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}original?id={real_out_id}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .header(reqwest::header::RANGE, "bytes=0-10")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::PARTIAL_CONTENT
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}download?id={real_out_id}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        client
+            .get(format!("{prefix}original?id=bad-uuid"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::BAD_REQUEST
+    );
+
+    // Cross-site POST rejected
+    assert_eq!(
+        client
+            .post(format!("{prefix}action"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .header(reqwest::header::ORIGIN, &origin)
+            .header("sec-fetch-site", "cross-site")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::FORBIDDEN
+    );
+
+    // Extract CSRF token and exercise budget_save + compose POST actions
+    let marker = "name=\"csrf\" value=\"";
+    let csrf = usage_html
+        .split(marker)
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned();
+    let post_form = |fields: Vec<(&str, &str)>| {
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("csrf", &csrf)
+            .extend_pairs(fields)
+            .finish();
+        client
+            .post(format!("{prefix}action"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .header(reqwest::header::ORIGIN, &origin)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+    };
+    let soft_html = post_form(vec![
+        ("action", "budget_save"),
+        ("daily_limit_usd", "0.05"),
+        ("monthly_limit_usd", "500.0"),
+        ("enforce", ""),
+    ])
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
+    let main_part = soft_html.split("<main").nth(1).unwrap_or(&soft_html);
+    assert!(
+        soft_html.contains("Soft warning mode is active")
+            && soft_html.contains("Spending caps saved"),
+        "soft_html missing expected text; main={}",
+        &main_part[..main_part.len().min(1200)]
+    );
+    let clear_html = post_form(vec![
+        ("action", "budget_save"),
+        ("daily_limit_usd", ""),
+        ("monthly_limit_usd", ""),
+        ("enforce", ""),
+    ])
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
+    assert!(clear_html.contains("No daily cap set") && clear_html.contains("No monthly cap set"));
+
+    let compose_ok = post_form(vec![
+        ("action", "compose"),
+        ("connection", "openrouter"),
+        ("model", "openai/gpt-image-2.6-sunburst"),
+        ("prompt", "A sunset"),
+        ("p.size", "1024x1024"),
+        ("p.quality", "high"),
+        ("p.n", "2"),
+        ("filename_prefix", "pre"),
+        ("output_subdirectory", "sub"),
+    ])
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
+    assert!(compose_ok.contains("Estimated cost before submission"));
+    let compose_err = post_form(vec![
+        ("action", "compose"),
+        ("connection", "openrouter"),
+        ("model", "openai/gpt-image-2.6-sunburst"),
+        ("prompt", "A sunset"),
+        ("parameters", "[]"),
+    ])
+    .await
+    .unwrap()
+    .text()
+    .await
+    .unwrap();
+    assert!(compose_err.contains("role=\"alert\""));
+
+    stop.cancel();
+    tokio::time::timeout(std::time::Duration::from_secs(10), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn empty_studio_usage_logs_and_composer_branches() {
+    use numera_gen_mcp::{
+        logging::Logger, mcp::application::Application, runtime_paths::RuntimePaths, studio::Studio,
+    };
+    use std::sync::Arc;
+    use tokio::net::TcpListener;
+    use tokio_util::sync::CancellationToken;
+
+    let dir = TempDir::new("empty-studio");
+    let cfg_dir = dir.path.join("config");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    set_private(&cfg_dir, true);
+    let mut cfg_val = minimal_config(&dir.path);
+    cfg_val["connections"]["openrouter"]["enabled"] = json!(false);
+    let cfg_path = cfg_dir.join("router.json");
+    fs::write(&cfg_path, serde_json::to_string_pretty(&cfg_val).unwrap()).unwrap();
+    set_private(&cfg_path, false);
+
+    let loaded = Config::parse(
+        &fs::read_to_string(&cfg_path).unwrap(),
+        &cfg_path,
+        &[],
+        &HashMap::new(),
+    )
+    .unwrap();
+    let stop = CancellationToken::new();
+    let app = Arc::new(
+        Application::new(
+            loaded,
+            None,
+            Arc::new(Logger::new(&dir.path.join("logs"), "ERROR")),
+            RuntimePaths::new(&dir.path).unwrap(),
+            HashMap::new(),
+            stop.clone(),
+        )
+        .unwrap(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let studio = Studio::new(app, port).unwrap();
+    let entry = studio.entry();
+    let task = tokio::spawn(studio.serve(listener));
+
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let open = client.get(&entry).send().await.unwrap();
+    let prefix = format!(
+        "http://127.0.0.1:{port}{}",
+        open.headers()[reqwest::header::LOCATION]
+            .to_str()
+            .unwrap()
+            .strip_suffix("create")
+            .unwrap()
+    );
+    let cookie = open.headers()[reqwest::header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    for (route, needle) in [
+        ("usage", "No costed requests recorded yet."),
+        ("jobs?tab=logs", "No log entries found"),
+        ("create", "Connect a model to start"),
+    ] {
+        let body = client
+            .get(format!("{prefix}{route}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            body.contains(needle),
+            "empty route={route} missing {needle}"
+        );
+    }
     stop.cancel();
     tokio::time::timeout(std::time::Duration::from_secs(10), task)
         .await

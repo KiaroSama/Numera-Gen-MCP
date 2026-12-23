@@ -140,7 +140,7 @@ fn fixed(config: &Config) -> Result<String> {
                 .iter()
                 .filter(|(key, _)| {
                     key.as_str().is_none_or(|key| {
-                        !["connections", "defaultConnection", "returnMode"].contains(&key)
+                        !["connections", "defaultConnection", "returnMode", "budget"].contains(&key)
                     })
                 })
                 .map(|(key, value)| (key.clone(), super::clone_json(value)))
