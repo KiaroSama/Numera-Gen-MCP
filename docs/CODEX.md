@@ -1,6 +1,6 @@
 # Codex setup
 
-Numera Gen `2.1.0` connects to Codex via the single native binary `bin/Numera-Gen.exe` (Windows) or
+Numera Gen `2.2.0` connects to Codex via the single native binary `bin/Numera-Gen.exe` (Windows) or
 `bin/Numera-Gen` (Linux) using `args: ["bridge"]` and `NUMERA_CONFIG` pointing to your absolute
 `config/router.json`.
 

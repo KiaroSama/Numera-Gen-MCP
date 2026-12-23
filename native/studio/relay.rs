@@ -13,11 +13,7 @@ use maud::html;
 impl Studio {
     pub(super) fn relay_page(&self, q: &Form) -> Result<Html> {
         let snapshot = self.app.current()?;
-        if !managed::is_managed(&snapshot.config, &snapshot.runtime.root) {
-            return Err(invalid(
-                "Use the managed router to configure Cloudflare Relay.",
-            ));
-        }
+        let is_managed = managed::is_managed(&snapshot.config, &snapshot.runtime.root);
         let connections = snapshot.config.value["connections"]
             .as_object()
             .ok_or_else(|| invalid("No configured connections available."))?;
@@ -30,11 +26,19 @@ impl Studio {
             .or_else(|| names.first().copied())
             .unwrap_or("");
         Ok(frame(
-            "connections",
-            "Cloudflare Relay",
+            "relay",
+            "Proxy & Relay",
             html! {
-                p.lead{"Deploy a protected Cloudflare Worker relay or attach an existing workers.dev endpoint to a connection."}
-                @if names.is_empty() {
+                div.relay-hero {
+                    (super::icons::badge("cloudflare", "lg", "Cloudflare"))
+                    div {
+                        h2 { "Cloudflare Workers Relay" }
+                        p.lead{"Deploy a protected Cloudflare Worker relay or attach an existing workers.dev or custom domain endpoint to any connection."}
+                    }
+                }
+                @if !is_managed {
+                    p.warnbox{"This session uses an external profile. Start Studio with the managed router to deploy or change Cloudflare Relays."}
+                } @else if names.is_empty() {
                     section.blank{(icon("connections")) h2{"Add a connection first"}
                         p{"Cloudflare Relay attaches to an existing connection."}
                         a.btn.primary href="setup"{"Add connection"}
@@ -72,7 +76,10 @@ impl Studio {
                             @let current_url = conn["proxy"]["url"].as_str().unwrap_or("");
                             @if is_relay && !conn_name.is_empty() {
                                 div.between{
-                                    div{strong{(conn_name)} p{code{(current_url)}}}
+                                    div.modelhead{
+                                        (super::icons::badge("cloudflare", "md", "Cloudflare"))
+                                        div{strong{(conn_name)} p{code{(current_url)}}}
+                                    }
                                     div.actions{
                                         (tag("cloudflare-relay"))
                                         form method="post" action="action"{
@@ -511,6 +518,10 @@ mod tests {
         )
         .unwrap();
         let um_studio = Studio::new(Arc::new(app), 22500).unwrap();
-        assert!(um_studio.relay_page(&Form::default()).is_err());
+        let um_html = um_studio
+            .relay_page(&Form::default())
+            .unwrap()
+            .into_string();
+        assert!(um_html.contains("external profile"));
     }
 }

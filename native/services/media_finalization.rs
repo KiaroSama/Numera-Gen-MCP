@@ -270,6 +270,25 @@ pub async fn finalize(
     media_requirements::reconcile_count(&mut receipt)?;
     let pending = locked(&generation.store)?.has_pending(&id)?;
     let count = crate::error::array(&receipt.value["outputs"]).len();
+    if count > 0 || receipt.value.get("usage").is_some() {
+        let model_id = receipt.value["requested_model"]
+            .as_str()
+            .or_else(|| receipt.value["upstream_model"].as_str())
+            .unwrap_or("");
+        let usage_serde = receipt.value.get("usage").and_then(|u| u.to_serde().ok());
+        let model_ref = crate::router::usage::lookup_catalog_model(model_id);
+        let cost = crate::router::usage::resolve_actual_cost(
+            usage_serde.as_ref(),
+            model_ref,
+            model_id,
+            &serde_json::json!({}),
+            count,
+        );
+        if let Some(usd) = cost.cost_usd {
+            receipt.value["cost_usd"] = json!(usd);
+            receipt.value["cost_source"] = json!(cost.source);
+        }
+    }
     if !pending && count > 0 {
         // Old receipts lack artifact indexes. Resolve their download errors conservatively:
         // every retained original must have been published; unrelated errors remain active.

@@ -8,17 +8,17 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.1.0](https://img.shields.io/badge/release-v2.1.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.1.0)
+[![Release v2.2.0](https://img.shields.io/badge/release-v2.2.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.2.0)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
 [![Documentation](https://img.shields.io/badge/docs-Markdown-4f46e5?style=flat-square)](docs/CONFIGURATION.md)
 [![Repo size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Gen-MCP?style=flat-square&color=ca8a04)](.)
 [![Built with rmcp 3.17.0](https://img.shields.io/badge/built%20with-rmcp%203.17.0-be185d?style=flat-square)](Cargo.toml)
-[![Job receipts in SQLite](https://img.shields.io/badge/receipts-SQLite-0f766e?style=flat-square)](native/jobs/store.rs)
-[![Surfaces: Studio, CLI, MCP](https://img.shields.io/badge/surfaces-Studio%20%7C%20CLI%20%7C%20MCP-7651a8?style=flat-square)](docs/ARCHITECTURE.md)
-[![32 provider profiles](https://img.shields.io/badge/providers-32%20profiles-65a30d?style=flat-square)](native/router/catalog/providers.json)
-[![20 MCP tools](https://img.shields.io/badge/MCP%20tools-20-3068b7?style=flat-square)](#mcp-tools)
+[![Media formats: PNG, JPEG, WebP and GIF images, MP4 video, WAV audio and GLB 3D](https://img.shields.io/badge/media%20formats-PNG%20JPEG%20WebP%20GIF%20%C2%B7%20MP4%20%C2%B7%20WAV%20%C2%B7%20GLB-65a30d?style=flat-square)](#media-formats-and-modes)
+[![Image and video modes: text to image, image to image edit and mask, text to video, image to video, video to video and video to audio](https://img.shields.io/badge/image%20%26%20video%20modes-text%E2%86%92image%20%C2%B7%20image%E2%86%92image%20%28edit%2C%20mask%29%20%C2%B7%20text%E2%86%92video%20%C2%B7%20image%E2%86%92video%20%C2%B7%20video%E2%86%92video%20%C2%B7%20video%E2%86%92audio-3068b7?style=flat-square)](#media-formats-and-modes)
+[![Audio and 3D modes: text to audio, audio to audio, video to audio, text to 3D, image to 3D and 3D to 3D](https://img.shields.io/badge/audio%20%26%203D%20modes-text%E2%86%92audio%20%C2%B7%20audio%E2%86%92audio%20%C2%B7%20video%E2%86%92audio%20%C2%B7%20text%E2%86%923D%20%C2%B7%20image%E2%86%923D%20%C2%B7%203D%E2%86%923D-475569?style=flat-square)](#media-formats-and-modes)
+[![32 providers and 20 MCP tools](https://img.shields.io/badge/catalog-32%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
@@ -28,6 +28,42 @@ server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on W
 `bin/Numera-Gen` on Linux). It connects your MCP hosts to explicitly selected image, video, audio,
 and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
 files, or falling back to a different model.
+
+## What changed in 2.2.0
+
+- **OmniRoute Editions Studio redesign (Obsidian + Copper + Light theme):** rebuilt Studio with a
+  grouped sidebar, **Overview (`/home`)** dashboard with live KPI cards, **Providers Hub
+  (`/providers`)** covering all 32 catalog profiles with category filters and search, and a zero-JS
+  dark/light theme toggle cookie.
+- **33 embedded provider brand SVG icons:** added crisp vector marks for all 32 catalog providers
+  plus Cloudflare Relay served from `GET /provider-icon/<id>.svg` and rendered across Providers,
+  Models, Create, Connections, Setup, Jobs, Usage, and Relay.
+- **Full `Create` composer controls:** smart gateway-prefix model matching (`openai/`, `cx/`,
+  `deepinfra/`, `google/`, `antigravity/`, `bfl/`, `fal-ai/`) plus always-visible Aspect Ratio pill
+  radios, Resolution/Size presets (`1024x1024`–`4K` + custom W×H), Quality, Output Format, Output
+  Count, Background, Seed, Negative Prompt, Video/Audio/3D/Sampling controls, and a live estimated
+  cost chip before submission.
+- **Usage, Costs, Provider Balances & Spending Caps (`/usage`, `Numera-Gen usage`):** tracks
+  estimated cost before generation, actual cost after generation (OpenRouter direct `usage.cost`,
+  OpenAI/Gemini `usage` token pricing, catalog/baseline fallback), average cost per output, daily
+  and monthly totals, read-only balances (OpenRouter `/credits`, NovelAI Anlas), and configurable
+  daily/monthly spending caps with optional hard enforcement. Extended `plan_generation`,
+  `health_check`, and `configure_connection` (`set_budget`) while preserving exactly 20 MCP tools.
+- **Colored TTY logs & Library relocation recovery:** interactive `stderr` logs render ANSI
+  colors matching OmniRoute (JSON-lines preserved in `.log` files and non-TTY streams);
+  `/jobs?tab=logs` displays colored runtime log entries; `resolve_owned_path` safely heals
+  relocated `outputs/` paths while preserving SHA-256 and strict root confinement.
+- **Restored media format & mode badges:** returned the pre-v2 media format, image & video modes,
+  and audio & 3D modes badges to the README and locked them in contract tests.
+
+## Media formats and modes
+
+| Modality | Output formats | Supported modes |
+|---|---|---|
+| Image | `PNG`, `JPEG`, `WebP`, `GIF` | `text→image`, `image→image` (edit, mask) |
+| Video | `MP4` | `text→video`, `image→video`, `video→video`, `video→audio` |
+| Audio | `WAV` (plus `MP3`/`FLAC` where supported) | `text→audio`, `audio→audio`, `video→audio` |
+| 3D | `GLB` | `text→3D`, `image→3D`, `3D→3D` |
 
 ## What changed in 2.1.0
 
@@ -86,7 +122,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.1.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.2.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -161,7 +197,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.1.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.2.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,

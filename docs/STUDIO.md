@@ -66,3 +66,24 @@ session URL to file logs. Inactive sessions expire automatically.
 Catalog browsing, planning, relay nonce probes, and route readiness checks (`check_route`) never
 submit paid generation requests. Any real test requires clicking the separate single-use cost
 confirmation (`confirm_test`), bound to one `request_id` and unchanged parameters.
+
+## 2.2.0 Studio Workspace
+
+Studio uses the **Editions Obsidian + Copper** palette (dark default, switchable to light via
+`?theme=light` / `?theme=dark` cookie with zero `<script>` tags).
+
+- **Overview (`/home`):** KPI cards (Connected Providers, Today's Spend, Saved Originals, Avg Cost
+  / Output), connected routes strip, recent jobs, and recent verified outputs.
+- **Providers Hub (`/providers`):** all 32 catalog profiles with embedded brand SVG icons
+  (`GET /provider-icon/<id>.svg`), category pills (`All`, `Connected`, `Image`, `Video`, `Audio`,
+  `3D`, `Local & Gateways`), search, status indicators, model counts, and Configure/Models/Docs
+  links.
+- **Create (`/create`):** smart gateway-prefix model lookup, modality tabs, live estimated cost
+  chip, and always-visible resolution, aspect ratio, quality, output format, count, seed, negative
+  prompt, and modality-specific controls.
+- **Usage & Costs (`/usage`):** daily/monthly/total spend, average cost per output, configurable
+  daily/monthly spending caps (soft warn or hard block), read-only provider balance checks
+  (OpenRouter `/credits`, NovelAI Anlas), provider/model spend breakdowns, and recent costed
+  receipts.
+- **Jobs & Logs (`/jobs`, `/jobs?tab=logs`):** job list with provider icons and recorded costs,
+  plus a redacted runtime log viewer with colored level pills.

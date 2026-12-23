@@ -2,12 +2,24 @@
 //! session cookie, and every write needs the same origin and a separate form token.
 mod actions;
 mod compose;
+mod compose_controls;
+mod dashboard;
 mod forms;
 mod gallery;
+mod icons;
 mod pages;
 mod relay;
 mod settings;
 mod shell;
+mod usage;
+
+tokio::task_local! {
+    pub(super) static THEME: &'static str;
+}
+
+pub(super) fn current_theme() -> &'static str {
+    THEME.try_with(|t| *t).unwrap_or("dark")
+}
 
 use crate::{
     compat::value::Value as Compat,
@@ -198,6 +210,33 @@ impl Studio {
             return Ok(forbidden());
         }
         let query = Form::query(req.uri().query().unwrap_or_default())?;
+        let cookie_theme = req
+            .headers()
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|line| line.split(';'))
+            .find_map(|pair| pair.trim().strip_prefix("numera_theme="))
+            .map(|v| if v == "light" { "light" } else { "dark" });
+        let requested_theme = match query.opt("theme") {
+            Some("light") => Some("light"),
+            Some("dark") => Some("dark"),
+            _ => None,
+        };
+        let active_theme = requested_theme.or(cookie_theme).unwrap_or("dark");
+        let with_theme_cookie = |mut reply: Reply| -> Result<Reply> {
+            if let Some(t) = requested_theme {
+                insert(
+                    &mut reply,
+                    header::SET_COOKIE,
+                    &format!(
+                        "numera_theme={t}; Path={}; HttpOnly; SameSite=Strict",
+                        self.prefix
+                    ),
+                )?;
+            }
+            Ok(reply)
+        };
         match *req.method() {
             Method::GET => match route {
                 "studio.css" => binary(
@@ -205,6 +244,23 @@ impl Studio {
                     Bytes::from_static(SHEET.as_bytes()),
                 ),
                 "logo.png" => binary("image/png", Bytes::from_static(crate::build_identity::LOGO)),
+                r if r.starts_with("provider-icon/") && r.ends_with(".svg") => {
+                    let id = &r["provider-icon/".len()..r.len() - ".svg".len()];
+                    if id.is_empty()
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    {
+                        return Ok(empty(StatusCode::NOT_FOUND));
+                    }
+                    match icons::svg_bytes(id) {
+                        Some(svg) => binary(
+                            "image/svg+xml; charset=utf-8",
+                            Bytes::from_static(svg.as_bytes()),
+                        ),
+                        None => Ok(empty(StatusCode::NOT_FOUND)),
+                    }
+                }
                 "thumbnail" => {
                     use base64::{Engine, engine::general_purpose::STANDARD};
                     let id = query.required("id")?;
@@ -220,7 +276,12 @@ impl Studio {
                 "original" | "download" => {
                     self.file(query.get("id"), route == "download", single(header::RANGE))
                 }
-                _ => Ok(page(self.screen(route, &query).await?)),
+                _ => {
+                    let rendered = THEME
+                        .scope(active_theme, self.screen(route, &query))
+                        .await?;
+                    with_theme_cookie(page(rendered))
+                }
             },
             Method::POST if route == "action" => {
                 if single(header::ORIGIN) != Some(&format!("http://{}", self.host))
@@ -244,7 +305,8 @@ impl Studio {
                 if !same(form.get("csrf"), &self.csrf) {
                     return Ok(forbidden());
                 }
-                Ok(page(self.handle_form(form).await?))
+                let rendered = THEME.scope(active_theme, self.handle_form(form)).await?;
+                Ok(page(rendered))
             }
             _ => Ok(empty(StatusCode::METHOD_NOT_ALLOWED)),
         }

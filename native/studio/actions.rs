@@ -218,6 +218,29 @@ impl Studio {
             "relay_update_url"=>self.relay_update_url(form).await,
             "relay_check"=>self.relay_check(form).await,
             "compose"=>self.composition_review(form).await,
+            "budget_save"=>{
+                let parse_opt = |k: &str| -> Result<Option<f64>> {
+                    match form.opt(k) {
+                        None => Ok(None),
+                        Some(raw) => {
+                            let n = raw.parse::<f64>().map_err(|_| invalid("Enter a valid positive USD amount."))?;
+                            if n == 0.0 {
+                                Ok(None)
+                            } else if !n.is_finite() || n < 0.0 || n > 1_000_000.0 {
+                                Err(invalid("Budget limit must be between 0 and 1,000,000 USD."))
+                            } else {
+                                Ok(Some(n))
+                            }
+                        }
+                    }
+                };
+                let daily = parse_opt("daily_limit_usd")?;
+                let monthly = parse_opt("monthly_limit_usd")?;
+                let enforce = form.get("enforce") == "yes";
+                let root = self.app.current()?.runtime.root.clone();
+                crate::router::usage::save_budget(&root, daily, monthly, enforce)?;
+                self.usage_page_with_notice(&Form::default(), Some("Spending caps saved to config/router.json.")).await
+            }
             "check"=>{
                 let mut args=json!({"connection":form.required("connection")?});
                 if let Some(model)=form.opt("model"){args["model"]=json!(model);}

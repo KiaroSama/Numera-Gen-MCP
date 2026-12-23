@@ -1,6 +1,6 @@
 [package]
 name = "numera-gen-mcp"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "GPL-3.0-or-later"
@@ -518,6 +518,10 @@ path = "tests/rust/devtool_credentials.rs"
 [[test]]
 name = "identity_contracts"
 path = "tests/rust/identity_contracts.rs"
+
+[[test]]
+name = "usage_costs"
+path = "tests/rust/usage_costs.rs"
 
 [profile.release]
 lto = "thin"

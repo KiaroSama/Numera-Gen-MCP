@@ -164,6 +164,13 @@ async fn studio(
     let entry = studio.entry();
     // The one-use URL goes to the initiating terminal. It never enters file logs.
     writeln!(std::io::stdout().lock(), "{entry}").map_err(|_| NumeraError::runtime())?;
+    if std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "\x1b[38;2;229;172;130m\x1b[1mNumera Gen {}\x1b[0m \x1b[32mStudio ready\x1b[0m on \x1b[36mhttp://127.0.0.1:{port}\x1b[0m \x1b[2m— Press Ctrl+C to stop\x1b[0m",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
     std::io::stdout()
         .flush()
         .map_err(|_| NumeraError::runtime())?;
@@ -303,7 +310,7 @@ fn main() {
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "help")) {
         println!(
-            "Numera Gen 2.1\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
+            "Numera Gen 2.2\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open)\n  usage            Inspect costs, balances, and budget caps (--balance, --set-daily N, --set-monthly N, --enforce true|false)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
         );
         return;
     }
@@ -347,6 +354,16 @@ fn main() {
         }
         if args.first().is_some_and(|s| s == "cloudflare-relay") {
             let output = executor.block_on(numera_gen_mcp::cli::relay::run(
+                &args[1..],
+                &root,
+                &env,
+                &runtime,
+            ))?;
+            println!("{output}");
+            return Ok(());
+        }
+        if args.first().is_some_and(|s| s == "usage") {
+            let output = executor.block_on(numera_gen_mcp::cli::usage::run(
                 &args[1..],
                 &root,
                 &env,

@@ -301,6 +301,32 @@ pub async fn finalize(
         }
     }
     let count = crate::error::array(&receipt.value["outputs"]).len();
+    if count > 0 || receipt.value.get("usage").is_some() {
+        let model_id = receipt.value["requested_model"]
+            .as_str()
+            .or_else(|| receipt.value["upstream_model"].as_str())
+            .unwrap_or("");
+        let usage_serde = receipt.value.get("usage").and_then(|u| u.to_serde().ok());
+        let req_serde = request.to_serde().unwrap_or(serde_json::json!({}));
+        let model_ref = crate::router::usage::lookup_catalog_model(model_id);
+        let cost = crate::router::usage::resolve_actual_cost(
+            usage_serde.as_ref(),
+            model_ref,
+            model_id,
+            &req_serde,
+            count,
+        );
+        if let Some(usd) = cost.cost_usd {
+            receipt.value["cost_usd"] = json!(usd);
+            receipt.value["cost_source"] = json!(cost.source);
+        }
+        if let Some(t) = cost.input_tokens {
+            receipt.value["input_tokens"] = json!(t);
+        }
+        if let Some(t) = cost.output_tokens {
+            receipt.value["output_tokens"] = json!(t);
+        }
+    }
     let expected = request["count"].as_u64().unwrap_or(1) as usize;
     if count != expected {
         push(

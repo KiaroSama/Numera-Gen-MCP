@@ -1,6 +1,6 @@
 # Configuration
 
-Numera Gen `2.1.0` stores managed configuration at `<installation-root>/config/router.json` with
+Numera Gen `2.2.0` stores managed configuration at `<installation-root>/config/router.json` with
 encrypted secrets under `config/credentials/` (`secretDpapiFile` on Windows, owner-only `0600`
 `secretFile` on Linux, or `secretEnv`). Legacy `.env` files remain readable during migration.
 
@@ -268,3 +268,23 @@ alias. No arbitrary local path becomes an MCP resource.
 Advanced `files.maxJournalBytes` caps outstanding
 result reservations/retained payloads. Numera reserves the per-request aggregate budget before a paid
 POST and refuses new work when capacity is unavailable; it never purges unresolved results to make room.
+
+## Spending caps (`budget`)
+
+Optional top-level object in `config/router.json` used by Studio (`/usage`), CLI
+(`Numera-Gen usage --set-daily N --set-monthly N --enforce true|false`), and MCP
+(`configure_connection` with `action: "set_budget"`):
+
+```json
+{
+  "budget": {
+    "dailyLimitUsd": 5.0,
+    "monthlyLimitUsd": 50.0,
+    "enforce": false
+  }
+}
+```
+
+When `enforce` is `false` (default), exceeding a cap emits a warning before submission. When
+`enforce` is `true`, new paid requests that would cross either cap fail locally with
+`budget_exceeded` before sending any HTTP POST.

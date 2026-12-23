@@ -40,11 +40,14 @@ pub(super) fn limits(model: &Model) -> Html {
 impl Studio {
     pub(super) async fn screen(&self, route: &str, q: &Form) -> Result<Html> {
         match route {
+            "home" => self.home_page().await,
             "create" => self.composer(q, None).await,
+            "providers" => self.providers_page(q),
             "models" => self.catalog_page(q),
             "connections" => self.connections().await,
             "relay" => self.relay_page(q),
             "setup" => self.setup(q),
+            "usage" => self.usage_page(q).await,
             "library" => self.library(q).await,
             "jobs" => self.jobs(q).await,
             "storage" => self.storage().await,
@@ -88,7 +91,10 @@ impl Studio {
                 }
                 @if let Some(id)=q.opt("provider"){
                     @let p=cat.provider(id)?;
-                    div.notice{p{(p.note.as_deref().unwrap_or("Check the provider’s terms and model limits."))}(external(&p.docs,"Official guide"))}
+                    div.notice{
+                        div.modelhead { (super::icons::badge(&p.id, "md", &p.name)) p{(p.note.as_deref().unwrap_or("Check the provider’s terms and model limits."))} }
+                        (external(&p.docs,"Official guide"))
+                    }
                 }
                 @if rows(&result,"models").is_empty(){
                     section.blank{(icon("models"))h2{"No matching models"}p{"Try fewer filters or add a compatible provider."}a.btn href="setup?provider=custom"{"Add a provider"}}
@@ -102,7 +108,7 @@ impl Studio {
                         article.catalogrow{
                             div.between{
                                 div.modelhead{
-                                    (icon(row.outputs().first().copied().unwrap_or("image")))
+                                    (super::icons::badge(&p.id, "md", &p.name))
                                     div{h2{(row.name)}small{(p.name)" · "(row.id)}}
                                 }
                                 div.actions{

@@ -41,10 +41,18 @@ impl Studio {
                     @let id=string(row,"name");
                     @let provider=string(row,"provider");
                     @let c=&settings["connections"][id];
+                    @let pid = super::icons::infer_provider_id(
+                        provider,
+                        string(row, "adapter"),
+                        c["defaultModel"].as_str().unwrap_or(""),
+                    );
                     @let enabled=row["enabled"]==true;
                     article.account{
                         div.between{
-                            div{h2{(id)}p{(if provider.is_empty(){string(row,"adapter")}else{provider}) " · " (crate::error::array(&c["configuredModels"]).len()) " models"}}
+                            div.modelhead{
+                                (super::icons::badge(&pid, "md", &pid))
+                                div{h2{(id)}p{(if provider.is_empty(){string(row,"adapter")}else{provider}) " · " (crate::error::array(&c["configuredModels"]).len()) " models"}}
+                            }
                             div.actions{
                                 @if settings["defaultConnection"]==id{(tag("default"))}
                                 (tag(if enabled{"enabled"}else{"disabled"}))
@@ -102,7 +110,10 @@ impl Studio {
                         @for p in &cat.providers{
                             @if p.base.is_some()||p.id=="custom"{
                                 a.provider href=(url("setup",&[("provider",&p.id)])){
-                                    div{strong{(p.name)}small{(p.base.as_deref().unwrap_or("Compatible image API"))}}
+                                    div.provider-info{
+                                        (super::icons::badge(&p.id, "md", &p.name))
+                                        div{strong{(p.name)}small{(p.base.as_deref().unwrap_or("Compatible image API"))}}
+                                    }
                                     (icon("next"))
                                 }
                             }
@@ -143,7 +154,7 @@ impl Studio {
             html! {
                 form.sheet.setup action="action" method="post" enctype="multipart/form-data" autocomplete="off"{
                     (self.security("save"))(hidden("provider",provider))
-                    div.between{h2{(p.name)}(external(&p.docs,"Provider guide"))}
+                    div.between{div.modelhead{(super::icons::badge(&p.id, "md", &p.name))h2{(p.name)}}(external(&p.docs,"Provider guide"))}
                     @if let Some(note)=&p.note{p{(note)}}
                     label{"Connection name" input name="connection" value=(identity) maxlength="64" required readonly[!id.is_empty()] pattern="[a-zA-Z0-9_\x5c-]+";}
                     @if local||custom{

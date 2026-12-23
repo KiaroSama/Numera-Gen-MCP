@@ -43,11 +43,12 @@ pub fn definitions() -> Result<Vec<Tool>> {
     }
     catalog["available_only"] = json!({"type":"boolean","default":false});
     let connection = object(
-        json!({"action":{"enum":["save","remove","default","enable","disable","deploy_cloudflare_relay","update_cloudflare_relay_domain","check_cloudflare_relay"]},"connection":string(),
+        json!({"action":{"enum":["save","remove","default","enable","disable","deploy_cloudflare_relay","update_cloudflare_relay_domain","check_cloudflare_relay","set_budget"]},"connection":string(),
         "provider":string(),
         "models":{"type":"array","minItems":1,"maxItems":100,"items":string()},
         "default":{"type":"boolean"},"enabled":{"type":"boolean"},"base_url":string(),"adapter":string(),
         "project_id":string(),"location":string(),"client_id":string(),"account_id":string(),"worker_name":string(),"custom_domain":string(),"zone_id":string(),"relay_url":string(),"token_env":string(),"api_base":string(),
+        "daily_limit_usd":{"type":["number","null"],"minimum":0},"monthly_limit_usd":{"type":["number","null"],"minimum":0},"enforce":{"type":"boolean"},
         "workflow":{"type":"object"},"edit":{"type":["object","null"]},"proxy":{"type":["object","null"]}}),
         &["action", "connection"],
     );
@@ -110,8 +111,15 @@ pub fn definitions() -> Result<Vec<Tool>> {
         ),
         (
             "health_check",
-            "Check local runtime/configuration/storage; optional read-only connection probe. Never verifies generation without an actual generation.",
-            object(json!({"probe":{"type":"boolean","default":false}}), &[]),
+            "Check local runtime/configuration/storage; optional read-only connection probe, usage summary, and provider balance fetch. Never verifies generation without an actual generation.",
+            object(
+                json!({
+                    "probe":{"type":"boolean","default":false},
+                    "include_usage":{"type":"boolean","default":false},
+                    "include_balance":{"type":"boolean","default":false}
+                }),
+                &[],
+            ),
         ),
         (
             "list_connections",

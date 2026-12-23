@@ -15,6 +15,40 @@
     "stateDir": {
       "type": "string"
     },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "dailyLimitUsd": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyLimitUsd": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enforce": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "logging": {
       "type": "object",
       "properties": {

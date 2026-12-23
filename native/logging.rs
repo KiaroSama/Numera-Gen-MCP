@@ -2,7 +2,7 @@ use crate::compat::value::{Object, Value, json};
 use crate::runtime_paths::private_directory;
 use regex::Regex;
 use std::fs::File;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
@@ -140,7 +140,7 @@ impl Logger {
     }
 
     pub fn log(&self, level: &str, component: &str, message: &str, context: Value) {
-        let Some(line) = self.line(level, component, message, &context) else {
+        let Some((value, line)) = self.record(level, component, message, &context) else {
             return;
         };
         if let Ok(mut guard) = self.file.lock()
@@ -150,13 +150,19 @@ impl Logger {
             *guard = None;
             eprintln!("WARNING: File logging failed.");
         }
-        let _ = std::io::stderr().write_all(&line);
+        let stderr = std::io::stderr();
+        if stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none() {
+            let pretty = format_tty_line(&value);
+            let _ = std::io::stderr().write_all(pretty.as_bytes());
+        } else {
+            let _ = std::io::stderr().write_all(&line);
+        }
     }
 
     /// Writes only to the private file log. Phase records must not reach stderr, where a
     /// bounded supervisor counts them as child output and would reset its idle deadline.
     pub fn file_only(&self, level: &str, component: &str, message: &str, context: Value) {
-        let Some(line) = self.line(level, component, message, &context) else {
+        let Some((_value, line)) = self.record(level, component, message, &context) else {
             return;
         };
         if let Ok(mut guard) = self.file.lock()
@@ -167,13 +173,13 @@ impl Logger {
         }
     }
 
-    fn line(
+    fn record(
         &self,
         level: &str,
         component: &str,
         message: &str,
         context: &Value,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<(Value, Vec<u8>)> {
         if level_index(level) < self.level {
             return None;
         }
@@ -186,10 +192,56 @@ impl Logger {
         data.insert("level".into(), json!(level));
         data.insert("component".into(), json!(component));
         data.insert("message".into(), redact(&json!(message), 0));
-        let mut line = serde_json::to_vec(&Value::Object(data)).ok()?;
+        let value = Value::Object(data);
+        let mut line = serde_json::to_vec(&value).ok()?;
         line.push(b'\n');
-        Some(line)
+        Some((value, line))
     }
+}
+
+/// Formats a redacted log entry with OmniRoute-style ANSI colors for interactive terminals.
+pub fn format_tty_line(value: &Value) -> String {
+    let ts_raw = value["timestamp"].as_str().unwrap_or("");
+    let time = ts_raw
+        .split('T')
+        .nth(1)
+        .map(|s| s.trim_end_matches('Z'))
+        .unwrap_or(ts_raw);
+    let level = value["level"].as_str().unwrap_or("INFO");
+    let (lvl_color, lvl_label) = match level {
+        "DEBUG" => ("\x1b[35m", "DEBUG"),
+        "INFO" => ("\x1b[36m", "INFO "),
+        "WARNING" => ("\x1b[33m", "WARN "),
+        _ => ("\x1b[1;31m", "ERROR"),
+    };
+    let component = value["component"].as_str().unwrap_or("app");
+    let message = value["message"].as_str().unwrap_or("");
+    let mut extras = Vec::new();
+    if let Some(obj) = value.as_object() {
+        for (k, v) in obj {
+            let key = k.as_str().unwrap_or("");
+            if matches!(
+                key,
+                "timestamp" | "level" | "component" | "message" | "run_id"
+            ) || key.is_empty()
+            {
+                continue;
+            }
+            let rendered = match v {
+                Value::String(s) => s.as_str().unwrap_or("[REDACTED]").to_owned(),
+                other => other.to_string(),
+            };
+            extras.push(format!("{key}={rendered}"));
+        }
+    }
+    let meta = if extras.is_empty() {
+        String::new()
+    } else {
+        format!(" \x1b[2m{}\x1b[0m", extras.join(" "))
+    };
+    format!(
+        "\x1b[2m[{time}]\x1b[0m {lvl_color}{lvl_label}\x1b[0m \x1b[1;38;2;229;172;130m[{component}]\x1b[0m {message}{meta}\n"
+    )
 }
 
 fn level_index(level: &str) -> usize {

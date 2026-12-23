@@ -211,10 +211,36 @@ impl Application {
             "router_catalog" => Value::from_serde(
                 &crate::router::catalog::get()?.list(&crate::router::typed(&args)?)?,
             ),
-            "plan_generation" => Value::from_serde(&crate::router::plan::plan(
-                config,
-                &crate::router::typed(&args)?,
-            )?),
+            "plan_generation" => {
+                let typed = crate::router::typed(&args)?;
+                let mut plan = crate::router::plan::plan(config, &typed)?;
+                if let Some(model_id) = plan["model"]
+                    .as_str()
+                    .or_else(|| typed["model"].as_str())
+                    .map(str::to_owned)
+                {
+                    let params = typed
+                        .get("parameters")
+                        .cloned()
+                        .unwrap_or(serde_json::json!({}));
+                    let est = crate::router::usage::estimate_cost(
+                        crate::router::usage::lookup_catalog_model(&model_id),
+                        &model_id,
+                        &params,
+                    );
+                    plan["estimated_cost_usd"] = serde_json::json!(est.estimated_usd);
+                    plan["cost_source"] = serde_json::json!(est.source);
+                    plan["cost_breakdown"] = serde_json::json!(est.breakdown);
+                    if let Ok(store) = self.store.lock()
+                        && let Ok(summary) =
+                            crate::router::usage::summarize_usage(&store, &config.value)
+                    {
+                        plan["budget_status"] = serde_json::to_value(&summary.budget)
+                            .unwrap_or(serde_json::Value::Null);
+                    }
+                }
+                Value::from_serde(&plan)
+            }
             "plan_handoff" => Value::from_serde(&crate::router::handoff::plan(
                 config,
                 &crate::router::typed(&args)?,
@@ -356,6 +382,20 @@ impl Application {
                             "health": health,
                         }))
                     }
+                    Some("set_budget") => {
+                        let daily = change.get("daily_limit_usd").and_then(|v| v.as_f64());
+                        let monthly = change.get("monthly_limit_usd").and_then(|v| v.as_f64());
+                        let enforce = change
+                            .get("enforce")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        Value::from_serde(&crate::router::usage::save_budget(
+                            &generation.runtime.root,
+                            daily,
+                            monthly,
+                            enforce,
+                        )?)
+                    }
                     _ => Value::from_serde(&crate::config::managed::change(
                         &generation.runtime.root,
                         &change,
@@ -369,14 +409,37 @@ impl Application {
                 Value::from_serde(&crate::router::probe::check(&generation, &data, cancel).await?)
             }
             "health_check" => {
-                health::health(
+                let mut report = health::health(
                     config,
                     &generation.env,
                     &generation.runtime,
                     boolean(&args, "probe", false)?,
                     cancel,
                 )
-                .await
+                .await?;
+                if boolean(&args, "include_usage", false)?
+                    && let Ok(store) = self.store.lock()
+                    && let Ok(summary) =
+                        crate::router::usage::summarize_usage(&store, &config.value)
+                    && let Ok(val) =
+                        Value::from_serde(&serde_json::to_value(&summary).unwrap_or_default())
+                {
+                    report["usage_summary"] = val;
+                }
+                if boolean(&args, "include_balance", false)? {
+                    let balances = crate::router::usage::fetch_provider_balances(
+                        config,
+                        &generation.env,
+                        &generation.runtime,
+                    )
+                    .await;
+                    if let Ok(val) =
+                        Value::from_serde(&serde_json::to_value(&balances).unwrap_or_default())
+                    {
+                        report["balances"] = val;
+                    }
+                }
+                Ok(report)
             }
             "list_connections" => Ok(
                 json!({"connections":health::connections(config,&generation.env,&generation.runtime).await?}),

@@ -1,6 +1,6 @@
 {
   "name": "numera-gen",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "owner": {
     "name": "KiaroSama",
     "email": "Kiaro.Sama.Dev@gmail.com"
@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "numera-gen",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "source": "./",
       "description": "Workflow skill for Numera Gen 2.0 media router, local web studio, CLI, and MCP server: image, video, audio, 3D, ComfyUI, and five creative handoff profiles."
     }

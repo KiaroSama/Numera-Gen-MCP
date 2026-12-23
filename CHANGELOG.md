@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.2.0 - 2026-12-23
+
+- Redesigned Studio UI to match OmniRoute's Editions Obsidian + Copper design system (dark default
+  plus cookie-backed light mode, zero `<script>` tags), adding grouped sidebar navigation,
+  **Overview (`/home`)**, **Providers Hub (`/providers`)**, and **Usage & Costs (`/usage`)**.
+- Embedded 33 standalone XML-validated provider brand SVG icons (`native/studio/provider_icons/` +
+  `GET /provider-icon/<id>.svg`) across all Studio views, including Cloudflare Relay.
+- Overhauled `Create` with smart gateway-prefix catalog lookup, modality tabs, live cost estimate
+  chip, and always-visible controls (Aspect Ratio pills, Resolution/Size presets, custom W×H,
+  Quality, Output Format, Output Count, Background, Seed, Negative Prompt, Video/Audio/3D/Sampling).
+- Implemented **Usage, Costs, Provider Balances & Spending Caps** (`native/router/usage.rs`,
+  `Numera-Gen usage`, Studio `/usage`, MCP `plan_generation` cost fields, `health_check`
+  `include_usage`/`include_balance`, and `configure_connection` `set_budget`), supporting
+  OpenRouter `usage.cost`, OpenAI/Gemini token pricing, baseline estimates, daily/monthly totals,
+  average cost per output, read-only balances (OpenRouter `/credits`, NovelAI Anlas), and
+  optional hard cap enforcement.
+- Added OmniRoute-style colored ANSI TTY logging on interactive `stderr` (keeping `.log` files and
+  non-TTY streams strict JSON-lines), colored startup summary line (preserving bare URL on line 1),
+  and Studio `/jobs?tab=logs` viewer.
+- Fixed relocated `outputs/` receipt loading via `resolve_owned_path` (strict root confinement,
+  traversal rejection, SHA-256 verification preserved) and graceful missing-file cards in Library.
+- Restored the pre-v2 media formats, image & video modes, and audio & 3D modes badges in
+  `README.md` (16 flat-square badges total) and locked them in `tooling/tests/brand_contracts.rs`.
+- Bumped all 15 plugin manifests, Hermes metadata, `Cargo.toml`, `tooling/Cargo.toml`, and docs to
+  `2.2.0`.
+
 ## 2.1.0 - 2026-12-23
 
 - Added `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh` launchers registering the

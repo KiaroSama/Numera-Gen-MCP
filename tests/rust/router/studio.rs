@@ -170,6 +170,14 @@ async fn local_studio_session_and_all_read_only_pages() {
     let f = Fixture::new();
     let b = Browser::start(&f).await;
     for (route, match_text) in [
+        ("home", "Connected providers"),
+        ("providers", "All (32)"),
+        ("providers?cat=video", "Kling"),
+        ("providers?query=novelai", "NovelAI"),
+        ("providers?query=zzznomatch", "No matching providers"),
+        ("usage", "Spending caps"),
+        ("usage?theme=light", "data-theme=\"light\""),
+        ("home?theme=dark", "data-theme=\"dark\""),
         ("create", "Connect a model"),
         ("models", "Model catalog"),
         ("models?mode=unknown", "No matching models"),
@@ -178,7 +186,9 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("models?provider=fal&offset=20", "Previous"),
         ("models?available_only=yes&query=veo", "routes"),
         ("jobs", "No matching jobs"),
+        ("jobs?tab=logs", "Latest runtime log"),
         ("library", "No files"),
+        ("library?kind=image", "No files"),
         ("storage", "Automatic cleanup"),
         ("connections", "Choose your first service"),
         ("setup", "Choose a service"),
@@ -202,6 +212,41 @@ async fn local_studio_session_and_all_read_only_pages() {
     assert_eq!(
         b.request("logo.png").send().await.unwrap().headers()[header::CONTENT_TYPE],
         "image/png"
+    );
+    assert_eq!(
+        b.request("provider-icon/openai.svg")
+            .send()
+            .await
+            .unwrap()
+            .headers()[header::CONTENT_TYPE],
+        "image/svg+xml; charset=utf-8"
+    );
+    assert_eq!(
+        b.request("provider-icon/cloudflare.svg")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        b.request("provider-icon/nonexistent.svg")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(
+        matches!(
+            b.request("provider-icon/..%2Fsecret.svg")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+        ),
+        "path traversal icon request must be rejected"
     );
     for route in [
         "missing",

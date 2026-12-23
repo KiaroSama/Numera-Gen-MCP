@@ -419,6 +419,24 @@ impl Store {
         }
         Ok(matched)
     }
+    /// Reads all stored request receipts (bounded to 5000 most recent) for local cost summaries.
+    pub fn list_receipts_for_usage(&self) -> Result<Vec<Value>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT receipt FROM requests ORDER BY rowid DESC LIMIT 5000")
+            .map_err(|_| NumeraError::storage())?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|_| NumeraError::storage())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let text = row.map_err(|_| NumeraError::storage())?;
+            if let Ok(receipt) = Value::parse_with_limit(&text, 128 * 1024 * 1024) {
+                out.push(receipt);
+            }
+        }
+        Ok(out)
+    }
     pub fn list_outputs(&self, offset: u32, limit: u32) -> Result<Vec<Value>> {
         let mut stmt = self
             .db

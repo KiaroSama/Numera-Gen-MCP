@@ -19,6 +19,10 @@ fn first_party_license_and_rust_minimum_match_the_distribution_notice() {
         "License GPL-3.0-or-later",
         "Rust 1.100.1",
         "either version 3 of the License, or (at your option) any later version.",
+        "media%20formats-PNG%20JPEG%20WebP%20GIF",
+        "image%20%26%20video%20modes-",
+        "audio%20%26%203D%20modes-",
+        "## Media formats and modes",
     ] {
         assert!(readme.contains(notice));
     }
@@ -74,7 +78,7 @@ fn current_distribution_uses_new_identity_without_replacing_publisher_or_legacy_
     ] {
         assert_eq!(
             distribution::prefix(target, false).unwrap(),
-            format!("numera-gen-mcp-2.1.0-{target}")
+            format!("numera-gen-mcp-2.2.0-{target}")
         );
     }
     assert_eq!(

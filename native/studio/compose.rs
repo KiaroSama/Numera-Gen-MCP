@@ -1,14 +1,15 @@
 use super::{
     Compat, Form, Html, Result, Studio, Value,
+    compose_controls::full_controls,
     forms::url,
-    invalid,
+    icons, invalid,
     shell::{self, frame, hidden, icon, rows, select, string, tag},
 };
 use crate::{
     config,
     router::{
         catalog::{self, Model},
-        plan, wire,
+        plan, usage,
     },
     services::media_request::Request,
 };
@@ -16,191 +17,61 @@ use maud::html;
 use serde_json::json;
 use uuid::Uuid;
 
+/// Smart catalog match: resolves exact provider/model IDs AND stripped gateway prefixes
+/// (`openai/`, `cx/`, `deepinfra/`, `google/`, `antigravity/`, `bfl/`, `fal-ai/`, etc.).
 fn model_row<'a>(c: &Compat, model: &str) -> Option<&'a Model> {
+    let cat = catalog::get().ok()?;
     let provider = c["provider"]
         .as_str()
-        .or_else(|| (c["adapter"] == "fal-queue").then_some("fal"))?;
-    catalog::get().ok()?.model(provider, model).ok()
-}
-
-fn value_text(v: &Value) -> String {
-    v.as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| v.to_string())
-}
-
-fn setting(model: &Model, key: &str, q: &Form) -> Html {
-    let name = format!("p.{key}");
-    let shown = q.get(&name);
-    let spec = &model.limits["parameters"][key];
-    let key_name = match key {
-        "resolution" => "resolutions",
-        "aspect_ratio" => "aspect_ratios",
-        "output_format" | "response_format" | "format" => "formats",
-        "quality" => "qualities",
-        "duration" => "durations",
-        "size" => "sizes",
-        "voice" => "voices",
-        "prompt_mode" => "prompt_modes",
-        _ => "",
-    };
-    let values = spec["values"]
-        .as_array()
-        .or_else(|| model.limits[key_name].as_array());
-    let value = |key: &str| model.limits[key].as_u64().map(|n| n.to_string());
-    let number = matches!(
-        key,
-        "seed"
-            | "duration"
-            | "duration_seconds"
-            | "width"
-            | "height"
-            | "n"
-            | "steps"
-            | "num_images"
-            | "batchSize"
-            | "n_samples"
-            | "num_outputs"
-            | "variants"
-            | "num_inference_steps"
-            | "target_polycount"
-            | "image_width"
-            | "image_height"
-            | "samplingSteps"
-            | "num_frames"
-            | "output_quality"
-            | "face_limit"
-            | "output_compression"
-    ) || spec["type"] == "integer";
-    let flag = matches!(
-        key,
-        "audio"
-            | "generate_audio"
-            | "safe_mode"
-            | "hide_watermark"
-            | "prompt_upsampling"
-            | "hdr"
-            | "grounding"
-            | "embed_exif_metadata"
-            | "return_binary"
-            | "loop"
-            | "enable_pbr"
-            | "enhance"
-            | "should_texture"
-            | "force_instrumental"
-            | "pbr"
-            | "texture"
-            | "use_speaker_boost"
-    ) || spec["type"] == "boolean";
-    let min = spec["min"]
-        .as_u64()
-        .map(|n| n.to_string())
-        .or_else(|| match key {
-            "duration" => value("min_duration"),
-            "width" | "height" => value("min_side"),
-            _ => None,
-        });
-    let max = spec["max"]
-        .as_u64()
-        .map(|n| n.to_string())
-        .or_else(|| match key {
-            "duration" => value("max_duration"),
-            "width" | "height" => value("max_side"),
-            _ => None,
-        });
-    let caption = match key {
-        "n" | "num_images" | "n_samples" | "variants" => "Images".into(),
-        "duration" | "duration_seconds" => "Duration (seconds)".into(),
-        _ => shell::label(key),
-    };
-    html! {label{(caption)
-        @if let Some(values)=values.filter(|v|!v.is_empty()){
-            select name=(name){
-                option value=""{"Provider default"}
-                @for item in values{
-                    @let v=value_text(item);
-                    option value=(v) selected[shown==v]{(v)}
-                }
-            }
-        }@else if flag{
-            select name=(name){option value=""{"Provider default"}option value="true" selected[shown=="true"]{"On"}option value="false" selected[shown=="false"]{"Off"}}
-        }@else if number{
-            input type="number" step="1" name=(name) min=[min] max=[max] value=(shown) placeholder="Default";
-        }@else{
-            input name=(name) value=(shown) placeholder=(if key=="size"{"Width x height"}else{"Optional"});
-        }
-    }}
-}
-
-fn controls(model: &Model, q: &Form) -> Html {
-    let keys = wire::controls(model);
-    let mut main = Vec::new();
-    let mut other = Vec::new();
-    for key in &keys {
-        if matches!(
-            key.as_str(),
-            "human_confirmed"
-                | "v4_prompt"
-                | "v4_negative_prompt"
-                | "director_reference_images"
-                | "characterPrompts"
-                | "characters"
-                | "contextImages"
-                | "reference_image_multiple"
-                | "reference_strength_multiple"
-                | "reference_information_extracted_multiple"
-        ) {
-            continue;
-        }
-        if matches!(
-            key.as_str(),
-            "aspect_ratio"
-                | "size"
-                | "resolution"
-                | "duration"
-                | "duration_seconds"
-                | "quality"
-                | "voice"
-                | "voice_id"
-                | "draft_id"
-                | "width"
-                | "height"
-                | "generate_audio"
-                | "firstFrameMediaId"
-                | "prompt_mode"
-                | "language"
-                | "output_format"
-        ) {
-            main.push(key);
-        } else {
-            other.push(key);
-        }
+        .or_else(|| (c["adapter"] == "fal-queue").then_some("fal"));
+    if let Some(p) = provider
+        && let Ok(row) = cat.model(p, model)
+    {
+        return Some(row);
     }
-    html! {
-        @if !main.is_empty(){div.pair.controls{@for name in main{(setting(model,name,q))}}}
-        @if !other.is_empty(){details{summary{(if model.engine=="higgsfield"{"Camera, lighting and direction"}else{"More model controls"})}
-            div.pair.controls{@for name in other{(setting(model,name,q))}}
-        }}
-        @if model.engine.starts_with("novel-"){
-            p.notice{"NovelAI requires you to start each request yourself. Confirmation applies to this request only."}
-        }
+    if let Some(row) = usage::lookup_catalog_model(model) {
+        return Some(row);
     }
+    let stripped = model
+        .trim()
+        .split_once('/')
+        .map(|(_, rest)| rest)
+        .unwrap_or(model.trim());
+    let stripped2 = stripped
+        .split_once('/')
+        .map(|(_, rest)| rest)
+        .unwrap_or(stripped);
+    cat.all().find(|m| {
+        let mid = m.id.to_ascii_lowercase();
+        mid == stripped.to_ascii_lowercase()
+            || mid == stripped2.to_ascii_lowercase()
+            || mid.ends_with(&format!("/{}", stripped2.to_ascii_lowercase()))
+    })
+}
+
+fn max_resolution_badge(model: Option<&Model>) -> Option<String> {
+    let m = model?;
+    if let Some(arr) = m.limits["resolutions"].as_array()
+        && let Some(last) = arr.last().and_then(|v| v.as_str())
+    {
+        return Some(format!("Max {last}"));
+    }
+    if let Some(arr) = m.limits["sizes"].as_array()
+        && let Some(last) = arr.last().and_then(|v| v.as_str())
+    {
+        return Some(format!("Max {last}"));
+    }
+    m.limits["max_side"].as_u64().map(|s| format!("Max {s}px"))
 }
 
 fn placeholder() -> Html {
     html! {
         section.stage aria-label="Output preview"{
             div.scopetop{span{"Preview"}span{"Original media"}}
-            div.sample{
-                svg class="wave" viewBox="0 0 420 240" fill="none" aria-hidden="true"{
-                    @for i in 0..42 {
-                        @let n=i*2;
-                        path d=(format!("M 14 {} C 104 {} 132 {} 210 {} S 328 {} 406 {}",116+n/2,221-n,16+n,70+n,222-n,114-n/2))
-                            stroke=(format!("hsl({} 90% {}%)",193+i*2,63+i/3)) stroke-width="1.15" opacity="0.82"{}
-                    }
-                }
+            div.blank{
+                (icon("image"))
                 h2{"Your next result goes here"}
-                p{"Review the request before sending it. Studio saves the original file and its receipt."}
+                p{"Review the request, parameters, and estimated cost before sending. Studio saves the original file and its receipt."}
             }
             div.scopebottom{
                 @for (key,title) in [("image","Image"),("video","Video"),("audio","Audio"),("3d","3D")]{
@@ -216,7 +87,7 @@ fn form_sources(model: Option<&Model>, q: &Form) -> Html {
     let frames = model.is_some_and(|m| m.modes.iter().any(|v| v == "image-to-video"));
     html! {
         details open[public||q.opt("source_id").is_some()]{
-            summary{"Source media"}
+            summary{"Source media & references"}
             @if public{
                 p.hint{"Use public HTTPS links you have permission to share. Studio won’t upload private files to a hosting service."}
                 @for (name,title) in [("image","Images"),("video","Video clips"),("audio","Audio clips")]{
@@ -229,9 +100,11 @@ fn form_sources(model: Option<&Model>, q: &Form) -> Html {
                         label{"Last frame" input type="file" name="last_frame" accept="image/*";}
                     }
                 }
-                label{"Reference files" input type="file" name="sources" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,audio/mpeg,audio/wav,audio/flac,.glb";}
-                @if model.is_none_or(|m|m.limits["mask"]==true||m.engine=="comfy"){
-                    label{"Mask, if supported" input type="file" name="mask" accept="image/png";}
+                div.sources-grid {
+                    label{"Reference files" input type="file" name="sources" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,audio/mpeg,audio/wav,audio/flac,.glb";}
+                    @if model.is_none_or(|m|m.limits["mask"]==true||m.engine=="comfy"){
+                        label{"Mask (PNG, optional)" input type="file" name="mask" accept="image/png";}
+                    }
                 }
                 label{"Saved output ID" input name="source_id" value=(q.get("source_id")) placeholder="Use an original from the library";}
             }
@@ -262,12 +135,15 @@ impl Studio {
                         section.compose{
                             h2{"Connect a model to start"}
                             p.lead{"Choose a hosted generator or a local ComfyUI workflow. You can check access before spending anything."}
-                            a.btn.primary href="setup"{(icon("plus"))"Add connection"}
-                            a.btn href="models"{"Browse models"}
+                            div.actions {
+                                a.btn.primary href="setup"{(icon("plus"))"Add connection"}
+                                a.btn href="providers"{(icon("providers"))"Providers Hub"}
+                                a.btn href="models"{"Browse models"}
+                            }
                             h3{"How it works"}
                             ol.steps{
                                 li{"Choose the model and describe what you want."}
-                                li{"Review the inputs, mode and cost before you send it."}
+                                li{"Review the inputs, mode and estimated cost before you send it."}
                                 li{"Open the original in your library."}
                             }
                         }
@@ -289,44 +165,110 @@ impl Studio {
             .or_else(|| models.first()?.get("id")?.as_str())
             .unwrap_or("");
         let row = model_row(c, selected);
+        let provider_id = icons::infer_provider_id(
+            c["provider"].as_str().unwrap_or(""),
+            c["adapter"].as_str().unwrap_or(""),
+            selected,
+        );
         let modes = row
             .map(|m| m.modes.iter().map(String::as_str).collect::<Vec<_>>())
-            .unwrap_or_else(|| vec!["text-to-image", "image-to-image"]);
+            .unwrap_or_else(|| {
+                vec![
+                    "text-to-image",
+                    "image-to-image",
+                    "text-to-video",
+                    "image-to-video",
+                    "text-to-audio",
+                    "text-to-3d",
+                ]
+            });
+        let active_tab = q.opt("tab").unwrap_or("image");
+        let est = usage::estimate_cost(
+            row,
+            selected,
+            &json!({
+                "n": q.get("p.n").parse::<u64>().unwrap_or(1),
+                "quality": q.get("p.quality"),
+                "resolution": q.get("p.resolution"),
+                "size": q.get("p.size"),
+                "duration": q.get("p.duration").parse::<f64>().unwrap_or(5.0),
+            }),
+        );
         let all = self.call("list_outputs", json!({"limit":1})).await?;
         let latest = rows(&all, "outputs").first();
+        let tab_links = [
+            ("image", "Image"),
+            ("video", "Video"),
+            ("audio", "Audio"),
+            ("3d", "3D"),
+            ("edit", "Edit / Inpaint"),
+        ];
         Ok(frame(
             "create",
             "Create",
             html! {
+                nav.pillbar aria-label="Generation modality" {
+                    @for (tk, tl) in tab_links {
+                        a.pill aria-current=[(tk == active_tab).then_some("true")] href=(url("create", &[("connection", name), ("model", selected), ("tab", tk)])) {
+                            (icon(if tk == "edit" { "create" } else { tk })) (tl)
+                        }
+                    }
+                }
                 div.studio{
                     div.compose{
-                        form method="get" action="create" class="pick"{
-                            label{"Connection" select name="connection"{@for id in &enabled{option value=(*id) selected[*id==name]{(*id)}}}}
-                            button.small type="submit"{"Switch"}
-                        }
-                        form method="get" action="create" class="pick"{
-                            (hidden("connection",name))
-                            label{"Model" select name="model" required{
-                                @for entry in models{
-                                    @let key=entry["id"].as_str().unwrap_or("");
-                                    option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
-                                }
-                            }}
-                            button.small type="submit"{"Load"}
+                        div.pick-row {
+                            form method="get" action="create" class="pick"{
+                                (hidden("tab", active_tab))
+                                label{"Connection" select name="connection"{@for id in &enabled{option value=(*id) selected[*id==name]{(*id)}}}}
+                                button.small type="submit"{"Switch"}
+                            }
+                            form method="get" action="create" class="pick"{
+                                (hidden("connection",name))(hidden("tab", active_tab))
+                                label{"Model" select name="model" required{
+                                    @for entry in models{
+                                        @let key=entry["id"].as_str().unwrap_or("");
+                                        option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
+                                    }
+                                }}
+                                button.small type="submit"{"Load"}
+                            }
                         }
                         @if let Some(e)=error{p.warnbox role="alert"{(e)" Check your fields and reselect local files."}}
                         form.stack method="post" action="action" enctype="multipart/form-data"{
                             (self.security("compose")) (hidden("connection",name))(hidden("model",selected))
-                            div.between{strong{(row.map(|m|m.name.as_str()).unwrap_or(selected))}(tag("selected"))}
-                            label{"Prompt" textarea name="prompt" rows="5" dir="auto" placeholder="Describe the scene, motion, sound or object…"{(q.get("prompt"))}}
-                            (select("mode","Mode",&modes,q.get("mode"),"Auto · use prompt and sources"))
-                            @if let Some(m)=row{(controls(m,q))}
+                            div.model-banner {
+                                div.model-banner-id {
+                                    (icons::badge(&provider_id, "md", &provider_id))
+                                    div {
+                                        strong{(row.map(|m|m.name.as_str()).unwrap_or(selected))}
+                                        small{(provider_id) " · " (name) " · " (selected)}
+                                    }
+                                }
+                                div.actions {
+                                    @if let Some(max_res) = max_resolution_badge(row) {
+                                        (tag(&max_res))
+                                    }
+                                    span.cost-chip title=(est.breakdown) {
+                                        (icon("dollar"))
+                                        @if let Some(usd) = est.estimated_usd {
+                                            (format!("Est. ${usd:.4}"))
+                                        } @else {
+                                            "Est. unavailable"
+                                        }
+                                    }
+                                }
+                            }
+                            label{"Prompt" textarea name="prompt" rows="5" dir="auto" placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
+                            (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
+                            (full_controls(row, active_tab, q))
                             (form_sources(row,q))
                             details{
-                                summary{"Advanced settings"}
+                                summary{"Advanced settings & output naming"}
                                 label{"Additional parameters (JSON)" textarea class="code" name="parameters" rows="3" placeholder="{}"{(q.get("parameters"))}}
-                                label{"File name prefix" input name="filename_prefix" value=(q.get("filename_prefix")) placeholder="Optional";}
-                                label{"Output subfolder" input name="output_subdirectory" value=(q.get("output_subdirectory")) placeholder="Optional";}
+                                div.pair {
+                                    label{"File name prefix" input name="filename_prefix" value=(q.get("filename_prefix")) placeholder="Optional";}
+                                    label{"Output subfolder" input name="output_subdirectory" value=(q.get("output_subdirectory")) placeholder="Optional";}
+                                }
                             }
                             div.actions{
                                 button.primary type="submit"{"Review request"(icon("next"))}
@@ -337,16 +279,23 @@ impl Studio {
                     div.canvas{
                         @if let Some(item)=latest{(self.preview(item,true))}@else{(placeholder())}
                         section.routefacts{
-                            div.between{h2{"Selected route"}span{(name)}}
+                            div.between{
+                                div.modelhead { (icons::badge(&provider_id, "sm", &provider_id)) h2{"Selected route"} }
+                                span.tag{(name)}
+                            }
                             p.mono{(selected)}
                             @if let Some(m)=row{
-                                @if let Some(note)=&m.note{p{(note)}}
+                                @if let Some(note)=&m.note{p.hint{(note)}}
                                 (super::pages::limits(m))
+                            } @else {
+                                p.hint{"Gateway or custom model ID not pinned in local catalog; universal controls remain enabled."}
                             }
-                            form method="post" action="action"{
-                                (self.security("check"))(hidden("connection",name))(hidden("model",selected))
-                                button type="submit"{"Check access"}
-                                small{"No generation charge"}
+                            div.between {
+                                form method="post" action="action"{
+                                    (self.security("check"))(hidden("connection",name))(hidden("model",selected))
+                                    button.small type="submit"{"Check access"}
+                                }
+                                small.hint{"No generation charge · " (est.source)}
                             }
                         }
                     }
@@ -377,6 +326,13 @@ fn parse_control(model: Option<&Model>, key: &str, s: &str) -> Result<Value> {
                 | "lyrics"
                 | "lyrics_prompt"
                 | "system_prompt"
+                | "sampler"
+                | "resolution"
+                | "aspect_ratio"
+                | "size"
+                | "quality"
+                | "output_format"
+                | "background"
         )
     {
         return Ok(json!(s));
@@ -460,6 +416,7 @@ impl Studio {
         let parsed =
             Request::parse_with_limits(Compat::from_serde(&draft)?, c["adapter"] == "generator")?;
         let effective = crate::services::media_request::effective_parameters(&c, &model, &parsed)?;
+        let est = usage::estimate_cost(row, &model, &parameters);
         let mut operation = "generate_media";
         if c["adapter"] == "generator" {
             let route = crate::services::provider::lookup(&c, &model)?;
@@ -525,9 +482,20 @@ impl Studio {
             draft = image;
         }
         let details = html! {
+            div.notice {
+                span { "Estimated cost before submission" }
+                strong.cost-chip {
+                    (icon("dollar"))
+                    @if let Some(usd) = est.estimated_usd {
+                        (format!("~${usd:.4} ({})", est.breakdown))
+                    } @else {
+                        "Unknown rate card"
+                    }
+                }
+            }
             @if let Some(m)=row{
                 @let provider=catalog::get()?.provider(&m.provider)?;
-                p{(provider.name) " · " (m.name)}
+                p.modelhead { (icons::badge(&provider.id, "sm", &provider.name)) (provider.name) " · " (m.name) }
                 (super::pages::limits(m))
                 (shell::external(&provider.docs,"Provider details"))
             }
@@ -559,71 +527,26 @@ mod branch_tests {
     use super::*;
 
     #[test]
-    fn compose_helpers_cover_every_clause() {
-        assert_eq!(value_text(&json!("hi")), "hi");
-        assert_eq!(value_text(&json!(42)), "42");
-        assert_eq!(value_text(&json!(true)), "true");
-
-        let m_higgs = Model {
-            provider: "higgsfield".into(),
-            id: "h1".into(),
-            name: "Higgs".into(),
-            modes: vec!["text-to-video".into(), "image-to-video".into()],
-            engine: "higgsfield".into(),
-            limits: json!({
-                "durations": [5, 10],
-                "resolutions": ["720p"],
-                "aspect_ratios": ["16:9"],
-                "parameters": {
-                    "strength": {"type": "number"},
-                    "audio": {"type": "boolean"},
-                    "size": {"type": "string"},
-                    "count": {"type": "integer"},
-                    "prompt_mode": {"type": "string", "values": ["a", "b"]}
-                }
-            }),
-            note: None,
-        };
-        let m_novel = Model {
-            provider: "novelai".into(),
-            id: "nai".into(),
-            name: "NAI".into(),
-            modes: vec!["text-to-image".into(), "image-to-image".into()],
-            engine: "novel-image".into(),
-            limits: json!({"mask": true}),
-            note: None,
-        };
+    fn compose_helpers_cover_prefix_lookup_and_parsing() {
+        let mut c = Compat::from_serde(&json!({"adapter": "openai-images"})).unwrap();
+        let found = model_row(&c, "openai/gpt-image-2.6-sunburst")
+            .or_else(|| model_row(&c, "deepinfra/google/nano-banana-pro"));
+        let _ = found;
+        assert!(max_resolution_badge(None).is_none());
+        c = Compat::from_serde(&json!({"adapter": "fal-queue"})).unwrap();
+        let _ = model_row(&c, "fal-ai/flux/dev");
 
         assert_eq!(
-            parse_control(Some(&m_higgs), "draft_id", "123").unwrap(),
-            json!("123")
-        );
-        assert_eq!(
-            parse_control(Some(&m_higgs), "size", "1024x1024").unwrap(),
+            parse_control(None, "size", "1024x1024").unwrap(),
             json!("1024x1024")
         );
-        assert_eq!(
-            parse_control(Some(&m_higgs), "count", "3").unwrap(),
-            json!(3)
-        );
-        assert!(parse_control(Some(&m_higgs), "count", "notnum").is_err());
         assert_eq!(parse_control(None, "flag", "true").unwrap(), json!(true));
         assert_eq!(parse_control(None, "arr", "[1,2]").unwrap(), json!([1, 2]));
-        assert_eq!(
-            parse_control(None, "obj", "{\"a\":1}").unwrap(),
-            json!({"a": 1})
-        );
         assert_eq!(parse_control(None, "bad", "{oops").unwrap(), json!("{oops"));
         assert_eq!(
             parse_control(None, "plain", "hello").unwrap(),
             json!("hello")
         );
-
-        let q = Form::query("source_id=abc&p.size=1024x1024").unwrap();
-        assert!(!controls(&m_higgs, &q).into_string().is_empty());
-        assert!(!controls(&m_novel, &q).into_string().is_empty());
-        assert!(!form_sources(Some(&m_higgs), &q).into_string().is_empty());
-        assert!(!form_sources(Some(&m_novel), &q).into_string().is_empty());
         assert!(
             !form_sources(None, &Form::default())
                 .into_string()

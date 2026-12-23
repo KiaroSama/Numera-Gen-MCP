@@ -1,12 +1,18 @@
-use super::Studio;
+use super::current_theme;
 use maud::{DOCTYPE, Html, html};
 use serde_json::Value;
 
 pub fn icon(key: &str) -> Html {
     let d = match key {
+        "home" => "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z",
         "create" => "M3 17 15 5l4 4L7 21H3z M12 8l4 4 M20 2v4 M18 4h4 M5 3v6 M2 6h6",
+        "providers" => "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
         "models" => "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5 M2 16l10 5 10-5",
         "connections" => "M9 2v5m6-5v5M6 7h12v3a6 6 0 0 1-12 0z M12 16v6",
+        "relay" => {
+            "M4 15a4 4 0 0 1 3.7-4 5.5 5.5 0 0 1 10.6 1.2A3.5 3.5 0 0 1 18.5 19H6.5A3 3 0 0 1 4 15z"
+        }
+        "usage" => "M4 20V10m6 10V4m6 16v-7m4 7H2",
         "jobs" => "M3 11a9 9 0 1 1 2.6 7M3 5v6h6M12 7v5l3 2",
         "library" => {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M3 17l5-5 4 4 4-5 5 5 M9 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"
@@ -27,29 +33,46 @@ pub fn icon(key: &str) -> Html {
         "lock" => "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
         "next" => "M4 12h16M14 6l6 6-6 6",
         "external" => "M6 18 18 6M8 6h10v10",
+        "sun" => {
+            "M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"
+        }
+        "moon" => "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+        "dollar" => {
+            "M12 2v20m5-15.5c0-1.9-2.2-3.5-5-3.5S7 4.6 7 6.5 9.2 10 12 10s5 1.6 5 3.5S14.8 17 12 17s-5-1.6-5-3.5"
+        }
         _ => "M4 12h16",
     };
     html! {svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"{path d=(d){}}}
 }
 
-const NAV: [(&str, &str); 8] = [
+const NAV: [(&str, &str); 12] = [
+    ("home", "Overview"),
     ("create", "Create"),
     ("library", "Library"),
-    ("jobs", "Jobs"),
+    ("providers", "Providers"),
     ("models", "Models"),
     ("connections", "Connections"),
+    ("relay", "Proxy & Relay"),
+    ("usage", "Usage & Costs"),
+    ("jobs", "Jobs & Logs"),
     ("handoff", "Handoffs"),
     ("storage", "Storage"),
     ("tools", "Tools"),
 ];
 
 pub fn frame(current: &str, title: &str, content: Html) -> Html {
+    let theme = current_theme();
+    let next_theme = if theme == "light" { "dark" } else { "light" };
+    let next_theme_label = if theme == "light" { "Dark" } else { "Light" };
+    let theme_route = if current.is_empty() { "home" } else { current };
+    let theme_href = format!("{theme_route}?theme={next_theme}");
     html! {
         (DOCTYPE)
-        html lang="en"{
+        html lang="en" data-theme=(theme) {
             head{
                 meta charset="utf-8";
-                meta name="viewport" content="width=device-width,initial-scale=1";meta name="color-scheme" content="dark";
+                meta name="viewport" content="width=device-width,initial-scale=1";
+                meta name="color-scheme" content=(theme);
                 title{(title)" · Numera Gen"}
                 link rel="stylesheet" href="studio.css";
                 link rel="icon" href="logo.png" type="image/png";
@@ -58,34 +81,54 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                 a.skip href="#main"{"Skip to workspace"}
                 div.layout{
                     aside.rail{
-                        a.wordmark href="create"{img src="logo.png" alt="" width="42" height="42";span{"Numera " b{"Gen"}}}
+                        a.wordmark href="home"{
+                            img src="logo.png" alt="" width="34" height="34";
+                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Editions Studio · v" (crate::build_identity::VERSION)}}
+                        }
                         nav aria-label="Workspace"{
                             @for (index,(key,label)) in NAV.iter().enumerate(){
                                 @if index==0{p.navlabel{"Studio"}}
-                                @if index==3{p.navlabel{"Manage"}}
-                                @if index==5{p.navlabel{"Utilities"}}
+                                @if index==3{p.navlabel{"Providers & Models"}}
+                                @if index==7{p.navlabel{"Usage & Ops"}}
                                 a href=(*key) aria-current=[(*key==current).then_some("page")]{(icon(key))(*label)}
                             }
                         }
-                        div.local{(icon("lock")) div{strong{"Local workspace"}small{"Numera Gen " (crate::build_identity::VERSION)}}}
-                    }
-                    main id="main" tabindex="-1"{
-                        header.top{
-                            h1.ts-title{(title)}
-                            div.actions{
-                                @if current!="connections"{
-                                    a.btn.small href="connections"{(icon("connections")) "Connections"}
-                                }
-                                @if current!="create"{a.btn.primary.small href="create"{(icon("plus")) "Create"}}
+                        div.railfoot{
+                            div.local{
+                                (icon("lock"))
+                                div{strong{"Loopback only"}small{"Numera Gen " (crate::build_identity::VERSION)}}
                             }
                         }
-                        (content)
+                    }
+                    div.shellmain{
+                        header.top{
+                            div.tophead{
+                                h1.ts-title{(title)}
+                                span.edition-pill{"Local · Private"}
+                            }
+                            div.actions{
+                                a.btn.small.ghost href=(theme_href) title="Switch theme"{
+                                    (icon(if theme == "light" { "moon" } else { "sun" }))
+                                    (next_theme_label)
+                                }
+                                @if current!="providers"{
+                                    a.btn.small href="providers"{(icon("providers")) "Providers"}
+                                }
+                                @if current!="create"{
+                                    a.btn.primary.small href="create"{(icon("plus")) "Create"}
+                                }
+                            }
+                        }
+                        main id="main" tabindex="-1"{
+                            (content)
+                        }
                     }
                 }
             }
         }
     }
 }
+
 pub fn error(e: &crate::error::NumeraError) -> Html {
     frame(
         "",
@@ -109,9 +152,12 @@ pub fn raw(value: &Value) -> Html {
 
 pub fn tag(state: &str) -> Html {
     let style = match state {
-        "completed" | "api" | "local_workflow" | "enabled" | "responded" => "ok",
-        "failed" | "cancelled" | "unavailable" | "blocked" => "bad",
-        "running" | "outcome_unknown" | "partial" | "needs_contract" | "setup_required" => "warn",
+        "completed" | "api" | "local_workflow" | "enabled" | "responded" | "ok" | "key ready"
+        | "provider_reported" | "verified" => "ok",
+        "failed" | "cancelled" | "unavailable" | "blocked" | "ERROR" | "exceeded" => "bad",
+        "running" | "outcome_unknown" | "partial" | "needs_contract" | "setup_required"
+        | "WARNING" | "WARN" | "token_pricing" | "warning" => "warn",
+        "INFO" | "cloudflare-relay" => "info",
         _ => "neutral",
     };
     let label = match state {
@@ -120,6 +166,11 @@ pub fn tag(state: &str) -> Html {
         "website" => "Website only".into(),
         "needs_contract" => "Details only".into(),
         "outcome_unknown" => "Outcome unknown".into(),
+        "provider_reported" => "Actual cost".into(),
+        "token_pricing" => "Token priced".into(),
+        "unit_estimate" | "fallback_estimate" | "catalog_unit_usd" => "Estimated".into(),
+        "cloudflare-relay" => "CF Relay".into(),
+        "no_cap" => "No cap set".into(),
         _ => label(state),
     };
     html! {span class=(format!("tag {style}")){(label)}}
@@ -140,11 +191,13 @@ pub fn external(href: &str, text: &str) -> Html {
 pub fn hidden(name: &str, value: &str) -> Html {
     html! {input type="hidden" name=(name) value=(value);}
 }
-impl Studio {
+
+impl super::Studio {
     pub(super) fn security(&self, action: &str) -> Html {
         html! {(hidden("csrf",&self.csrf))(hidden("action",action))}
     }
 }
+
 pub fn select(key: &str, title: &str, entries: &[&str], choice: &str, empty: &str) -> Html {
     html! {label{(title)
         select name=(key){
@@ -153,9 +206,11 @@ pub fn select(key: &str, title: &str, entries: &[&str], choice: &str, empty: &st
         }
     }}
 }
+
 pub fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
+
 pub fn rows<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v[key].as_array().map_or(&[], Vec::as_slice)
 }

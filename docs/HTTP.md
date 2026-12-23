@@ -1,6 +1,6 @@
 # Loopback HTTP transport and local menu
 
-Alongside stdio `bridge`, **Numera Gen `2.1.0`** includes an optional foreground loopback
+Alongside stdio `bridge`, **Numera Gen `2.2.0`** includes an optional foreground loopback
 Streamable HTTP MCP endpoint served directly by `bin/Numera-Gen.exe` (Windows) or `bin/Numera-Gen`
 (Linux).
 

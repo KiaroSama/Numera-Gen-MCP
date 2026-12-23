@@ -282,6 +282,51 @@ pub fn owned_media(config: &Value, store: &Store, id: &str) -> Result<(Value, Ve
     owned_media_from_record(config, output)
 }
 
+fn resolve_owned_path(raw: &Path, root: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    if let Ok(path) = fs::canonicalize(raw) {
+        if !path.starts_with(root) || !same_physical_path(raw, &path) {
+            return Err(NumeraError::new(
+                "permission_denied",
+                "Owned output path changed or escapes its root.",
+            ));
+        }
+        return Ok((raw.to_path_buf(), path));
+    }
+    // Heal legacy paths relocated into the current outputDir (for example after v1 -> v2 cutover).
+    let text = raw.to_string_lossy();
+    let lower = text.to_ascii_lowercase();
+    let rel_tail = lower
+        .rfind("\\outputs\\")
+        .map(|i| &text[i + "\\outputs\\".len()..])
+        .or_else(|| {
+            lower
+                .rfind("/outputs/")
+                .map(|i| &text[i + "/outputs/".len()..])
+        });
+    if let Some(tail) = rel_tail {
+        let mut candidate = root.to_path_buf();
+        for part in tail.split(['/', '\\']) {
+            if part.is_empty() || part == "." || part == ".." || part.contains(':') {
+                return Err(NumeraError::new(
+                    "output_file_error",
+                    "Owned output file is missing.",
+                ));
+            }
+            candidate.push(part);
+        }
+        if let Ok(resolved) = fs::canonicalize(&candidate)
+            && resolved.starts_with(root)
+            && same_physical_path(&candidate, &resolved)
+        {
+            return Ok((candidate, resolved));
+        }
+    }
+    Err(NumeraError::new(
+        "output_file_error",
+        "Owned output file is missing.",
+    ))
+}
+
 pub fn owned_media_from_record(config: &Value, output: Value) -> Result<(Value, Vec<u8>)> {
     let root = fs::canonicalize(
         config["outputDir"]
@@ -290,14 +335,7 @@ pub fn owned_media_from_record(config: &Value, output: Value) -> Result<(Value, 
     )
     .map_err(|_| NumeraError::storage())?;
     let raw = Path::new(output["path"].as_str().ok_or_else(NumeraError::storage)?);
-    let path = fs::canonicalize(raw)
-        .map_err(|_| NumeraError::new("output_file_error", "Owned output file is missing."))?;
-    if !path.starts_with(&root) || !same_physical_path(raw, &path) {
-        return Err(NumeraError::new(
-            "permission_denied",
-            "Owned output path changed or escapes its root.",
-        ));
-    }
+    let (_checked_raw, path) = resolve_owned_path(raw, &root)?;
     let bytes = read_bytes(&path, config)?;
     if output["sha256"].as_str() != Some(crate::compat::hash::sha256(&bytes).as_str()) {
         return Err(NumeraError::new(
@@ -358,14 +396,8 @@ pub fn owned_from_record(config: &Value, output: Value) -> Result<(Value, Image)
             .ok_or_else(NumeraError::storage)?,
     )
     .map_err(|_| NumeraError::storage())?;
-    let path = fs::canonicalize(output["path"].as_str().ok_or_else(NumeraError::storage)?)
-        .map_err(|_| NumeraError::new("output_file_error", "Owned output file is missing."))?;
-    if !path.starts_with(root) {
-        return Err(NumeraError::new(
-            "permission_denied",
-            "Owned output path escapes its root.",
-        ));
-    }
+    let raw = Path::new(output["path"].as_str().ok_or_else(NumeraError::storage)?);
+    let (_checked_raw, path) = resolve_owned_path(raw, &root)?;
     let image = read_image(&path, config)?;
     if Some(image.sha256.as_str()) != output["sha256"].as_str() {
         return Err(NumeraError::new(
