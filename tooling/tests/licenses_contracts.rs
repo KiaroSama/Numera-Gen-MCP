@@ -203,7 +203,12 @@ fn reviewed_supplement_requires_exact_crate_revision_license_and_notice_hash() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
         keys,
-        std::collections::BTreeSet::from(["alloc-stdlib@0.3.0", "rmcp@3.5.1"])
+        std::collections::BTreeSet::from([
+            "alloc-stdlib@0.3.0",
+            "maud@0.28.0",
+            "maud_macros@0.28.0",
+            "rmcp@3.5.1"
+        ])
     );
     for identity in supplements.as_object().unwrap().keys() {
         let (name, version) = identity.split_once('@').unwrap();

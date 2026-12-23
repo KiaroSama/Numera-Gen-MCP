@@ -5,6 +5,8 @@ mod novel;
 mod replies;
 mod tasks;
 #[cfg(test)]
+mod tests_media_more;
+#[cfg(test)]
 mod tests_prepare;
 #[cfg(test)]
 mod tests_prepare_media;

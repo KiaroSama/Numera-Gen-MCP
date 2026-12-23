@@ -410,3 +410,177 @@ async fn tasks_reject_mismatched_origins_ids_and_statuses() {
     server.await.unwrap();
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn replies_controls_and_field_validators_cover_all_engines() {
+    use super::{controls, valid_field};
+
+    // deep-video, pixai, civitai, replicate, runway, meshy, bfl, venice-music
+    let dv = model("deepinfra", "w", "deep-video", &["text-to-video"]);
+    assert!(
+        replies::parse(
+            &dv,
+            "https://api.deepinfra.com",
+            resp(
+                200,
+                serde_json::to_vec(&json!({"video_url":"https://example.com/v.mp4"})).unwrap()
+            ),
+            1_000_000
+        )
+        .is_ok()
+    );
+    assert!(
+        replies::parse(
+            &dv,
+            "https://api.deepinfra.com",
+            resp(
+                200,
+                serde_json::to_vec(&json!({"is_fallback":true})).unwrap()
+            ),
+            1_000_000
+        )
+        .is_err()
+    );
+    let vm = model("venice", "m", "venice-music", &["text-to-audio"]);
+    assert!(
+        replies::parse(
+            &vm,
+            "https://api.venice.ai",
+            resp(200, b"ID3\x04music".to_vec()),
+            1_000_000
+        )
+        .is_err()
+    );
+    assert!(
+        replies::parse(
+            &vm,
+            "https://api.venice.ai",
+            resp(200, serde_json::to_vec(&json!({"queue_id":"q9"})).unwrap()),
+            1_000_000
+        )
+        .is_ok()
+    );
+    for (p, id, eng, mode, base, body) in [
+        (
+            "pixai",
+            "p",
+            "pixai-image",
+            "text-to-image",
+            "https://api.pixai.art/v1",
+            json!({"id":"p1"}),
+        ),
+        (
+            "civitai",
+            "c",
+            "civitai",
+            "text-to-image",
+            "https://orchestration.civitai.com/v1",
+            json!({"id":"c1"}),
+        ),
+        (
+            "replicate",
+            "r",
+            "replicate",
+            "text-to-image",
+            "https://api.replicate.com/v1",
+            json!({"id":"r1"}),
+        ),
+        (
+            "runway",
+            "rw",
+            "runway",
+            "text-to-video",
+            "https://api.dev.runwayml.com/v1",
+            json!({"id":"rw1"}),
+        ),
+        (
+            "meshy",
+            "m",
+            "meshy",
+            "text-to-3d",
+            "https://api.meshy.ai/openapi/v2",
+            json!({"result":"m1"}),
+        ),
+    ] {
+        let m = model(p, id, eng, &[mode]);
+        let _ = replies::parse(
+            &m,
+            base,
+            resp(200, serde_json::to_vec(&body).unwrap()),
+            1_000_000,
+        );
+    }
+
+    // controls() across all engine families
+    for eng in [
+        "openai-image",
+        "surplus-image",
+        "deep-image",
+        "meta-image",
+        "grok-image",
+        "openrouter-image",
+        "venice-image",
+        "venice-edit",
+        "venice-upscale",
+        "gemini-image",
+        "bfl-image",
+        "ideogram",
+        "pixai-image",
+        "pixai-video",
+        "firefly-image",
+        "firefly-video",
+        "civitai",
+        "hf-image",
+        "replicate",
+        "uncensored-image",
+        "kling",
+        "kling-draft",
+        "higgsfield",
+        "openrouter-video",
+        "venice-video",
+        "venice-music",
+        "grok-video",
+        "grok-edit",
+        "meta-video",
+        "veo",
+        "surplus-video",
+        "surplus-music",
+        "deep-video",
+        "bfl-video",
+        "runway",
+        "openai-speech",
+        "venice-speech",
+        "grok-speech",
+        "deep-speech",
+        "eleven",
+        "stable-audio",
+        "meshy",
+        "tripo",
+        "novel-tool",
+        "novel-image",
+        "unknown",
+    ] {
+        let _ = controls(&model("p", "m", eng, &["text-to-image"]));
+    }
+    let mut with_params = model("p", "m", "openai-image", &["text-to-image"]);
+    with_params.limits = json!({"parameters":{"size":{},"input_references":{}}});
+    assert_eq!(controls(&with_params), vec!["size"]);
+
+    // valid_field() arms
+    assert!(valid_field("duration", &json!("5s")));
+    assert!(!valid_field("duration", &json!("0s")));
+    assert!(valid_field("steps", &json!(20)));
+    assert!(valid_field("speed", &json!(1.5)));
+    assert!(valid_field("temperature", &json!(0.7)));
+    assert!(valid_field("grounding", &json!(true)));
+    assert!(valid_field("batchSize", &json!(4)));
+    assert!(!valid_field("batchSize", &json!(3)));
+    assert!(valid_field("image_width", &json!(512)));
+    assert!(valid_field("num_images", &json!(2)));
+    assert!(valid_field("safety_tolerance", &json!(3)));
+    assert!(valid_field("target_polycount", &json!(5000)));
+    assert!(valid_field("contextImages", &json!(["id-1"])));
+    assert!(!valid_field("contextImages", &json!([])));
+    assert!(valid_field("draft_id", &json!("d-1")));
+    assert!(valid_field("negative_prompt", &json!("blur")));
+}

@@ -207,3 +207,51 @@ pub fn url(page: &str, items: &[(&str, &str)]) -> String {
         format!("{page}?{query}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_and_accessors_decode_and_validate_bounds() {
+        let q = Form::query("").unwrap();
+        assert_eq!(q.get("missing"), "");
+        assert_eq!(q.opt("missing"), None);
+        assert!(q.required("missing").is_err());
+        assert_eq!(q.offset().unwrap(), 0);
+        assert_eq!(q.parse("missing", json!({"d":1})).unwrap(), json!({"d":1}));
+
+        let q = Form::query("provider=openai&query=hello+world%21&offset=20&chosen=a&chosen=b&key=sec123&args=%7B%22x%22%3A2%7D").unwrap();
+        assert_eq!(q.get("provider"), "openai");
+        assert_eq!(q.opt("query"), Some("hello world!"));
+        assert_eq!(q.required("provider").unwrap(), "openai");
+        assert_eq!(q.offset().unwrap(), 20);
+        assert_eq!(q.chosen, vec!["a", "b"]);
+        assert!(q.secret.is_some());
+        assert_eq!(q.parse("args", json!({})).unwrap(), json!({"x": 2}));
+
+        assert!(Form::query("key=a&key=b").is_err());
+        assert!(Form::query("=empty").is_err());
+        assert!(Form::query(&format!("{}=v", "a".repeat(129))).is_err());
+        assert!(Form::query("offset=abc").unwrap().offset().is_err());
+        assert!(Form::query("offset=-1").unwrap().offset().is_err());
+        assert!(
+            Form::query("args=not-json")
+                .unwrap()
+                .parse("args", json!({}))
+                .is_err()
+        );
+        assert!(Form::query("a=x%00y").is_err());
+
+        let many = (0..151)
+            .map(|i| format!("k{i}=v"))
+            .collect::<Vec<_>>()
+            .join("&");
+        assert!(Form::query(&many).is_err());
+
+        assert_eq!(
+            url("models", &[("provider", "openai"), ("query", "a b&c")]),
+            "models?provider=openai&query=a+b%26c"
+        );
+    }
+}

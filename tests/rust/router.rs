@@ -1,3 +1,5 @@
+#[path = "router/coverage_extra.rs"]
+mod coverage_extra;
 #[path = "router/flows.rs"]
 mod flows;
 #[path = "router/studio.rs"]
