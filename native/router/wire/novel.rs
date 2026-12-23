@@ -287,3 +287,197 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         .insert("Accept".into(), "application/json".into());
     Ok(op)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::router::wire::tests_prepare::{model, png_data, prep, ref_item, req};
+
+    #[test]
+    fn novel_validators_cover_every_clause() {
+        assert!(points(&json!([{"x":0.5,"y":0.5}])));
+        assert!(!points(&json!([])));
+        assert!(!points(&json!(
+            (0..17)
+                .map(|_| json!({"x":0.5,"y":0.5}))
+                .collect::<Vec<_>>()
+        )));
+        assert!(!points(&json!([{"x":0.5}])));
+        assert!(!points(&json!([{"x":1.5,"y":0.5}])));
+        assert!(!points(&json!([{"x":-0.1,"y":0.5}])));
+        assert!(!points(&json!("bad")));
+
+        assert!(text(&json!("ok")));
+        assert!(!text(&json!("a\0b")));
+        assert!(!text(&json!("x".repeat(65537))));
+        assert!(!text(&json!(12)));
+
+        let cap = json!({"caption":{"base_caption":"b","char_captions":[{"char_caption":"c","centers":[{"x":0.2,"y":0.8}]}]},"use_coords":true,"use_order":false,"legacy_uc":false});
+        assert!(captions(&cap));
+        assert!(!captions(&json!("nope")));
+        assert!(!captions(&json!({"use_coords":true})));
+        assert!(!captions(
+            &json!({"caption":{"base_caption":"b","extra":1}})
+        ));
+        assert!(!captions(
+            &json!({"caption":{"char_captions":[{"char_caption":"c","centers":[{"x":0.5,"y":0.5}],"extra":1}]}})
+        ));
+        assert!(!captions(
+            &json!({"caption":{"char_captions":(0..17).map(|_| json!({"char_caption":"c","centers":[{"x":0.5,"y":0.5}]})).collect::<Vec<_>>()}})
+        ));
+        assert!(!captions(&json!({"caption":{},"bogus":true})));
+
+        assert!(validate("width", &json!(512)));
+        assert!(!validate("width", &json!(0)));
+        assert!(validate("steps", &json!(28)));
+        assert!(validate("n_samples", &json!(1)));
+        assert!(validate("seed", &json!(42)));
+        assert!(validate("scale", &json!(5.0)));
+        assert!(!validate("scale", &json!(101.0)));
+        assert!(validate("strength", &json!(0.5)));
+        assert!(validate("image_format", &json!("png")));
+        assert!(!validate("image_format", &json!("bmp")));
+        assert!(validate("sampler", &json!("k_euler")));
+        assert!(validate("v4_prompt", &cap));
+        assert!(validate("director_reference_descriptions", &json!([cap])));
+        assert!(validate(
+            "director_reference_strength_values",
+            &json!([0.5])
+        ));
+        assert!(validate("reference_image_multiple", &json!(["QUJD"])));
+        assert!(!validate("reference_image_multiple", &json!([])));
+        assert!(!validate("reference_image_multiple", &json!(["*"])));
+        assert!(!validate("reference_image_multiple", &json!([""])));
+        assert!(validate("upscale", &json!({"declared_blur_sigma":1.0})));
+        assert!(!validate(
+            "upscale",
+            &json!({"declared_blur_sigma":1.0,"x":2})
+        ));
+        assert!(validate(
+            "img2img",
+            &json!({"strength":0.4,"color_correct":true})
+        ));
+        assert!(!validate("img2img", &json!({"bad":1})));
+        assert!(validate("sm", &json!(true)));
+        assert!(!validate("sm", &json!(1)));
+    }
+
+    #[test]
+    fn novel_prepare_and_tools_cover_every_branch() {
+        let png = png_data();
+        let img = ref_item(Kind::Image, "image", &png);
+        let mask = ref_item(Kind::Image, "mask", &png);
+        let ctrl = ref_item(Kind::Image, "control", &png);
+        let dir = ref_item(Kind::Image, "director", &png);
+        let conn = crate::compat::value::json!({});
+        let nai = model(
+            "novelai",
+            "nai-diffusion-4-full",
+            "novel-image",
+            &["text-to-image", "image-to-image"],
+            json!({"max_references":4,"mask":true}),
+        );
+        let inp = model(
+            "novelai",
+            "nai-diffusion-4-inpainting",
+            "novel-image",
+            &["image-to-image"],
+            json!({"max_references":4,"mask":true}),
+        );
+        let tool_aug = model(
+            "novelai",
+            "augment-image",
+            "novel-tool",
+            &["image-to-image"],
+            json!({"max_references":2}),
+        );
+        let tool_rm = model(
+            "novelai",
+            "remove-background",
+            "novel-tool",
+            &["image-to-image"],
+            json!({"max_references":2}),
+        );
+        let tool_bad = model(
+            "novelai",
+            "unknown-tool",
+            "novel-tool",
+            &["image-to-image"],
+            json!({"max_references":2}),
+        );
+        let iref = |r: &crate::media::fal::Reference| {
+            crate::router::wire::tests_prepare::input_ref(
+                r.kind,
+                &r.role,
+                "https://example.com/a.png",
+            )
+        };
+        let call = |m: &crate::router::catalog::Model,
+                    base: &crate::services::media_request::Request,
+                    refs: &[crate::media::fal::Reference]| {
+            let mut r = base.clone();
+            r.references = refs.iter().map(iref).collect();
+            prep(m, &r, refs, &conn)
+        };
+
+        let mut r = req(
+            "text-to-image",
+            Some("hero"),
+            json!({"human_confirmed":true}),
+            vec![],
+        );
+        r.request_id = None;
+        assert!(prep(&nai, &r, &[], &conn).is_err());
+        r.request_id = Some("id-1".into());
+        assert!(prep(&nai, &r, &[], &conn).is_ok());
+
+        let mut rc = r.clone();
+        rc.parameters = json!({"human_confirmed":true,"characters":[{"description":"a","centers":[{"x":0.5,"y":0.5}],"avoid":"blur"}]});
+        assert!(prep(&nai, &rc, &[], &conn).is_ok());
+        rc.parameters = json!({"human_confirmed":true,"characters":[]});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+        rc.parameters = json!({"human_confirmed":true,"characters":[{"description":"a","centers":[{"x":0.5,"y":0.5}]}],"v4_prompt":{}});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+        rc.parameters = json!({"human_confirmed":true,"characters":[{"description":"a","centers":[{"x":0.5,"y":0.5}],"extra":1}]});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+        rc.parameters = json!({"human_confirmed":true,"characters":[{"description":"a","centers":[{"x":0.5,"y":0.5}],"avoid":1}]});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+        rc.parameters = json!({"human_confirmed":true,"bogus":1});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+        rc.parameters = json!({"human_confirmed":true,"director_reference_strength_values":[0.5]});
+        assert!(prep(&nai, &rc, &[], &conn).is_err());
+
+        // refs: duplicate image, director, control, inpaint errors, valid infill & img2img
+        let mut ri = req(
+            "image-to-image",
+            Some("hero"),
+            json!({"human_confirmed":true}),
+            vec![],
+        );
+        ri.request_id = Some("id-2".into());
+        assert!(call(&nai, &ri, &[img.clone(), dir, ctrl]).is_ok());
+        assert!(call(&nai, &ri, &[img.clone(), img.clone()]).is_err());
+        assert!(call(&nai, &ri, &[img.clone(), mask.clone()]).is_err());
+        assert!(call(&inp, &ri, std::slice::from_ref(&img)).is_err());
+        assert!(call(&inp, &ri, &[img.clone(), mask]).is_ok());
+
+        // novel-tool branches
+        let mut rt = req(
+            "image-to-image",
+            Some("tint"),
+            json!({"human_confirmed":true,"req_type":"lineart","width":64,"height":64}),
+            vec![],
+        );
+        rt.request_id = Some("id-3".into());
+        assert!(call(&tool_aug, &rt, std::slice::from_ref(&img)).is_ok());
+        rt.parameters = json!({"human_confirmed":true,"req_type":"bad","width":64,"height":64});
+        assert!(call(&tool_aug, &rt, std::slice::from_ref(&img)).is_err());
+        rt.parameters = json!({"human_confirmed":true,"bad":1});
+        assert!(call(&tool_aug, &rt, std::slice::from_ref(&img)).is_err());
+        assert!(call(&tool_bad, &rt, std::slice::from_ref(&img)).is_err());
+        rt.parameters = json!({"human_confirmed":true,"model":"rm","effort":1});
+        assert!(call(&tool_rm, &rt, std::slice::from_ref(&img)).is_err());
+        rt.prompt = None;
+        assert!(call(&tool_rm, &rt, &[img]).is_ok());
+    }
+}

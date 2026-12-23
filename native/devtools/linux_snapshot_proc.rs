@@ -412,3 +412,28 @@ pub fn sample_from_stdio() -> io::Result<()> {
     output.write_all(&bytes)?;
     output.flush()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsigned_and_stat_cover_every_clause() {
+        assert_eq!(unsigned(b"42").unwrap(), 42);
+        assert!(unsigned(b"").is_err());
+        assert!(unsigned(b"4a").is_err());
+        assert!(unsigned(b"99999999999999999999999").is_err());
+
+        assert!(stat(b"123 no parens").is_err());
+        assert!(stat(b"123 (no end").is_err());
+        assert!(stat(b"123 )(swapped").is_err());
+        assert!(stat(b"bad (comm) S 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0").is_err());
+        assert!(stat(b"1 (comm) S 1 2").is_err());
+        assert!(stat(b"1 (comm) SS 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0").is_err());
+        assert!(stat(b"1 (comm) ? 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0").is_err());
+        for ch in ["R", "S", "D", "Z", "T", "t", "X", "x", "I", "P"] {
+            let line = format!("10 (proc) {ch} 1 10 0 0 0 0 5 0 1 2 3 0 0 0 4 0 99 0 12");
+            assert!(stat(line.as_bytes()).is_ok(), "state {ch}");
+        }
+    }
+}

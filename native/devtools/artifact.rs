@@ -292,3 +292,52 @@ pub fn verify(directory: &Path) -> Result<Prepared> {
         manifest_bytes: bytes,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn hex_version_read_and_verify_error_clauses() {
+        assert!(hex("0123456789abcdef", 16));
+        assert!(!hex("0123456789abcde", 16));
+        assert!(!hex("0123456789ABCDEf", 16));
+        assert!(!hex("0123456789abcdeg", 16));
+
+        assert!(valid_version("2.0.0"));
+        assert!(!valid_version(""));
+        assert!(!valid_version("2.0"));
+        assert!(!valid_version("2.0.0.1"));
+        assert!(!valid_version("2..0"));
+        assert!(!valid_version("2.a.0"));
+        assert!(!valid_version("2.99999999999999999999.0"));
+
+        let raw_root =
+            std::env::temp_dir().join(format!("numera-artifact-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&raw_root).unwrap();
+        let root = fs::canonicalize(&raw_root).unwrap();
+        assert!(verify(Path::new("relative/path")).is_err());
+        let file_path = root.join("sample.bin");
+        let mut f = fs::File::create(&file_path).unwrap();
+        f.write_all(b"hello").unwrap();
+        drop(f);
+        assert!(verify(&file_path).is_err());
+        assert!(read(&root, "sub\\file", 100).is_err());
+        assert!(read(&root, "missing.bin", 100).is_err());
+        assert!(read(&root, "sample.bin", 3).is_err());
+        assert_eq!(read(&root, "sample.bin", 10).unwrap(), b"hello");
+
+        let sub = root.join("dir");
+        fs::create_dir(&sub).unwrap();
+        assert!(read(&root, "dir", 100).is_err());
+
+        // Missing manifest / invalid signature / malformed manifest
+        assert!(verify(&root).is_err());
+        fs::write(root.join("manifest.json"), b"{}").unwrap();
+        fs::write(root.join("manifest.sig"), b"bad").unwrap();
+        assert!(verify(&root).is_err());
+        assert!(verify_activation(&root).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

@@ -6,6 +6,8 @@ mod flows;
 mod studio;
 #[path = "router/studio_extra.rs"]
 mod studio_extra;
+#[path = "router/studio_populated.rs"]
+mod studio_populated;
 use numera_gen_mcp::{
     config::{Config, managed},
     router::{catalog, proxy},

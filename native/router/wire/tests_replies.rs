@@ -584,3 +584,115 @@ fn replies_controls_and_field_validators_cover_all_engines() {
     assert!(valid_field("draft_id", &json!("d-1")));
     assert!(valid_field("negative_prompt", &json!("blur")));
 }
+
+#[test]
+fn replies_artifact_mime_archive_and_values_cover_every_clause() {
+    use std::io::Write;
+    // artifact() individual || clauses
+    let long = format!("https://example.com/{}", "a".repeat(16400));
+    assert!(replies::artifact(Kind::Image, &long).is_err());
+    assert!(replies::artifact(Kind::Image, "http://example.com/a.png").is_err());
+    assert!(replies::artifact(Kind::Image, "https://user@example.com/a.png").is_err());
+    assert!(replies::artifact(Kind::Image, "https://:pass@example.com/a.png").is_err());
+    assert!(replies::artifact(Kind::Image, "https://example.com/a.png#frag").is_err());
+    assert!(replies::artifact(Kind::Image, "https://example.com/a\x01.png").is_err());
+    assert!(replies::artifact(Kind::Image, "https://example.com/a.png").is_ok());
+
+    // bytes() magic headers for every Kind
+    assert!(replies::bytes(Kind::Image, b"\x89PNG\r\n\x1a\nxxxx").is_ok());
+    assert!(replies::bytes(Kind::Image, b"\xff\xd8\xff\xe0").is_ok());
+    assert!(replies::bytes(Kind::Image, b"RIFF0000WEBP").is_ok());
+    assert!(replies::bytes(Kind::Image, b"GIF89a").is_ok());
+    assert!(replies::bytes(Kind::Image, b"UNKNOWN").is_err());
+    assert!(replies::bytes(Kind::Video, b"\x00\x00\x00\x18ftypisom").is_ok());
+    assert!(replies::bytes(Kind::Video, b"BADVIDEO").is_err());
+    assert!(replies::bytes(Kind::Audio, b"RIFF0000WAVE").is_ok());
+    assert!(replies::bytes(Kind::Audio, b"fLaC0000").is_ok());
+    assert!(replies::bytes(Kind::Audio, b"ID3\x04\x00").is_ok());
+    assert!(replies::bytes(Kind::Audio, &[0xff, 0xfb, 0x90, 0x00]).is_ok());
+    assert!(replies::bytes(Kind::Audio, b"BADAUDIO").is_err());
+    assert!(replies::bytes(Kind::Model3d, b"glTF\x02\x00").is_ok());
+    assert!(replies::bytes(Kind::Model3d, b"BADMODEL").is_err());
+
+    // values() clauses
+    assert!(replies::values(&json!([])).is_err());
+    assert!(replies::values(&json!((0..33).collect::<Vec<_>>())).is_err());
+    assert!(replies::values(&json!("not-array")).is_err());
+    assert!(replies::values(&json!([1])).is_ok());
+
+    // archive() via zip bytes (novel-image response)
+    let make_zip = |entries: &[(&str, &[u8])]| {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        let mut zw = zip::ZipWriter::new(&mut buf);
+        for (name, data) in entries {
+            zw.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zw.write_all(data).unwrap();
+        }
+        zw.finish().unwrap();
+        buf.into_inner()
+    };
+    let png = b"\x89PNG\r\n\x1a\n1234";
+    let nai = model("novelai", "m", "novel-image", &["text-to-image"]);
+    let empty = make_zip(&[]);
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, empty),
+            1_000_000
+        )
+        .is_err()
+    );
+    let zero = make_zip(&[("a.png", b"")]);
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, zero),
+            1_000_000
+        )
+        .is_err()
+    );
+    let mut dir_buf = std::io::Cursor::new(Vec::new());
+    let mut dir_zw = zip::ZipWriter::new(&mut dir_buf);
+    dir_zw
+        .add_directory("sub/", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    dir_zw.finish().unwrap();
+    let dir_zip = dir_buf.into_inner();
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, dir_zip),
+            1_000_000
+        )
+        .is_err()
+    );
+    let many_data: Vec<(String, &[u8])> =
+        (0..11).map(|i| (format!("f{i}.png"), &png[..])).collect();
+    let many_refs: Vec<(&str, &[u8])> = many_data.iter().map(|(s, d)| (s.as_str(), *d)).collect();
+    let many = make_zip(&many_refs);
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, many),
+            1_000_000
+        )
+        .is_err()
+    );
+    let good = make_zip(&[("a.png", png)]);
+    assert!(
+        replies::parse(
+            &nai,
+            "https://image.novelai.net",
+            resp(200, good),
+            1_000_000
+        )
+        .is_ok()
+    );
+    let big = make_zip(&[("a.png", png)]);
+    assert!(replies::parse(&nai, "https://image.novelai.net", resp(200, big), 4).is_err());
+}

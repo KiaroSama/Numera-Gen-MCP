@@ -245,6 +245,218 @@ mod tests {
             &json!({"resolution":"8K","num_images":1}),
         )?;
         assert!(edit["mask_url"].is_string());
+
+        // validate_field & prepare error clauses
+        assert!(!validate_field("x", &json!(1), &Value::Null));
+        assert!(validate_field(
+            "image_size",
+            &json!({"width":512,"height":512}),
+            &json!({"type":"object"})
+        ));
+        assert!(!validate_field(
+            "image_size",
+            &json!({"width":0,"height":512}),
+            &json!({"type":"object"})
+        ));
+        assert!(validate_field(
+            "s",
+            &json!("hi"),
+            &json!({"type":"string","max_length":4})
+        ));
+        assert!(!validate_field(
+            "s",
+            &json!("   "),
+            &json!({"type":"string"})
+        ));
+        assert!(!validate_field(
+            "s",
+            &json!("a\0b"),
+            &json!({"type":"string"})
+        ));
+        assert!(!validate_field(
+            "s",
+            &json!("abcdef"),
+            &json!({"type":"string","max_length":4})
+        ));
+        assert!(validate_field(
+            "n",
+            &json!(2.5),
+            &json!({"type":"number","min":1.0,"max":5.0})
+        ));
+        assert!(!validate_field(
+            "n",
+            &json!(0.5),
+            &json!({"type":"number","min":1.0,"max":5.0})
+        ));
+        assert!(!validate_field(
+            "n",
+            &json!(9.0),
+            &json!({"type":"number","min":1.0,"max":5.0})
+        ));
+        assert!(!validate_field(
+            "u",
+            &json!("x"),
+            &json!({"type":"unknown"})
+        ));
+
+        let too_many: serde_json::Map<String, Value> =
+            (0..33).map(|i| (format!("k{i}"), json!(1))).collect();
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[sample("image")],
+                &Value::Object(too_many)
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some(" "),
+                &[sample("image")],
+                &json!({})
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("a\0b"),
+                &[sample("image")],
+                &json!({})
+            )
+            .is_err()
+        );
+        assert!(prepare(row, "image-to-image", None, &[sample("image")], &json!({})).is_err());
+        assert!(prepare(row, "image-to-image", Some("e"), &[], &json!({})).is_err());
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[sample("image"), sample("mask"), sample("mask")],
+                &json!({})
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[sample("image"), sample("mask")],
+                &json!({})
+            )
+            .is_ok()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[Reference {
+                    kind: Kind::Image,
+                    role: "image".into(),
+                    url: String::new()
+                }],
+                &json!({})
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[Reference {
+                    kind: Kind::Video,
+                    role: "image".into(),
+                    url: "https://x".into()
+                }],
+                &json!({})
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                row,
+                "image-to-image",
+                Some("e"),
+                &[Reference {
+                    kind: Kind::Image,
+                    role: "image".into(),
+                    url: "a\nb".into()
+                }],
+                &json!({})
+            )
+            .is_err()
+        );
+
+        let t2i = catalog::get()?
+            .group("fal")
+            .find(|m| m.engine == "fal-schema" && m.modes.iter().any(|s| s == "text-to-image"))
+            .unwrap();
+        assert!(
+            prepare(
+                t2i,
+                "text-to-image",
+                Some("p"),
+                &[sample("image")],
+                &json!({})
+            )
+            .is_err()
+        );
+        let draft = catalog::get()?
+            .group("fal")
+            .find(|m| m.engine == "fal-schema" && m.id.ends_with("draft-to-video"))
+            .unwrap();
+        assert!(
+            prepare(
+                draft,
+                &draft.modes[0],
+                None,
+                &[],
+                &json!({"draft_id":"bad/id"})
+            )
+            .is_err()
+        );
+        assert!(
+            prepare(
+                draft,
+                &draft.modes[0],
+                Some("no"),
+                &[],
+                &json!({"draft_id":"ok-1"})
+            )
+            .is_err()
+        );
+        let kling = catalog::get()?
+            .group("fal")
+            .find(|m| {
+                m.engine == "fal-schema"
+                    && m.id.contains("kling-video")
+                    && !m.id.ends_with("draft-to-video")
+            })
+            .unwrap();
+        assert!(prepare(kling, &kling.modes[0], Some("p"), &[], &json!({})).is_err());
+        let i2v = catalog::get()?
+            .group("fal")
+            .find(|m| m.engine == "fal-schema" && m.modes.iter().any(|s| s == "image-to-video"))
+            .unwrap();
+        assert!(
+            prepare(
+                i2v,
+                "image-to-video",
+                None,
+                &[sample("last_frame")],
+                &json!({"duration":3})
+            )
+            .is_err()
+        );
         Ok(())
     }
 }

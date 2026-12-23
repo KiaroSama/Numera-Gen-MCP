@@ -262,3 +262,116 @@ where
         result=tokio::time::timeout(timeout,operation)=>result.map_err(|_|NumeraError::new("request_timeout","Image download deadline exceeded.").stage("download"))?,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_address_and_v4_cover_every_clause() {
+        for addr in [
+            "not-an-ip",
+            "0.0.0.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.31.196.1",
+            "192.52.193.1",
+            "192.88.99.1",
+            "192.168.1.1",
+            "192.175.48.1",
+            "198.18.0.1",
+            "198.19.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "240.0.0.1",
+            "::ffff:127.0.0.1",
+            "::10.0.0.1",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b:1::1",
+            "2002:0a00:0001::1",
+            "::",
+            "::1",
+            "fc00::1",
+            "fd00::1",
+            "fe80::1",
+            "fec0::1",
+            "ff02::1",
+            "100::1",
+            "2001:0::1",
+            "2001:1::1",
+            "2001:db8::1",
+            "3fff::1",
+        ] {
+            assert!(private_address(addr), "expected private: {addr}");
+        }
+        for addr in [
+            "1.1.1.1",
+            "8.8.8.8",
+            "100.63.0.1",
+            "100.128.0.1",
+            "169.253.1.1",
+            "172.15.0.1",
+            "172.32.0.1",
+            "192.0.1.1",
+            "192.31.195.1",
+            "192.52.192.1",
+            "192.88.98.1",
+            "192.167.1.1",
+            "192.175.47.1",
+            "198.17.0.1",
+            "198.20.0.1",
+            "198.51.99.1",
+            "203.0.112.1",
+            "223.255.255.1",
+            "::ffff:1.1.1.1",
+            "::1.1.1.1",
+            "64:ff9b::1.1.1.1",
+            "64:ff9b:2::1",
+            "2002:0101:0101::1",
+            "100:0:0:1::1",
+            "2001:200::1",
+            "2001:db9::1",
+            "3fff:1000::1",
+            "2606:4700:4700::1111",
+        ] {
+            assert!(!private_address(addr), "expected public: {addr}");
+        }
+    }
+
+    #[test]
+    fn allowance_path_and_timeout_cover_every_clause() {
+        assert!(safe_allowance_path("/images/cat.png"));
+        assert!(!safe_allowance_path("/images\\cat.png"));
+        assert!(!safe_allowance_path("/images/cat\0.png"));
+        assert!(!safe_allowance_path("/images/./cat.png"));
+        assert!(!safe_allowance_path("/images/../cat.png"));
+        assert!(!safe_allowance_path("/images/%2e%2e/cat.png"));
+        assert!(!safe_allowance_path("/images/a%2fb.png"));
+        assert!(!safe_allowance_path("/images/a%5cb.png"));
+        assert!(!safe_allowance_path("/images/a%00b.png"));
+        assert!(!safe_allowance_path("/images/%ff.png"));
+
+        assert_eq!(
+            download_timeout(&crate::compat::value::json!({})),
+            Duration::from_millis(30_000)
+        );
+        assert_eq!(
+            download_timeout(&crate::compat::value::json!({"files":{"downloadTimeoutMs":10}})),
+            Duration::from_millis(1_000)
+        );
+        assert_eq!(
+            download_timeout(&crate::compat::value::json!({"files":{"downloadTimeoutMs":999999}})),
+            Duration::from_millis(300_000)
+        );
+        assert_eq!(
+            download_timeout(&crate::compat::value::json!({"files":{"downloadTimeoutMs":5000}})),
+            Duration::from_millis(5_000)
+        );
+    }
+}
