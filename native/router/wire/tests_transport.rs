@@ -17,6 +17,23 @@ const TINY_PNG: &[u8] = &[
     0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R',
 ];
 
+fn expect_complete(out: Outcome, count: usize) {
+    match out {
+        Outcome::Complete(v) => assert_eq!(v.len(), count),
+        _ => panic!("expected Complete"),
+    }
+}
+
+fn expect_draft(out: Outcome, count: usize, draft: &str) {
+    match out {
+        Outcome::Draft(v, d) => {
+            assert_eq!(v.len(), count);
+            assert_eq!(d, draft);
+        }
+        _ => panic!("expected Draft"),
+    }
+}
+
 fn model(provider: &str, id: &str, engine: &str, modes: &[&str]) -> Model {
     Model {
         provider: provider.into(),
@@ -80,23 +97,33 @@ fn replies_parse_all_mime_types_archives_images_and_jobs() {
     // NovelAI ZIP & single/multi JSON
     let nai = model("novelai", "nai", "novel-image", &["text-to-image"]);
     let z = zip_bytes(&[("0.png", TINY_PNG)]);
-    assert!(
-        matches!(replies::parse(&nai, "https://image.novelai.net", resp(200, z), 1_000_000).unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        replies::parse(&nai, "https://image.novelai.net", resp(200, z), 1_000_000).unwrap(),
+        1,
     );
     let j = serde_json::to_vec(&json!({"image": b64_png})).unwrap();
-    assert!(
-        matches!(replies::parse(&nai, "https://image.novelai.net", resp(200, j), 1_000_000).unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        replies::parse(&nai, "https://image.novelai.net", resp(200, j), 1_000_000).unwrap(),
+        1,
     );
     let j2 = serde_json::to_vec(&json!({"images":[{"image": b64_png}]})).unwrap();
-    assert!(
-        matches!(replies::parse(&nai, "https://image.novelai.net", resp(200, j2), 1_000_000).unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        replies::parse(&nai, "https://image.novelai.net", resp(200, j2), 1_000_000).unwrap(),
+        1,
     );
 
     // Gemini inline image (skipping thought part)
     let gm = model("google", "g", "gemini-image", &["text-to-image"]);
     let gj = serde_json::to_vec(&json!({"candidates":[{"content":{"parts":[{"thought":true},{"inlineData":{"mimeType":"image/png","data":b64_png}}]}}]})).unwrap();
-    assert!(
-        matches!(replies::parse(&gm, "https://generativelanguage.googleapis.com", resp(200, gj), 1_000_000).unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        replies::parse(
+            &gm,
+            "https://generativelanguage.googleapis.com",
+            resp(200, gj),
+            1_000_000,
+        )
+        .unwrap(),
+        1,
     );
 
     // Venice image JSON & binary
@@ -346,7 +373,7 @@ async fn transport_submit_and_tasks_poll_cancel_loopback() {
     )
     .await
     .unwrap();
-    assert!(matches!(out, Outcome::Complete(v) if v.len() == 1));
+    expect_complete(out, 1);
 
     // poll pending -> failed -> cancelled -> succeeded
     let rw = model("runway", "gen4.5", "runway", &["text-to-video"]);
@@ -369,8 +396,11 @@ async fn transport_submit_and_tasks_poll_cancel_loopback() {
             .unwrap(),
         Outcome::Failed("cancelled")
     ));
-    assert!(
-        matches!(poll(&rw, &handle, &pinned, 1_000_000, &cancel_tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        poll(&rw, &handle, &pinned, 1_000_000, &cancel_tok)
+            .await
+            .unwrap(),
+        1,
     );
 
     // cancel supported + unsupported
@@ -523,8 +553,11 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
         connection: &conn,
     };
     let op = inp.prepare().unwrap();
-    assert!(
-        matches!(submit(&inp, &pinned, op, "req-1", 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        submit(&inp, &pinned, op, "req-1", 1_000_000, &tok)
+            .await
+            .unwrap(),
+        1,
     );
 
     // 2. higgsfield submit
@@ -566,16 +599,16 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
     // 4. kling draft
     let kl = model("kling", "k", "kling", &["text-to-video"]);
     let h = json!({"kind":"generator","engine":"kling","id":"k1","detail":{}});
-    assert!(
-        matches!(poll(&kl, &h, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Draft(v, d) if v.len() == 1 && d == "dr1")
+    expect_draft(
+        poll(&kl, &h, &pinned, 1_000_000, &tok).await.unwrap(),
+        1,
+        "dr1",
     );
 
     // 5. venice-video binary
     let vv = model("venice", "v", "venice-video", &["text-to-video"]);
     let vh = json!({"kind":"generator","engine":"venice-video","id":"q1","detail":{"download":"https://example.com/vv.mp4"}});
-    assert!(
-        matches!(poll(&vv, &vh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&vv, &vh, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // 6-7. pixai-image 404 pending -> completed
     let px = model("pixai", "p", "pixai-image", &["text-to-image"]);
@@ -584,9 +617,7 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
         poll(&px, &ph, &pinned, 1_000_000, &tok).await.unwrap(),
         Outcome::Pending(_)
     ));
-    assert!(
-        matches!(poll(&px, &ph, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&px, &ph, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // 8-10. veo pending -> error -> done
     let veo = model("vertex", "veo", "veo", &["text-to-video"]);
@@ -599,30 +630,28 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
         poll(&veo, &veoh, &pinned, 1_000_000, &tok).await.unwrap(),
         Outcome::Failed("failed")
     ));
-    assert!(
-        matches!(poll(&veo, &veoh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        poll(&veo, &veoh, &pinned, 1_000_000, &tok).await.unwrap(),
+        1,
     );
 
     // 11-12. meta-video content
     let mv = model("meta", "mv", "meta-video", &["text-to-video"]);
     let mvh = json!({"kind":"generator","engine":"meta-video","id":"mv1","detail":{}});
-    assert!(
-        matches!(poll(&mv, &mvh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&mv, &mvh, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // 13-14. openrouter-video content
     let orv = model("openrouter", "or", "openrouter-video", &["text-to-video"]);
     let orvh = json!({"kind":"generator","engine":"openrouter-video","id":"or1","detail":{}});
-    assert!(
-        matches!(poll(&orv, &orvh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
+    expect_complete(
+        poll(&orv, &orvh, &pinned, 1_000_000, &tok).await.unwrap(),
+        1,
     );
 
     // 15-16. surplus-video artifact
     let sv = model("surplus", "sv", "surplus-video", &["text-to-video"]);
     let svh = json!({"kind":"generator","engine":"surplus-video","id":"sv1","detail":{}});
-    assert!(
-        matches!(poll(&sv, &svh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&sv, &svh, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // 17-22. meshy, tripo, uncensored, civitai, firefly-image, replicate
     for (p, id, eng, mode, h_id, detail) in [
@@ -656,10 +685,7 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
     ] {
         let m = model(p, id, eng, &[mode]);
         let h = json!({"kind":"generator","engine":eng,"id":h_id,"detail":detail});
-        assert!(
-            matches!(poll(&m, &h, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1),
-            "{eng}"
-        );
+        expect_complete(poll(&m, &h, &pinned, 1_000_000, &tok).await.unwrap(), 1);
     }
 
     // 23. replicate cancel
@@ -678,14 +704,10 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
 
     // 25. higgsfield completed
     let hfh = json!({"kind":"generator","engine":"higgsfield","id":"hf1","detail":{}});
-    assert!(
-        matches!(poll(&hm, &hfh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&hm, &hfh, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // 26. venice-video JSON fallback
-    assert!(
-        matches!(poll(&vv, &vh, &pinned, 1_000_000, &tok).await.unwrap(), Outcome::Complete(v) if v.len() == 1)
-    );
+    expect_complete(poll(&vv, &vh, &pinned, 1_000_000, &tok).await.unwrap(), 1);
 
     // Bad handle guards (zero network calls)
     assert!(

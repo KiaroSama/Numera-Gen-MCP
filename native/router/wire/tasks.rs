@@ -376,3 +376,88 @@ pub async fn cancel(
     session.read(method, &path, json!({}), Value::Null).await?;
     Ok(crate::compat::value::json!({"upstream_cancellation":"requested","refund_verified":false}))
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn task_helpers_cover_every_clause() {
+        for (eng, ms) in [
+            ("pixai-image", 5_000),
+            ("civitai", 2_000),
+            ("meshy", 5_000),
+            ("higgsfield", 2_000),
+            ("other", 2_000),
+        ] {
+            assert_eq!(minimum_poll_ms(eng, 0), ms);
+        }
+        assert_eq!(minimum_poll_ms("civitai", 9), 30_000);
+
+        let row = Model {
+            provider: "adobe".into(),
+            id: "m".into(),
+            name: "m".into(),
+            modes: vec!["text-to-image".into()],
+            engine: "firefly-image".into(),
+            limits: json!({}),
+            note: None,
+        };
+        assert!(
+            identifier(
+                &row,
+                &json!({"kind":"other","engine":"firefly-image","id":"j1"})
+            )
+            .is_err()
+        );
+        assert!(
+            identifier(
+                &row,
+                &json!({"kind":"generator","engine":"other","id":"j1"})
+            )
+            .is_err()
+        );
+        assert!(
+            identifier(
+                &row,
+                &json!({"kind":"generator","engine":"firefly-image","id":"../bad"})
+            )
+            .is_err()
+        );
+        assert_eq!(
+            identifier(
+                &row,
+                &json!({"kind":"generator","engine":"firefly-image","id":"j1"})
+            )
+            .unwrap(),
+            "j1"
+        );
+
+        assert!(adobe_path(&json!({"detail":{}}), "j1").is_err());
+        assert!(adobe_path(&json!({"detail":{"status":"v9/bad/j1"}}), "j1").is_err());
+        assert!(adobe_path(&json!({"detail":{"status":"v4/status/j2"}}), "j1").is_err());
+        assert_eq!(
+            adobe_path(&json!({"detail":{"status":"v4/status/j1"}}), "j1").unwrap(),
+            "v4/status/j1"
+        );
+
+        for bad in [
+            "http://api.bfl.ai",
+            "https://api.bfl.ai:8080",
+            "https://api.bfl.ai/extra",
+            "https://evil.example",
+            "https://api.aaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bfl.ai",
+            "https://api.bad_char.bfl.ai",
+        ] {
+            assert!(bfl_base(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            bfl_base("https://api.bfl.ai").unwrap(),
+            "https://api.bfl.ai/v1"
+        );
+        assert_eq!(
+            bfl_base("https://api.us1.bfl.ai").unwrap(),
+            "https://api.us1.bfl.ai/v1"
+        );
+    }
+}

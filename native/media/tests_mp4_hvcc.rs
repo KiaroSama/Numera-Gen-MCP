@@ -1,4 +1,4 @@
-use super::hvcc;
+use super::{Codec, hvcc, sample};
 
 fn push_nal(out: &mut Vec<u8>, kind: u8, payload_len: usize, extra_byte1: u8) {
     out.push(0x80 | kind);
@@ -72,4 +72,41 @@ fn hvcc_covers_every_clause() {
     let mut trail = good.clone();
     trail.push(0);
     assert!(hvcc(&trail).is_err());
+}
+
+#[test]
+fn sample_covers_jpeg_hevc_and_avc_clauses() {
+    let jpeg = Codec {
+        kind: *b"jpeg",
+        width: 2,
+        height: 2,
+        nal_length: 4,
+    };
+    assert!(sample(b"not-a-jpeg", &jpeg, 1000).is_err());
+
+    let hevc = Codec {
+        kind: *b"hvc1",
+        width: 64,
+        height: 64,
+        nal_length: 2,
+    };
+    assert!(sample(&[0], &hevc, 1000).is_err());
+    assert!(sample(&[0, 10, 0, 1, 0], &hevc, 1000).is_err());
+    assert!(sample(&[0, 3, 0x80, 1, 0], &hevc, 1000).is_err());
+    assert!(sample(&[0, 3, 2, 0, 0], &hevc, 1000).is_err());
+    assert!(sample(&[0, 2, 2, 1], &hevc, 1000).is_err());
+    assert!(sample(&[0, 2, 36 << 1, 1], &hevc, 1000).is_err());
+    assert!(sample(&[0, 3, 1 << 1, 1, 0], &hevc, 1000).is_ok());
+
+    let avc = Codec {
+        kind: *b"avc1",
+        width: 64,
+        height: 64,
+        nal_length: 2,
+    };
+    assert!(sample(&[0, 2, 0, 0], &avc, 1000).is_err());
+    assert!(sample(&[0, 2, 24, 0], &avc, 1000).is_err());
+    assert!(sample(&[0, 1, 5], &avc, 1000).is_err());
+    assert!(sample(&[0, 1, 10], &avc, 1000).is_err());
+    assert!(sample(&[0, 2, 5, 0], &avc, 1000).is_ok());
 }
