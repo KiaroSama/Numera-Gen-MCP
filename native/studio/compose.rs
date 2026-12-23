@@ -553,3 +553,82 @@ impl Studio {
         }
     }
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn compose_helpers_cover_every_clause() {
+        assert_eq!(value_text(&json!("hi")), "hi");
+        assert_eq!(value_text(&json!(42)), "42");
+        assert_eq!(value_text(&json!(true)), "true");
+
+        let m_higgs = Model {
+            provider: "higgsfield".into(),
+            id: "h1".into(),
+            name: "Higgs".into(),
+            modes: vec!["text-to-video".into(), "image-to-video".into()],
+            engine: "higgsfield".into(),
+            limits: json!({
+                "durations": [5, 10],
+                "resolutions": ["720p"],
+                "aspect_ratios": ["16:9"],
+                "parameters": {
+                    "strength": {"type": "number"},
+                    "audio": {"type": "boolean"},
+                    "size": {"type": "string"},
+                    "count": {"type": "integer"},
+                    "prompt_mode": {"type": "string", "values": ["a", "b"]}
+                }
+            }),
+            note: None,
+        };
+        let m_novel = Model {
+            provider: "novelai".into(),
+            id: "nai".into(),
+            name: "NAI".into(),
+            modes: vec!["text-to-image".into(), "image-to-image".into()],
+            engine: "novel-image".into(),
+            limits: json!({"mask": true}),
+            note: None,
+        };
+
+        assert_eq!(
+            parse_control(Some(&m_higgs), "draft_id", "123").unwrap(),
+            json!("123")
+        );
+        assert_eq!(
+            parse_control(Some(&m_higgs), "size", "1024x1024").unwrap(),
+            json!("1024x1024")
+        );
+        assert_eq!(
+            parse_control(Some(&m_higgs), "count", "3").unwrap(),
+            json!(3)
+        );
+        assert!(parse_control(Some(&m_higgs), "count", "notnum").is_err());
+        assert_eq!(parse_control(None, "flag", "true").unwrap(), json!(true));
+        assert_eq!(parse_control(None, "arr", "[1,2]").unwrap(), json!([1, 2]));
+        assert_eq!(
+            parse_control(None, "obj", "{\"a\":1}").unwrap(),
+            json!({"a": 1})
+        );
+        assert_eq!(parse_control(None, "bad", "{oops").unwrap(), json!("{oops"));
+        assert_eq!(
+            parse_control(None, "plain", "hello").unwrap(),
+            json!("hello")
+        );
+
+        let q = Form::query("source_id=abc&p.size=1024x1024").unwrap();
+        assert!(!controls(&m_higgs, &q).into_string().is_empty());
+        assert!(!controls(&m_novel, &q).into_string().is_empty());
+        assert!(!form_sources(Some(&m_higgs), &q).into_string().is_empty());
+        assert!(!form_sources(Some(&m_novel), &q).into_string().is_empty());
+        assert!(
+            !form_sources(None, &Form::default())
+                .into_string()
+                .is_empty()
+        );
+        assert!(!placeholder().into_string().is_empty());
+    }
+}

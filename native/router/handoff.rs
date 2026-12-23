@@ -261,3 +261,95 @@ pub fn check_files(config: &Config, files: &Value) -> Result<Value> {
     let mask = read("mask")?;
     compare(&source, &edited, &mask)
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn handoff_helpers_cover_every_clause() {
+        let good_sha = "a".repeat(64);
+        assert!(digest(&good_sha));
+        assert!(!digest("abc"));
+        assert!(!digest(&"g".repeat(64)));
+
+        assert_eq!(bounded(&json!({"n":5}), "n", 1, 10).unwrap(), 5);
+        assert!(bounded(&json!({"n":0}), "n", 1, 10).is_err());
+        assert!(bounded(&json!({"n":11}), "n", 1, 10).is_err());
+        assert!(bounded(&json!({"n":"5"}), "n", 1, 10).is_err());
+
+        assert_eq!(
+            distinct(&[json!({"sha256":good_sha,"id":"p1"})], true).unwrap(),
+            1
+        );
+        assert!(distinct(&vec![json!({"sha256":good_sha}); 257], false).is_err());
+        assert!(distinct(&[json!({"sha256":"bad"})], false).is_err());
+        assert!(distinct(&[json!({"sha256":good_sha,"id":"a/b"})], true).is_err());
+        assert!(distinct(&[json!({"sha256":good_sha,"id":"a\\b"})], true).is_err());
+        assert!(distinct(&[json!({"sha256":good_sha,"id":"a\0b"})], true).is_err());
+        assert!(distinct(&[json!({"sha256":good_sha,"id":"x".repeat(201)})], true).is_err());
+
+        assert!(
+            scientific(&json!({"dpi":150,"figures":[{"figure_id":"f1","pdf_page":1,"x0":0,"y0":0,"x1":100,"y1":100}]}))
+                .is_ok()
+        );
+        assert!(scientific(&json!({"figures":[]})).is_ok());
+        assert!(
+            scientific(&json!({"figures":vec![json!({"figure_id":"f","pdf_page":1,"x0":0,"y0":0,"x1":10,"y1":10}); 257]}))
+                .is_err()
+        );
+        assert!(
+            scientific(&json!({"figures":[{"figure_id":"bad id!","pdf_page":1,"x0":0,"y0":0,"x1":10,"y1":10}]}))
+                .is_err()
+        );
+        assert!(
+            scientific(&json!({"figures":[{"figure_id":"f".repeat(97),"pdf_page":1,"x0":0,"y0":0,"x1":10,"y1":10}]}))
+                .is_err()
+        );
+        assert!(
+            scientific(&json!({"figures":[{"figure_id":"f1","pdf_page":1,"x0":0,"y0":0,"x1":10,"y1":10},{"figure_id":"f1","pdf_page":1,"x0":0,"y0":0,"x1":10,"y1":10}]}))
+                .is_err()
+        );
+        assert!(
+            scientific(
+                &json!({"figures":[{"figure_id":"f1","pdf_page":1,"x0":-1,"y0":0,"x1":10,"y1":10}]})
+            )
+            .is_err()
+        );
+        assert!(
+            scientific(
+                &json!({"figures":[{"figure_id":"f1","pdf_page":1,"x0":10,"y0":0,"x1":5,"y1":10}]})
+            )
+            .is_err()
+        );
+        assert!(
+            scientific(&json!({"dpi":2400,"figures":[{"figure_id":"f1","pdf_page":1,"x0":0,"y0":0,"x1":1000,"y1":1000}]}))
+                .is_err()
+        );
+
+        let tmp = std::env::temp_dir().join(format!("numera-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        crate::config::managed::initialize(&tmp).unwrap();
+        let cfg = crate::config::load_config(&[], &std::collections::HashMap::new(), &tmp).unwrap();
+        assert!(plan(&cfg, &json!({"profile":"revayat-comic","pixel_check":{}})).is_err());
+        assert!(plan(&cfg, &json!({"profile":"comic-colorizer","model":"x"})).is_err());
+        assert!(plan(&cfg, &json!({"profile":"revayat-comic","variant":"bad"})).is_err());
+        assert!(
+            plan(
+                &cfg,
+                &json!({"profile":"revayat-comic","variant":"clean","zones":2,"edge_pixels":3})
+            )
+            .is_err()
+        );
+        assert!(plan(&cfg, &json!({"profile":"revayat-novel","block_id":"b1"})).is_err());
+        assert!(plan(&cfg, &json!({"profile":"revayat-novel","asset_id":"a1"})).is_err());
+        assert!(
+            plan(
+                &cfg,
+                &json!({"profile":"revayat-novel","block_id":"b1","asset_id":"a1"})
+            )
+            .is_ok()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

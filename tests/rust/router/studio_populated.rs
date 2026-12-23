@@ -244,6 +244,154 @@ async fn studio_populated_connections_models_and_settings_branches() {
         let _ = post_form(format!("csrf={csrf}&action=review&id={ticket}&discard=yes")).await;
     }
 
+    // Exercise file/Range error paths
+    for p in [
+        "file/not-a-uuid",
+        "file/00000000-0000-4000-8000-000000000001",
+        "file/00000000-0000-4000-8000-000000000001?save=1",
+    ] {
+        let s = http
+            .get(format!("{origin}{prefix}{p}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::RANGE, "bytes=0-3")
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert!(matches!(
+            s,
+            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::OK
+        ));
+    }
+
+    // Exercise compose media_request clauses
+    for form in [
+        format!(
+            "csrf={csrf}&action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=cat&p.size=1024x1024"
+        ),
+        format!(
+            "csrf={csrf}&action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=cat&p.size=1024x1024&parameters=%7B%22size%22%3A%22512x512%22%7D"
+        ),
+        format!(
+            "csrf={csrf}&action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=cat&parameters=%5B%5D"
+        ),
+        format!(
+            "csrf={csrf}&action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=cat&source_id=bad-uuid"
+        ),
+        format!(
+            "csrf={csrf}&action=compose&connection=art&model=gpt-image-2&mode=image-to-image&prompt=cat&urls.image=https://example.com/a.png"
+        ),
+        format!(
+            "csrf={csrf}&action=compose&connection=fal-main&model=fal-ai%2Fflux%2Fdev&mode=text-to-image&prompt=cat"
+        ),
+    ] {
+        let _ = post_form(form).await;
+    }
+
+    // Exercise multipart uploads in forms.rs
+    let tiny_png: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, b'I', b'D', b'A', b'T', 0x08, 0xd7, 0x63, 0xf8,
+        0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
+        0x00, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+    let bad_first = reqwest::multipart::Form::new().text("action", "compose");
+    assert_eq!(
+        http.post(format!("{origin}{prefix}action"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .multipart(bad_first)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let bad_csrf = reqwest::multipart::Form::new()
+        .text("csrf", "wrong")
+        .text("action", "compose");
+    let _ = http
+        .post(format!("{origin}{prefix}action"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .multipart(bad_csrf)
+        .send()
+        .await
+        .unwrap();
+    let valid_mp = reqwest::multipart::Form::new()
+        .text("csrf", csrf.clone())
+        .text("action", "compose")
+        .text("connection", "art")
+        .text("model", "gpt-image-2")
+        .text("mode", "image-to-image")
+        .text("prompt", "edit")
+        .part(
+            "source",
+            reqwest::multipart::Part::bytes(tiny_png.to_vec())
+                .file_name("a.png")
+                .mime_str("image/png")
+                .unwrap(),
+        )
+        .part(
+            "mask",
+            reqwest::multipart::Part::bytes(tiny_png.to_vec())
+                .file_name("m.png")
+                .mime_str("image/png")
+                .unwrap(),
+        )
+        .part(
+            "reference",
+            reqwest::multipart::Part::bytes(Vec::new())
+                .file_name("")
+                .mime_str("image/png")
+                .unwrap(),
+        );
+    let _ = http
+        .post(format!("{origin}{prefix}action"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .multipart(valid_mp)
+        .send()
+        .await
+        .unwrap();
+    let bad_role = reqwest::multipart::Form::new()
+        .text("csrf", csrf.clone())
+        .text("action", "compose")
+        .part(
+            "mask",
+            reqwest::multipart::Part::bytes(b"glTF\x02\x00".to_vec())
+                .file_name("m.glb")
+                .mime_str("application/octet-stream")
+                .unwrap(),
+        );
+    let _ = http
+        .post(format!("{origin}{prefix}action"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .multipart(bad_role)
+        .send()
+        .await
+        .unwrap();
+    let graph_mp = reqwest::multipart::Form::new()
+        .text("csrf", csrf)
+        .text("action", "compose")
+        .part(
+            "graph_file",
+            reqwest::multipart::Part::bytes(b"{}".to_vec())
+                .file_name("g.json")
+                .mime_str("application/json")
+                .unwrap(),
+        );
+    let _ = http
+        .post(format!("{origin}{prefix}action"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .multipart(graph_mp)
+        .send()
+        .await
+        .unwrap();
+
     stop.cancel();
     let _ = task.await;
 }

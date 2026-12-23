@@ -394,3 +394,40 @@ fn binary(mime: &str, bytes: Bytes) -> Result<Reply> {
     insert(&mut r, header::CONTENT_TYPE, mime)?;
     Ok(r)
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn studio_helpers_cover_every_clause() {
+        assert!(same("abc", "abc"));
+        assert!(!same("abc", "ab"));
+        assert!(!same("abc", "abd"));
+
+        assert_eq!(span("bytes=0-3", 10), Some((0, 3)));
+        assert_eq!(span("bytes=5-", 10), Some((5, 9)));
+        assert_eq!(span("bytes=-4", 10), Some((6, 9)));
+        assert_eq!(span("bytes=-0", 10), None);
+        assert_eq!(span("bytes=8-3", 10), None);
+        assert_eq!(span("bytes=0-99", 10), Some((0, 9)));
+        assert_eq!(span("bytes=0-0", 0), None);
+        assert_eq!(span("0-3", 10), None);
+        assert_eq!(span("bytes=a-b", 10), None);
+        assert_eq!(span("bytes=0-b", 10), None);
+        assert_eq!(span("bytes=-b", 10), None);
+
+        assert_eq!(
+            empty(StatusCode::NO_CONTENT).status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(forbidden().status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            binary("image/png", Bytes::from_static(b"x"))
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert!(binary("image/png\r\nBad: 1", Bytes::new()).is_err());
+    }
+}

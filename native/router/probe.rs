@@ -530,6 +530,35 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            eligible(
+                &crate::compat::value::json!({"adapter":"generator","provider":"openai","configuredModels":[{"id":"other"}]}),
+                "gpt-image-2"
+            )
+            .is_err()
+        );
+        assert!(
+            eligible(
+                &crate::compat::value::json!({"adapter":"generator","provider":"openai","configuredModels":[{"id":"gpt-image-2"}],"allowedModels":["other"]}),
+                "gpt-image-2"
+            )
+            .is_err()
+        );
+        assert!(
+            eligible(
+                &crate::compat::value::json!({"adapter":"generator","provider":"openai","configuredModels":[{"id":"gpt-image-2"}],"deniedModels":["gpt-image-2"]}),
+                "gpt-image-2"
+            )
+            .is_err()
+        );
+        assert!(
+            eligible(
+                &crate::compat::value::json!({"adapter":"fal-queue","configuredModels":[{"id":"fal-ai/flux/dev"}]}),
+                "fal-ai/flux/dev"
+            )
+            .is_ok()
+        );
+        assert_eq!(expired().code, "permission_denied");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

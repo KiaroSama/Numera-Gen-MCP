@@ -139,3 +139,48 @@ pub fn auto(rt: &RuntimePaths) {
         let _ = clean(rt, true);
     }
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn disposable_and_old_file_clauses() {
+        let id = Uuid::new_v4();
+        assert_eq!(
+            disposable(&format!("numera-test-{id}.tmp")),
+            Some(("test", id, 900))
+        );
+        assert_eq!(
+            disposable(&format!("numera-preview-{id}.tmp")),
+            Some(("preview", id, 86400))
+        );
+        assert_eq!(
+            disposable(&format!("numera-upload-{id}.tmp")),
+            Some(("upload", id, 86400))
+        );
+        assert!(disposable(&format!("numera-other-{id}.tmp")).is_none());
+        assert!(
+            disposable(&format!(
+                "numera-test-{}.tmp",
+                id.to_string().to_uppercase()
+            ))
+            .is_none()
+        );
+        assert!(disposable("numera-test-notauuid.tmp").is_none());
+        assert!(disposable("other-prefix.tmp").is_none());
+        assert!(disposable("no-suffix").is_none());
+
+        let tmp = std::env::temp_dir().join(format!("numera-storage-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("a.tmp");
+        fs::write(&file, b"hello").unwrap();
+        assert!(old_file(&tmp, 0, SystemTime::now()).is_none());
+        assert!(old_file(&file, 3600, SystemTime::now()).is_none());
+        assert_eq!(
+            old_file(&file, 0, SystemTime::now() + Duration::from_secs(5)),
+            Some(5)
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
