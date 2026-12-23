@@ -292,32 +292,10 @@ async fn check_relay_classifies_accepted_rejected_unexpected_and_unreachable() {
 #[tokio::test]
 async fn http_transport_forwards_through_cloudflare_relay_with_saved_secret() {
     let temp = TempDir::new("forward");
-    let cfg_dir = temp.0.join("config");
-    fs::create_dir_all(&cfg_dir).unwrap();
+    let router_file = seed_managed(&temp.0, demo_connection());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let relay_url = format!("http://{addr}");
-    let router = json!({
-        "schemaVersion": 1,
-        "defaultConnection": "demo",
-        "outputDir": temp.0.join("outputs"),
-        "stateDir": temp.0.join("state"),
-        "logging": {"directory": temp.0.join("logs")},
-        "connections": {
-            "demo": {
-                "adapter": "openai-images",
-                "baseUrl": "https://api.openai.com/v1",
-                "auth": {"type": "bearer", "origin": "https://api.openai.com", "secretEnv": "TEST_API_KEY"},
-                "defaultModel": "gpt-image-2",
-                "configuredModels": [{"id": "gpt-image-2", "name": "GPT Image 2"}]
-            }
-        }
-    });
-    fs::write(
-        cfg_dir.join("router.json"),
-        serde_json::to_string_pretty(&router).unwrap(),
-    )
-    .unwrap();
     let saved = relay::save_relay_for_connection(
         &temp.0,
         "demo",
@@ -328,9 +306,8 @@ async fn http_transport_forwards_through_cloudflare_relay_with_saved_secret() {
     assert_eq!(saved["saved"], true);
     assert_eq!(saved["relay_type"], "cloudflare-relay");
 
-    let text = fs::read_to_string(cfg_dir.join("router.json")).unwrap();
-    let parsed =
-        config::Config::parse(&text, &cfg_dir.join("router.json"), &[], &HashMap::new()).unwrap();
+    let text = fs::read_to_string(&router_file).unwrap();
+    let parsed = config::Config::parse(&text, &router_file, &[], &HashMap::new()).unwrap();
     let (_, conn) = parsed.select(Some("demo")).unwrap();
     let resolved = resolve_proxy_auth(&conn, &HashMap::new()).unwrap();
     assert_eq!(resolved.as_deref(), Some("relay-tok-42"));
