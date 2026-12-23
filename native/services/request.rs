@@ -233,3 +233,56 @@ pub fn validate_source(value: &Value) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+    use crate::compat::value::json as cjson;
+
+    #[test]
+    fn parse_covers_every_validation_clause() {
+        assert!(parse(cjson!({"prompt":"hi"})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","bogus":1})).is_err());
+        assert!(parse(cjson!({"prompt":"   "})).is_err());
+        assert!(parse(cjson!({"prompt":"a".repeat(100001)})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","model":123})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","model":""})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","model":"m".repeat(301)})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","request_id":""})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","request_id":"r".repeat(101)})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","request_id":"bad id!"})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","request_id":"ok_id-1"})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","output_format":"bmp"})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","output_format":"png"})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","return_mode":"bad"})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","return_mode":"files_and_preview"})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","wait":"yes"})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","upscale":1})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","count":1.5})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","count":0})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","count":11})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","seed":1.5})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","seed":"x"})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","seed":42})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","provider_options":[]})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","edit_region":{"x":0,"y":0,"width":10}})).is_err());
+        assert!(
+            parse(cjson!({"prompt":"hi","edit_region":{"x":0,"y":0,"width":10,"z":1}})).is_err()
+        );
+        assert!(
+            parse(cjson!({"prompt":"hi","edit_region":{"x":0,"y":0,"width":0,"height":10}}))
+                .is_err()
+        );
+        assert!(
+            parse(cjson!({"prompt":"hi","edit_region":{"x":0,"y":0,"width":10.5,"height":10}}))
+                .is_err()
+        );
+        assert!(
+            parse(cjson!({"prompt":"hi","edit_region":{"x":0,"y":0,"width":10,"height":10}}))
+                .is_ok()
+        );
+        assert!(parse(cjson!({"prompt":"hi","target_language":" "})).is_err());
+        assert!(parse(cjson!({"prompt":"hi","target_language":"en"})).is_ok());
+        assert!(parse(cjson!({"prompt":"hi","reference_images":(0..33).map(|_| cjson!({"path":"a.png"})).collect::<Vec<_>>()})).is_err());
+    }
+}

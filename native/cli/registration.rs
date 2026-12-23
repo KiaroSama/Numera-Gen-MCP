@@ -570,3 +570,58 @@ pub fn register(
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn merge_and_bare_name_cover_every_clause() {
+        let exe = Path::new("/bin/Numera-Gen");
+        let cfg = Path::new("/config/router.json");
+
+        assert!(merge("{}", "UnknownClient", false, exe, cfg).is_err());
+        assert!(merge("", "ClaudeDesktop", false, exe, cfg).is_ok());
+        assert!(merge("not-json", "ClaudeDesktop", false, exe, cfg).is_err());
+        assert!(merge("[]", "ClaudeDesktop", false, exe, cfg).is_err());
+        assert_eq!(merge("{}", "ClaudeDesktop", true, exe, cfg).unwrap(), "{}");
+        assert!(merge("{\"mcpServers\":[]}", "ClaudeDesktop", false, exe, cfg).is_err());
+        assert_eq!(
+            merge("{\"mcpServers\":{}}", "ClaudeDesktop", true, exe, cfg).unwrap(),
+            "{\"mcpServers\":{}}"
+        );
+        let added = merge("{\"other\":1}", "ClaudeProject", false, exe, cfg).unwrap();
+        assert!(added.contains("\"stdio\""));
+        let removed = merge(&added, "ClaudeProject", true, exe, cfg).unwrap();
+        assert!(!removed.contains("numera-gen-mcp"));
+
+        assert_eq!(
+            bare_name("mcp_servers.numera-gen-mcp").as_deref(),
+            Some("mcp_servers.numera-gen-mcp")
+        );
+        assert!(bare_name("").is_none());
+        assert!(bare_name("a..b").is_none());
+        assert!(bare_name("bad key!").is_none());
+
+        assert!(merge("x = \"\"\"ml\"\"\"\n", "Codex", false, exe, cfg).is_err());
+        assert!(merge("[broken\n", "Codex", false, exe, cfg).is_err());
+        assert!(merge("[sec] extra\n", "Codex", false, exe, cfg).is_err());
+        assert!(merge("[sec]\n[sec]\n", "Codex", false, exe, cfg).is_err());
+        assert!(merge("no_equals\n", "Codex", false, exe, cfg).is_err());
+        assert!(merge("mcp_servers = {}\n", "Codex", false, exe, cfg).is_err());
+        assert!(
+            merge(
+                "[mcp_servers]\nnumera-gen-mcp = 1\n",
+                "Codex",
+                false,
+                exe,
+                cfg
+            )
+            .is_err()
+        );
+        let toml = merge("# comment\nmodel = \"x\"\n", "Codex", false, exe, cfg).unwrap();
+        assert!(toml.contains("[mcp_servers.numera-gen-mcp]"));
+        let toml_rm = merge(&toml, "Codex", true, exe, cfg).unwrap();
+        assert!(!toml_rm.contains("[mcp_servers.numera-gen-mcp]"));
+    }
+}

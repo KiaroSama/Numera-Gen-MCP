@@ -432,8 +432,19 @@ mod branch_tests {
         assert!(stat(b"1 (comm) SS 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0").is_err());
         assert!(stat(b"1 (comm) ? 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0").is_err());
         for ch in ["R", "S", "D", "Z", "T", "t", "X", "x", "I", "P"] {
-            let line = format!("10 (proc) {ch} 1 10 0 0 0 0 5 0 1 2 3 0 0 0 4 0 99 0 12");
+            let line = format!("10 (proc) {ch} 1 10 0 0 0 0 0 0 5 0 1 2 0 0 0 0 4 0 99 0 12");
             assert!(stat(line.as_bytes()).is_ok(), "state {ch}");
         }
+        assert!(
+            io_counts(b"rchar: 1\nread_bytes: 2\nwrite_bytes: 3\nother: 9\nno_colon\n").is_ok()
+        );
+        assert!(io_counts(b"rchar: 1\nrchar: 2\nread_bytes: 2\nwrite_bytes: 3\n").is_err());
+        assert!(io_counts(b"rchar: 1\nread_bytes: 2\n").is_err());
+        assert_eq!(wait_class(b"0"), 0);
+        assert_eq!(wait_class(b""), 0);
+        assert_eq!(wait_class(b"do_wait"), 1);
+        assert_eq!(wait_class(b"futex_wait"), 2);
+        assert_eq!(wait_class(b"io_schedule"), 3);
+        assert_eq!(wait_class(b"other"), 4);
     }
 }

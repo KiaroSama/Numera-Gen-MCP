@@ -322,3 +322,38 @@ impl Studio {
         ))
     }
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn actions_helpers_cover_every_clause() {
+        assert!(cost("generate_image"));
+        assert!(cost("edit_image"));
+        assert!(cost("generate_media"));
+        assert!(cost("confirm_test"));
+        assert!(!cost("list_models"));
+
+        assert_eq!(prompt("configure_connection"), "Save these changes");
+        assert_eq!(prompt("cleanup_storage"), "Remove expired files");
+        assert_eq!(prompt("cancel_job"), "Cancel this job");
+        assert_eq!(prompt("generate_image"), "Approve one request");
+
+        let p = safe_preview(&json!({
+            "prompt": "hello",
+            "apiKey": "secret-val",
+            "token": "tok",
+            "secret": "sec",
+            "path": "C:/private",
+            "data_url": "data:image/png;base64,AA==",
+            "nested": ["https://example.com/x", "data:image/png;base64,BB==", 42, true]
+        }));
+        assert_eq!(p["prompt"], "hello");
+        assert_eq!(p["apiKey"], "[private]");
+        assert_eq!(p["token"], "[private]");
+        assert_eq!(p["nested"][0], "[private link or media]");
+        assert_eq!(p["nested"][1], "[private link or media]");
+        assert_eq!(p["nested"][2], 42);
+    }
+}

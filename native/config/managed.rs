@@ -545,3 +545,42 @@ pub fn validate_provider(connection: &Compat) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn id_custom_auth_and_bind_models_cover_every_clause() {
+        assert!(check_id("ok_id-1").is_ok());
+        assert!(check_id("").is_err());
+        assert!(check_id(&"a".repeat(65)).is_err());
+        assert!(check_id("bad id!").is_err());
+
+        assert!(check_custom("https://example.com/v1", false).is_ok());
+        assert!(check_custom("http://127.0.0.1:8188", true).is_ok());
+        assert!(check_custom("http://example.com/v1", false).is_err());
+        assert!(check_custom("https://example.com/v1", true).is_err());
+        assert!(check_custom("ftp://example.com/v1", false).is_err());
+        assert!(check_custom("https://user@example.com/v1", false).is_err());
+        assert!(check_custom("https://:pass@example.com/v1", false).is_err());
+        assert!(check_custom("https://example.com/v1?a=1", false).is_err());
+        assert!(check_custom("https://example.com/v1#frag", false).is_err());
+
+        let cat = catalog::get().unwrap();
+        let oa = cat.provider("openai").unwrap();
+        assert!(auth(oa, "https://api.openai.com/v1").is_ok());
+        let local = cat.provider("comfyui").unwrap();
+        assert!(auth(local, "http://127.0.0.1:8188").is_ok());
+
+        let mut custom = json!({"adapter":"openai-responses"});
+        assert!(bind_models(&mut custom, "custom", &[json!("m1")]).is_ok());
+        assert!(bind_models(&mut custom, "custom", &[json!("m1"), json!("m1")]).is_err());
+        assert!(bind_models(&mut custom, "custom", &[json!("   ")]).is_err());
+        assert!(bind_models(&mut custom, "custom", &[json!("a".repeat(301))]).is_err());
+        assert!(bind_models(&mut custom, "custom", &[json!("a\nb")]).is_err());
+
+        let mut fal = json!({"adapter":"fal-queue"});
+        assert!(bind_models(&mut fal, "fal", &[json!("fal-ai/flux/dev")]).is_ok());
+    }
+}

@@ -209,6 +209,10 @@ async fn studio_populated_connections_models_and_settings_branches() {
         format!("csrf={csrf}&action=review&discard=1&id=missing"),
         format!("csrf={csrf}&action=handoff&profile=revayat-novel&model=gpt-image-2"),
         format!("csrf={csrf}&action=handoff&profile=bad&model=gpt-image-2"),
+        format!("csrf={csrf}&action=tool&tool=cancel_job&args=%7B%22job_id%22%3A%22j1%22%7D"),
+        format!("csrf={csrf}&action=tool&tool=cleanup_storage&args=%7B%22apply%22%3Atrue%7D"),
+        format!("csrf={csrf}&action=tool&tool=generate_image&args=%5B%5D"),
+        format!("csrf={csrf}&action=tool&tool=generate_image&args=%7B%22prompt%22%3A%22hi%22%7D"),
     ] {
         let s = post_form(form.clone()).await;
         assert!(
@@ -218,6 +222,26 @@ async fn studio_populated_connections_models_and_settings_branches() {
             ),
             "{form} -> {s}"
         );
+    }
+
+    // Obtain a real review ticket ID and exercise approve=no + discard=yes
+    let review_resp = http
+        .post(format!("{origin}{prefix}action"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(format!(
+            "csrf={csrf}&action=tool&tool=generate_image&args=%7B%22prompt%22%3A%22hi%22%7D"
+        ))
+        .send()
+        .await
+        .unwrap();
+    let review_html = review_resp.text().await.unwrap();
+    if let Some((_, tail)) = review_html.split_once("name=\"id\" value=\"")
+        && let Some(ticket) = tail.split('"').next()
+    {
+        let _ = post_form(format!("csrf={csrf}&action=review&id={ticket}&approve=no")).await;
+        let _ = post_form(format!("csrf={csrf}&action=review&id={ticket}&discard=yes")).await;
     }
 
     stop.cancel();

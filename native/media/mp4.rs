@@ -647,3 +647,85 @@ pub(super) fn inspect(bytes: &[u8], max_pixels: u64) -> Result<Value> {
         json!({"width":width,"height":height,"duration_ms":duration_ms,"sample_count":sample_count,"track_count":1,"validation":"structural"}),
     )
 }
+
+#[cfg(test)]
+mod branch_tests {
+    use super::*;
+
+    #[test]
+    fn mp4_primitives_and_avcc_clauses() {
+        assert_eq!(be32(&[0, 0, 1, 2], 0).unwrap(), 258);
+        assert!(be32(&[0, 1], 0).is_err());
+        assert_eq!(be64(&[0, 0, 0, 0, 0, 0, 1, 0], 0).unwrap(), 256);
+        assert!(be64(&[0, 1, 2], 0).is_err());
+
+        assert!(atoms(&[0, 0, 0], 0).is_err());
+        assert!(atoms(&[0, 0, 0, 4, b'a', b'b', b'c', b'd'], 0).is_err());
+        assert!(atoms(&[0, 0, 0, 20, b'a', b'b', b'c', b'd'], 0).is_err());
+        let ok_box = atoms(&[0, 0, 0, 8, b'f', b't', b'y', b'p'], 0).unwrap();
+        assert!(one(&ok_box, b"ftyp").is_ok());
+        assert!(one(&ok_box, b"moov").is_err());
+        let dup_box = atoms(
+            &[
+                0, 0, 0, 8, b'f', b't', b'y', b'p', 0, 0, 0, 8, b'f', b't', b'y', b'p',
+            ],
+            0,
+        )
+        .unwrap();
+        assert!(one(&dup_box, b"ftyp").is_err());
+
+        let short_atom = Atom {
+            kind: *b"mvhd",
+            body: &[0, 0],
+            start: 0,
+        };
+        assert!(full(short_atom, 4).is_err());
+        let v1_atom = Atom {
+            kind: *b"mvhd",
+            body: &[1, 0, 0, 0],
+            start: 0,
+        };
+        assert!(full(v1_atom, 4).is_err());
+        let bad_table = Atom {
+            kind: *b"stts",
+            body: &[0, 0, 0, 0, 0, 0x10, 0, 0],
+            start: 0,
+        };
+        assert!(table(bad_table, 8, 8).is_err());
+
+        // avcc() clauses
+        assert!(avcc(&[1, 0, 0]).is_err());
+        assert!(avcc(&[2, 0x42, 0, 0x1e, 0xff, 0xe1, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xfe, 0xe1, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0x03, 0xe1, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xff, 0x01, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xff, 0xe0, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xfc, 0xe1, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 0]).is_err());
+        assert!(avcc(&[1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x68, 0x42, 0, 0x1e, 0]).is_err());
+        let base = [
+            1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0, 0x1e, 1, 0, 2, 0x68, 0xce,
+        ];
+        assert_eq!(avcc(&base).unwrap(), 4);
+        let mut ext_short = base.to_vec();
+        ext_short.push(0xfc);
+        assert!(avcc(&ext_short).is_err());
+        let mut ext_bad = base.to_vec();
+        ext_bad.extend_from_slice(&[0x00, 0xf8, 0xf8, 0]);
+        assert!(avcc(&ext_bad).is_err());
+        let mut ext_bad2 = base.to_vec();
+        ext_bad2.extend_from_slice(&[0xfc, 0x00, 0xf8, 0]);
+        assert!(avcc(&ext_bad2).is_err());
+        let mut ext_bad3 = base.to_vec();
+        ext_bad3.extend_from_slice(&[0xfc, 0xf8, 0x00, 0]);
+        assert!(avcc(&ext_bad3).is_err());
+        let mut ext_ok = base.to_vec();
+        ext_ok.extend_from_slice(&[0xfd, 0xf8, 0xf8, 0]);
+        assert_eq!(avcc(&ext_ok).unwrap(), 4);
+        let mut ext_trail = ext_ok.clone();
+        ext_trail.push(0);
+        assert!(avcc(&ext_trail).is_err());
+        assert!(hvcc(&[0; 10]).is_err());
+    }
+}
