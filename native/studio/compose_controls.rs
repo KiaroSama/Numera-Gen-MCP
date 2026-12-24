@@ -175,6 +175,7 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
         "1K",
         "2K",
         "4K",
+        "8K",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -253,7 +254,7 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
             label { "Aspect ratio" (ratio_pills(q.get("p.aspect_ratio"), &ratios)) }
             label { "Resolution / Size preset" (size_pills(q.get("p.size"), &sizes)) }
             div.ctrl-grid-3 {
-                label { "Custom size" input name="p.resolution" value=(q.get("p.resolution")) placeholder="1K / 2K / 4K"; }
+                label { "Custom size" input name="p.resolution" value=(q.get("p.resolution")) placeholder="1K / 2K / 4K / 8K"; }
                 label { "Width (px)" input type="number" step="1" min="64" max="8192" name="p.width" value=(q.get("p.width")) placeholder="Auto"; }
                 label { "Height (px)" input type="number" step="1" min="64" max="8192" name="p.height" value=(q.get("p.height")) placeholder="Auto"; }
             }
@@ -363,6 +364,33 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
         }
 
         @if model.is_some_and(|m| m.engine.starts_with("novel-")) {
+            section.ctrl-section {
+                h3 { "NovelAI V5 & Director controls" }
+                div.pair {
+                    label {
+                        "Effort level (V5 Full)"
+                        select name="p.effort" {
+                            option value="" { "Default (High)" }
+                            option value="high" selected[q.get("p.effort")=="high"] { "High (full steps & controls)" }
+                            option value="medium" selected[q.get("p.effort")=="medium"] { "Medium (14 steps, ~42% lower cost)" }
+                        }
+                    }
+                    label {
+                        "Precise reference type"
+                        select name="p.director_reference_type" {
+                            option value="" { "Auto" }
+                            option value="character" selected[q.get("p.director_reference_type")=="character"] { "Character" }
+                            option value="style" selected[q.get("p.director_reference_type")=="style"] { "Style" }
+                            option value="character&style" selected[q.get("p.director_reference_type")=="character&style"] { "Character & Style" }
+                            option value="outfit" selected[q.get("p.director_reference_type")=="outfit"] { "Outfit (V5)" }
+                        }
+                    }
+                }
+                div.pair {
+                    label.check { input type="checkbox" name="p.prefer_same_outfit" value="true" checked[q.get("p.prefer_same_outfit")=="true"]; "Prefer same outfit" }
+                    label.check { input type="checkbox" name="p.transparent_background" value="true" checked[q.get("p.transparent_background")=="true"]; "Transparent background" }
+                }
+            }
             p.notice { "NovelAI requires you to start each request yourself. Confirmation applies to this request only." }
         }
     }

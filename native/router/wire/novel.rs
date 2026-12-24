@@ -3,7 +3,7 @@ use super::{Input, Operation, data, invalid, media_role};
 use crate::{error::Result, media::Kind};
 use serde_json::{Value, json};
 
-pub const FIELDS: &str = "human_confirmed width height n_samples steps scale sampler seed negative_prompt image_format noise_schedule params_version cfg_rescale dynamic_thresholding qualityToggle sm sm_dyn ucPreset prefer_brownian deliberate_euler_ancestral_bug skip_cfg_above_sigma legacy legacy_v3_extend add_original_image strength noise extra_noise_seed color_correct straight_alpha tag_hint_qt tag_hint_transparent_background tag_hint_uc_preset v4_prompt v4_negative_prompt characters director_reference_descriptions director_reference_strength_values director_reference_secondary_strength_values director_reference_information_extracted controlnet_model controlnet_strength reference_image_multiple reference_information_extracted_multiple reference_strength_multiple upscale upscaled_enhance img2img";
+pub const FIELDS: &str = "human_confirmed width height n_samples steps scale sampler seed negative_prompt image_format noise_schedule params_version cfg_rescale dynamic_thresholding qualityToggle sm sm_dyn ucPreset prefer_brownian deliberate_euler_ancestral_bug skip_cfg_above_sigma legacy legacy_v3_extend add_original_image strength noise extra_noise_seed color_correct straight_alpha transparent_background effort prefer_same_outfit director_reference_type tag_hint_qt tag_hint_transparent_background tag_hint_uc_preset v4_prompt v4_negative_prompt characters director_reference_descriptions director_reference_strength_values director_reference_secondary_strength_values director_reference_information_extracted controlnet_model controlnet_strength reference_image_multiple reference_information_extracted_multiple reference_strength_multiple upscale upscaled_enhance img2img";
 
 fn points(value: &Value) -> bool {
     value.as_array().is_some_and(|list| {
@@ -99,6 +99,12 @@ fn validate(key: &str, value: &Value) -> bool {
         }
         "strength" | "noise" | "cfg_rescale" | "controlnet_strength" => unit(value),
         "image_format" => matches!(value.as_str(), Some("png" | "webp")),
+        "effort" => matches!(value.as_str(), Some("medium" | "high")),
+        "director_reference_type" => matches!(
+            value.as_str(),
+            Some("character" | "style" | "character&style" | "outfit")
+        ),
+        "transparent_background" | "prefer_same_outfit" => value.is_boolean(),
         "sampler" | "noise_schedule" | "negative_prompt" | "controlnet_model" => text(value),
         "v4_prompt" | "v4_negative_prompt" => captions(value),
         "director_reference_descriptions" => {

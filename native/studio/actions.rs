@@ -217,6 +217,10 @@ impl Studio {
             "relay_connect"=>self.relay_connect(form).await,
             "relay_update_url"=>self.relay_update_url(form).await,
             "relay_check"=>self.relay_check(form).await,
+            "gif_create"=>self.gif_create(form).await,
+            "compatible_save"=>self.compatible_save(form).await,
+            "import_models"=>self.import_models_action(form).await,
+            "import_models_save"=>self.import_models_save(form).await,
             "compose"=>self.composition_review(form).await,
             "budget_save"=>{
                 let parse_opt = |k: &str| -> Result<Option<f64>> {

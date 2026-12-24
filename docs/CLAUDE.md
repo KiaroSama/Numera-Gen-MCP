@@ -1,6 +1,6 @@
 # Claude Desktop and Claude Code
 
-Numera Gen `2.2.0` ships a single signed native binary per platform: `bin/Numera-Gen.exe` on Windows
+Numera Gen `2.3.0` ships a single signed native binary per platform: `bin/Numera-Gen.exe` on Windows
 and `bin/Numera-Gen` on Linux (x64 and ARM64). No Node, Python, or Rust runtime is required to run
 the server.
 

@@ -36,8 +36,9 @@ session URL to file logs. Inactive sessions expire automatically.
 
 - Loopback listener (`127.0.0.1`) with strict `Host` and `Origin` verification.
 - Per-session random cookie plus a separate CSRF token on every state-changing `POST`.
-- Explicit Content Security Policy with `form-action 'self'` and escaped server-rendered HTML
-  (`maud`). No untrusted JavaScript runtime runs in the browser.
+- Explicit Content Security Policy (`script-src 'self'; connect-src 'self'; img-src 'self' https: data:`)
+  with `form-action 'self'` and escaped server-rendered HTML (`maud`). Only the bundled local
+  `studio.js` runs in the browser; inline `<script>` tags and `eval` are blocked.
 - Bounded `multipart/form-data` uploads (`multer`) that reject unsafe filenames, mismatched MIME
   types, and oversized payloads before disk writes.
 - Provider credentials and Cloudflare API tokens stay out of query strings, hidden form fields,
@@ -67,20 +68,29 @@ Catalog browsing, planning, relay nonce probes, and route readiness checks (`che
 submit paid generation requests. Any real test requires clicking the separate single-use cost
 confirmation (`confirm_test`), bound to one `request_id` and unchanged parameters.
 
-## 2.2.0 Studio Workspace
+## 2.3.0 Studio Workspace
 
-Studio uses the **Editions Obsidian + Copper** palette (dark default, switchable to light via
-`?theme=light` / `?theme=dark` cookie with zero `<script>` tags).
+Studio uses the **Blue & Purple** palette (v2.1 + logo tones, dark default with a light mode) and
+a full-width `16px/1.55` layout with sticky sidebar, header, and right-hand preview panel.
 
+- **Theme sweep & live status:** Dark↔Light toggles sweep directionally (`rtl` for Dark→Light,
+  `ltr` for Light→Dark) with instant reduced-motion fallback. Polling `GET /ping` switches the
+  header status pill to a pulsing amber `Connecting...` indicator if Studio stops.
+- **Sidebar search & pinning:** filter navigation links live, collapse groups, and pin favorite
+  routes to the top `Pinned` section (`localStorage`).
 - **Overview (`/home`):** KPI cards (Connected Providers, Today's Spend, Saved Originals, Avg Cost
   / Output), connected routes strip, recent jobs, and recent verified outputs.
-- **Providers Hub (`/providers`):** all 32 catalog profiles with embedded brand SVG icons
-  (`GET /provider-icon/<id>.svg`), category pills (`All`, `Connected`, `Image`, `Video`, `Audio`,
-  `3D`, `Local & Gateways`), search, status indicators, model counts, and Configure/Models/Docs
-  links.
+- **Providers Hub (`/providers` & `/providers/<id>`):** all 32 catalog profiles sorted A→Z with
+  embedded brand SVG icons (`GET /provider-icon/<id>.svg`), true maximum resolution badges (such
+  as **`8K`** for Google Gemini and Vertex), clickable detail pages, **`+ Add OpenAI Compatible`**
+  and **`+ Add Anthropic Compatible`** modals (with public HTTPS `Icon URL`), and read-only
+  **`Import from /models`** discovery.
+- **Library, GIF Maker & zoom viewer (`/library`, `/library?tab=gif`):** full file path with
+  one-click copy on detail views, a fullscreen magnifying-glass zoom/pan lightbox on images, and a
+  pure-Rust animated GIF maker for multi-frame sequences and spritesheets.
 - **Create (`/create`):** smart gateway-prefix model lookup, modality tabs, live estimated cost
-  chip, and always-visible resolution, aspect ratio, quality, output format, count, seed, negative
-  prompt, and modality-specific controls.
+  chip, and always-visible controls (including NovelAI V5 `effort` and Director controls, plus
+  `8K` resolution presets).
 - **Usage & Costs (`/usage`):** daily/monthly/total spend, average cost per output, configurable
   daily/monthly spending caps (soft warn or hard block), read-only provider balance checks
   (OpenRouter `/credits`, NovelAI Anlas), provider/model spend breakdowns, and recent costed

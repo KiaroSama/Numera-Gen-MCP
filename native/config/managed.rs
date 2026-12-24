@@ -85,6 +85,9 @@ fn check_custom(url: &str, local: bool) -> Result<()> {
     Ok(())
 }
 
+/// Validates an optional user-supplied provider icon URL: strict public HTTPS only.
+pub use super::validate::check_icon_url;
+
 fn auth(provider: &catalog::Provider, base: &str) -> Result<Value> {
     let auth_type = provider.credential.as_deref().unwrap_or("none");
     let mut auth = match auth_type {
@@ -289,6 +292,38 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
             ));
         }
     }
+    if let Some(name) = opt(change, "display_name")? {
+        if name.len() > 80 || name.chars().any(char::is_control) {
+            return Err(invalid("Display name must be 1–80 characters."));
+        }
+        connection["displayName"] = json!(name);
+    }
+    if let Some(prefix) = opt(change, "prefix")? {
+        if prefix.len() > 40
+            || !prefix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(invalid(
+                "Prefix uses letters, numbers, hyphens or underscores.",
+            ));
+        }
+        connection["prefix"] = json!(prefix);
+    }
+    if let Some(kind) = opt(change, "compatible_type")? {
+        if !matches!(kind, "openai-compatible" | "anthropic-compatible") {
+            return Err(invalid("Select openai-compatible or anthropic-compatible."));
+        }
+        connection["compatibleType"] = json!(kind);
+    }
+    if let Some(icon) = opt(change, "icon_url")? {
+        check_icon_url(icon)?;
+        connection["iconUrl"] = json!(icon);
+    } else if change.get("icon_url").is_some_and(Value::is_null)
+        && let Some(obj) = connection.as_object_mut()
+    {
+        obj.remove("iconUrl");
+    }
     Ok(connection)
 }
 
@@ -373,6 +408,10 @@ pub fn change(
         "workflow",
         "edit",
         "proxy",
+        "display_name",
+        "prefix",
+        "compatible_type",
+        "icon_url",
     ];
     if change
         .as_object()
@@ -676,5 +715,43 @@ mod branch_tests {
             .is_err()
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn icon_url_and_compatible_metadata_validate_strictly() {
+        assert!(check_icon_url("https://cdn.example.com/icon.png").is_ok());
+        for bad in [
+            "",
+            "http://cdn.example.com/icon.png",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "https://localhost/icon.png",
+            "https://127.0.0.1/icon.png",
+            "https://192.168.1.5/icon.png",
+            "https://[::1]/icon.png",
+            "https://user@example.com/icon.png",
+            "https://example.com/icon.png#frag",
+            "https://example.com/a b.png",
+        ] {
+            assert!(check_icon_url(bad).is_err(), "expected error for {bad}");
+        }
+        let saved = preset(
+            &json!({
+                "provider": "custom",
+                "base_url": "https://relay.example.com/v1",
+                "adapter": "openai-images",
+                "display_name": "My Relay",
+                "prefix": "relay",
+                "compatible_type": "openai-compatible",
+                "icon_url": "https://relay.example.com/logo.png",
+                "models": ["gpt-image-2"]
+            }),
+            &json!(null),
+        )
+        .unwrap();
+        assert_eq!(saved["displayName"], "My Relay");
+        assert_eq!(saved["prefix"], "relay");
+        assert_eq!(saved["compatibleType"], "openai-compatible");
+        assert_eq!(saved["iconUrl"], "https://relay.example.com/logo.png");
     }
 }

@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.3.0 - 2026-12-24
+
+- Restored the **Blue & Purple** Studio theme (dark default + clean light mode), raised base text
+  to `16px/1.55`, expanded `main` to full fluid width (`overflow-x: clip`), made the left rail,
+  header, and right preview sticky during scroll, and removed `Loopback only` and `Local · Private`.
+- Added strict TypeScript client interactions (`native/studio/client/studio.ts`, compiled to
+  `native/studio/studio.js` via Node native type stripping, checked in CI by
+  `.github/workflows/studio-client.yml` with `tsc`, `oxlint`, and `oxfmt`):
+  - `godverify.com`-style directional dark↔light sweep (`rtl` Dark→Light, `ltr` Light→Dark).
+  - Sidebar search, collapsible groups, and `localStorage`-persisted pinned routes.
+  - Live `GET /ping` monitor flipping the header pill to pulsing amber `Connecting...`.
+  - Fullscreen magnifying-glass zoom/pan `<dialog>` lightbox in Library and Create.
+  - One-click Copy Path button on Library detail views.
+  - Compatible provider modal and `/models` import media filter toggle.
+- Rebuilt **Providers Hub (`/providers`)** and added **`/providers/<id>`** detail pages: strict
+  alphabetical (A→Z) sorting, precomputed `ProviderSummary` fixing `Google Gemini` / `Vertex` to
+  show true max resolution **`8K`** instead of `1K`, `+ Add OpenAI Compatible` and
+  `+ Add Anthropic Compatible` dialogs with public HTTPS `Icon URL` validation, and read-only
+  **`Import from /models`** discovery.
+- Added pure-Rust animated **GIF Maker** (`native/media/gif.rs`, `Numera-Gen gif` CLI,
+  `generate_media` `mode: "image-to-gif"`, and Studio `/library?tab=gif`) supporting multi-frame
+  sequences and spritesheets with zero new crates.
+- Updated catalog routes to **106 rows** (NovelAI V5 `effort`/Director controls, PixAI `tsubaki-inpaint`,
+  BFL FLUX 3.1/Tools, Venice `venice-multi-edit`/`venice-bg-remove`, Niji 8, Anima LoRA) and
+  added O(1) catalog lookup indices plus single-canonicalization Library rendering.
+- Removed obsolete `docs/9ROUTER.md`, `examples/9router-current.json`, and
+  `examples/simple-responses.env.example` (inlined the contract test fixture), scrubbed active
+  docs to `2.3.0`, and preserved exact 20 unified MCP tools.
+
 ## 2.2.0 - 2026-12-23
 
 - Redesigned Studio UI to match OmniRoute's Editions Obsidian + Copper design system (dark default

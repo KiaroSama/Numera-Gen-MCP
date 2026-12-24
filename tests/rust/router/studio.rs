@@ -210,11 +210,42 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("handoff?profile=revayat-comic", "lettered"),
         ("handoff?profile=comic-colorizer", "patch"),
         ("studio.css", "Instrument Sans"),
+        ("studio.js", "initThemeSweep"),
+        ("ping", "\"ok\":true"),
+        ("providers/google", "../provider-icon/google.svg"),
+        ("library?tab=gif", "Build an animated GIF"),
     ] {
         let page = b.get(route).await;
         assert!(page.contains(match_text), "{route}: expected {match_text}");
-        assert!(!page.contains("<script"));
+        let stripped = page
+            .replace("<script src=\"studio.js\" defer></script>", "")
+            .replace("<script src=\"../studio.js\" defer></script>", "");
+        assert!(
+            !stripped.contains("<script"),
+            "unexpected inline script in {route}"
+        );
+        if !matches!(route, "studio.css" | "studio.js" | "ping") {
+            assert!(!page.contains("Loopback only"), "obsolete pill in {route}");
+            assert!(
+                !page.contains("Local · Private"),
+                "obsolete pill in {route}"
+            );
+        }
     }
+    let providers_html = b.get("providers").await;
+    assert!(
+        providers_html.contains("8K"),
+        "Google Gemini 8K badge missing"
+    );
+    assert!(providers_html.contains("Add OpenAI Compatible"));
+    assert!(providers_html.contains("Add Anthropic Compatible"));
+    assert!(providers_html.contains("Icon URL"));
+    let grid = providers_html
+        .split("Provider directory (A–Z)")
+        .nth(1)
+        .expect("provider grid missing");
+    assert!(grid.find("Adobe").unwrap() < grid.find("Google").unwrap());
+    assert!(grid.find("Google").unwrap() < grid.find("OpenAI").unwrap());
     assert_eq!(
         b.request("logo.png").send().await.unwrap().headers()[header::CONTENT_TYPE],
         "image/png"

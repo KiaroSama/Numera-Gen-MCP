@@ -539,3 +539,6 @@ mod studio_cov;
 
 #[path = "usage_costs/pricing_cov.rs"]
 mod pricing_cov;
+
+#[path = "usage_costs/v23_cov.rs"]
+mod v23_cov;

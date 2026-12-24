@@ -213,6 +213,17 @@
             ]
           },
           "provider": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "prefix": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "compatibleType": {
+            "type": "string",
+            "enum": ["openai-compatible", "anthropic-compatible"]
+          },
+          "iconUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512
+          },
           "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
           "location": { "type": "string", "minLength": 1, "maxLength": 50 },
           "clientId": { "type": "string", "minLength": 1, "maxLength": 128 },

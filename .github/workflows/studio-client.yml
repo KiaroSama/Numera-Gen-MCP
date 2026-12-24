@@ -1,0 +1,44 @@
+name: Studio Client
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/studio/client/**"
+      - "native/studio/studio.js"
+      - ".github/workflows/studio-client.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-client-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, Oxlint, Oxfmt, and Bundle Parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/studio/client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Install pnpm and client devDependencies
+        run: |
+          corepack enable pnpm
+          pnpm install --no-frozen-lockfile
+      - name: Run typecheck, oxlint, oxfmt, and bundle parity
+        run: |
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run fmt:check
+          pnpm run check:bundle

@@ -1,6 +1,6 @@
 # Configuration
 
-Numera Gen `2.2.0` stores managed configuration at `<installation-root>/config/router.json` with
+Numera Gen `2.3.0` stores managed configuration at `<installation-root>/config/router.json` with
 encrypted secrets under `config/credentials/` (`secretDpapiFile` on Windows, owner-only `0600`
 `secretFile` on Linux, or `secretEnv`). Legacy `.env` files remain readable during migration.
 
@@ -38,7 +38,7 @@ contract; no Node runtime, dotenv dependency or process environment mutation is 
 - API_ENDPOINT: any valid HTTP(S) API prefix, including hosted/custom deployment paths. Do not append
   /images/generations or /responses. No fixed localhost address or port is assumed.
 - API_KEY: private nonempty key, without newline/NUL. Quotes are useful for values containing # or spaces.
-- PROFILE: openai-images (default), omniroute, 9router, openai-responses, gemini,
+- PROFILE: openai-images (default), omniroute, openai-responses, gemini,
   gemini-interactions, openrouter-images or fal. Gemini uses x-goog-api-key; fal uses Authorization: Key;
   other compact profiles use bearer auth.
 - ORCHESTRATION_MODEL: required only for openai-responses, separate from the image model.
@@ -73,7 +73,7 @@ API keys cannot contain newlines. No raw tools arrays or hidden extra submission
 
 Plaintext keys are not encrypted: keep .env ignored, out of archives/packages/sync, private0600 on
 Linux and current-user ACL on Windows. Outputs/state/logs/inputs sit beside the selected file,
-independent of the caller CWD. [Responses example](../examples/simple-responses.env.example).
+independent of the caller CWD.
 
 ## Save without restarting
 

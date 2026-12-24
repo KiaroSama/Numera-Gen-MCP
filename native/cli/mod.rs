@@ -1,3 +1,4 @@
+pub mod gif;
 pub mod http_settings;
 pub mod maintenance;
 pub mod menu;

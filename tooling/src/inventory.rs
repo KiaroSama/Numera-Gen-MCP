@@ -167,6 +167,15 @@ fn is_allowed_root_launcher(path: &str) -> bool {
     matches!(path, "Run.ps1" | "run.sh" | "Install-NumeraGenCommand.ps1")
 }
 
+fn is_allowed_studio_client(path: &str) -> bool {
+    matches!(
+        path,
+        "native/studio/studio.js"
+            | "native/studio/client/studio.ts"
+            | "native/studio/client/oxlint.config.ts"
+    )
+}
+
 pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
     let hashes = tooling_hashes(manifest)?;
     let expected = hashes.keys().map(String::as_str).collect::<BTreeSet<_>>();
@@ -175,6 +184,7 @@ pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
         .filter(|path| {
             !is_allowed_comfy_node(path)
                 && !is_allowed_root_launcher(path)
+                && !is_allowed_studio_client(path)
                 && Path::new(path)
                     .extension()
                     .and_then(|value| value.to_str())
@@ -206,7 +216,9 @@ pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
 pub fn validate_source(name: &str, bytes: &[u8]) -> io::Result<()> {
     let text = std::str::from_utf8(bytes).map_err(|_| fail("Source must be strict UTF-8."))?;
     let extension = Path::new(name).extension().and_then(|value| value.to_str());
-    if matches!(extension, Some("rs" | "py" | "mjs" | "ps1")) && text.lines().count() > 800 {
+    if matches!(extension, Some("rs" | "py" | "mjs" | "ps1" | "ts" | "js"))
+        && text.lines().count() > 800
+    {
         return Err(fail("Source exceeds 800 lines."));
     }
     Ok(())
@@ -282,6 +294,7 @@ pub fn check(context: &Context, retired: bool) -> io::Result<()> {
         if retired
             && !is_allowed_comfy_node(name)
             && !is_allowed_root_launcher(name)
+            && !is_allowed_studio_client(name)
             && matches!(
                 extension,
                 "py" | "mjs" | "js" | "ts" | "cjs" | "ps1" | "psm1" | "cmd" | "bat" | "sh" | "bash"
@@ -293,7 +306,17 @@ pub fn check(context: &Context, retired: bool) -> io::Result<()> {
         }
         if matches!(
             extension,
-            "rs" | "py" | "mjs" | "ps1" | "json" | "jsonl" | "md" | "yml" | "yaml" | "toml"
+            "rs" | "py"
+                | "mjs"
+                | "ps1"
+                | "ts"
+                | "js"
+                | "json"
+                | "jsonl"
+                | "md"
+                | "yml"
+                | "yaml"
+                | "toml"
         ) {
             validate_source(name, &fs::read(context.relative(name)?)?)?;
             checked += 1;

@@ -105,8 +105,51 @@ fn explicit_native_json_generation_fields_preserve_references_masks_and_reject_u
         "unsupported_parameter"
     );
     // 9router 0.5.116 retains inlineData; opt in only for the inspected version and model.
-    let config: Value =
-        serde_json::from_str(include_str!("../../examples/9router-current.json")).unwrap();
+    let config: Value = json!({
+        "schemaVersion": 1,
+        "defaultConnection": "nine-router-current",
+        "outputDir": "C:/projects/numera-gen-mcp/outputs",
+        "stateDir": "C:/projects/numera-gen-mcp/state",
+        "logging": {
+            "directory": "C:/projects/numera-gen-mcp/logs",
+            "level": "INFO",
+            "logPrompts": false
+        },
+        "files": {
+            "allowedInputRoots": ["C:/projects/numera-gen-mcp/inputs"]
+        },
+        "connections": {
+            "nine-router-current": {
+                "adapter": "openai-images",
+                "gateway": "9router",
+                "gatewayVersion": "0.5.116",
+                "baseUrl": "http://127.0.0.1:20128/v1",
+                "baseUrlMode": "api-prefix",
+                "auth": {
+                    "type": "bearer",
+                    "secretEnv": "NINEROUTER_API_KEY",
+                    "origin": "http://127.0.0.1:20128"
+                },
+                "defaultModel": "antigravity/gemini-3.1-flash-image",
+                "edit": {
+                    "mode": "generation",
+                    "encoding": "images",
+                    "maxReferences": 10,
+                    "masks": false
+                },
+                "modelOverrides": {
+                    "antigravity/gemini-3.1-flash-image": {
+                        "defaults": {},
+                        "capabilities": { "image_to_image": "supported", "masks": "unsupported" },
+                        "maxReferences": 10,
+                        "maxCount": 1,
+                        "supportedParameters": ["size"],
+                        "evidence": "https://github.com/decolua/9router/blob/1339107e624d1ab150c6a0c2c2ee22caa7e9db2f/open-sse/executors/antigravity.js"
+                    }
+                }
+            }
+        }
+    });
     let current = &config["connections"]["nine-router-current"];
     let model = current["defaultModel"].as_js_string().unwrap();
     let mut request = request.clone();

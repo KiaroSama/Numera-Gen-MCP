@@ -1,0 +1,245 @@
+//! Read-only model discovery (`GET /models`) for OpenAI-compatible and Anthropic-compatible connections.
+use crate::{
+    config::PinnedConnection,
+    error::{NumeraError, Result},
+    http::api::{self, Body, Operation},
+    router::catalog::invalid,
+};
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiscoveredModel {
+    pub id: String,
+    pub display_name: String,
+    pub is_media: bool,
+    pub modality: &'static str,
+}
+
+const MEDIA_TOKENS: &[&str] = &[
+    "image",
+    "img",
+    "imagen",
+    "flux",
+    "dall-e",
+    "dalle",
+    "sdxl",
+    "stable-diffusion",
+    "diffusion",
+    "recraft",
+    "ideogram",
+    "midjourney",
+    "niji",
+    "seedream",
+    "seededit",
+    "qwen-image",
+    "hidream",
+    "chroma",
+    "kontext",
+    "bagel",
+    "video",
+    "sora",
+    "veo",
+    "kling",
+    "wan",
+    "hailuo",
+    "minimax",
+    "runway",
+    "luma",
+    "pika",
+    "hunyuan",
+    "audio",
+    "tts",
+    "speech",
+    "voice",
+    "music",
+    "suno",
+    "udio",
+    "lyria",
+    "whisper",
+    "elevenlabs",
+    "3d",
+    "meshy",
+    "tripo",
+    "rodin",
+    "trellis",
+    "nanobanana",
+    "nano-banana",
+    "banana",
+    "gpt-image",
+    "grok-2-image",
+    "anima",
+    "nai-diffusion",
+    "pixai",
+    "tsubaki",
+    "haruka",
+    "inpaint",
+    "upscale",
+    "outpaint",
+    "bg-remove",
+    "rembg",
+    "erase",
+];
+
+/// Classifies a remote model ID so the import modal can highlight image/video/audio/3D models.
+pub fn classify_modality(id: &str) -> &'static str {
+    let low = id.to_ascii_lowercase();
+    if [
+        "video", "sora", "veo", "kling", "wan", "hailuo", "runway", "luma", "pika", "hunyuan",
+    ]
+    .iter()
+    .any(|t| low.contains(t))
+    {
+        "video"
+    } else if [
+        "audio",
+        "tts",
+        "speech",
+        "voice",
+        "music",
+        "suno",
+        "udio",
+        "lyria",
+        "whisper",
+        "elevenlabs",
+    ]
+    .iter()
+    .any(|t| low.contains(t))
+    {
+        "audio"
+    } else if ["3d", "meshy", "tripo", "rodin", "trellis"]
+        .iter()
+        .any(|t| low.contains(t))
+    {
+        "3d"
+    } else if MEDIA_TOKENS.iter().any(|t| low.contains(t)) {
+        "image"
+    } else {
+        "other"
+    }
+}
+
+pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
+    let items = payload
+        .as_array()
+        .or_else(|| payload["data"].as_array())
+        .or_else(|| payload["models"].as_array());
+    let Some(list) = items else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(list.len());
+    let mut seen = std::collections::HashSet::new();
+    for entry in list {
+        let raw_id = entry["id"]
+            .as_str()
+            .or_else(|| entry["model_id"].as_str())
+            .or_else(|| entry["name"].as_str())
+            .or_else(|| entry.as_str());
+        let Some(raw) = raw_id else { continue };
+        let id = raw.strip_prefix("models/").unwrap_or(raw).trim();
+        if id.is_empty()
+            || id.len() > 300
+            || id.chars().any(char::is_control)
+            || !seen.insert(id.to_owned())
+        {
+            continue;
+        }
+        let display_name = entry["display_name"]
+            .as_str()
+            .or_else(|| entry["name"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(id)
+            .chars()
+            .take(120)
+            .collect();
+        let modality = classify_modality(id);
+        let is_media = modality != "other";
+        out.push(DiscoveredModel {
+            id: id.to_owned(),
+            display_name,
+            is_media,
+            modality,
+        });
+    }
+    // Sort media models first, then alphabetically.
+    out.sort_by(|a, b| {
+        b.is_media
+            .cmp(&a.is_media)
+            .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+    });
+    out
+}
+
+/// Fetches models from an OpenAI-compatible or Anthropic-compatible connection using only GET.
+pub async fn fetch_models(
+    pin: &PinnedConnection,
+    cancel: &CancellationToken,
+) -> Result<Vec<DiscoveredModel>> {
+    let c = pin.value();
+    if c["adapter"] == "comfyui" {
+        return Err(invalid(
+            "ComfyUI uses local workflow graphs instead of /models.",
+        ));
+    }
+    let prefix = if c["adapter"] == "generator" {
+        ""
+    } else {
+        crate::services::discovery::prefix(c)
+    };
+    let response = api::json_with_proxy(
+        c,
+        &pin.headers(),
+        pin.proxy_auth(),
+        Operation {
+            operation: "models",
+            prefix,
+            method: Method::GET,
+            body: Body::Empty,
+            query: None,
+        },
+        cancel,
+    )
+    .await
+    .map_err(|_| {
+        NumeraError::new(
+            "probe_failed",
+            "Could not fetch /models from this provider.",
+        )
+    })?
+    .to_serde()?;
+    Ok(parse_model_list(&response))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_sorts_and_classifies_media_models() {
+        let payload = json!({
+            "data": [
+                {"id": "gpt-4o-mini"},
+                {"id": "black-forest-labs/flux-3.1-image"},
+                {"id": "models/veo-3-video"},
+                {"id": "elevenlabs-tts-v2"},
+                {"id": "meshy-5-3d"},
+                {"id": "gpt-image-2"},
+                {"id": "gpt-image-2"},
+                {"id": "bad\nid"}
+            ]
+        });
+        let list = parse_model_list(&payload);
+        assert_eq!(list.len(), 6);
+        assert!(list[0].is_media);
+        assert_eq!(list.last().unwrap().id, "gpt-4o-mini");
+        assert!(!list.last().unwrap().is_media);
+        assert_eq!(classify_modality("veo-3-video"), "video");
+        assert_eq!(classify_modality("elevenlabs-tts-v2"), "audio");
+        assert_eq!(classify_modality("meshy-5-3d"), "3d");
+        assert_eq!(classify_modality("gpt-image-2"), "image");
+        assert_eq!(classify_modality("llama-3.3-70b"), "other");
+    }
+}

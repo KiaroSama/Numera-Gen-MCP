@@ -173,6 +173,16 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("image/generate", obj))
         }
         "venice-edit" => {
+            if id == "venice-bg-remove" {
+                let images = input.images()?;
+                obj["image"] = json!(images[0]);
+                return Ok(Operation::new("image/background-remove", obj));
+            }
+            if id == "venice-multi-edit" {
+                let images = input.images()?;
+                obj["images"] = json!(images);
+                return Ok(Operation::new("image/multi-edit", obj));
+            }
             let images = input.images()?;
             if images.len() == 1 {
                 obj["model"] = json!(id);
@@ -199,6 +209,14 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("image/upscale", obj))
         }
         "pixai-image" => {
+            if id == "tsubaki-inpaint" {
+                let img = input.one(Kind::Image, &["image", "base"])?;
+                obj["image"] = json!(img.url);
+                if let Some(mask) = input.refs.iter().find(|r| r.role == "mask") {
+                    obj["mask"] = json!(mask.url);
+                }
+                return Ok(Operation::new("image/inpaint", obj));
+            }
             obj["modelVersionId"] = json!(id);
             if obj.get("batchSize").is_none() {
                 obj["batchSize"] = json!(1);

@@ -43,6 +43,17 @@ impl Studio {
             "home" => self.home_page().await,
             "create" => self.composer(q, None).await,
             "providers" => self.providers_page(q),
+            r if r.starts_with("providers/") && r.len() > "providers/".len() => {
+                let id = &r["providers/".len()..];
+                if id.contains('/')
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                {
+                    return Err(invalid("Invalid provider identifier."));
+                }
+                Box::pin(self.provider_detail(id, None, None)).await
+            }
             "models" => self.catalog_page(q),
             "connections" => self.connections().await,
             "relay" => self.relay_page(q),

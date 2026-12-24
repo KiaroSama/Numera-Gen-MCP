@@ -1,0 +1,21 @@
+{
+  "name": "numera-studio-client",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});fs.writeFileSync('../studio.js',js,'utf8');})\"",
+    "check:bundle": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});if(fs.readFileSync('../studio.js','utf8')!==js){throw new Error('studio.js is out of sync with studio.ts');}})\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "fmt": "oxfmt --write studio.ts oxlint.config.ts",
+    "fmt:check": "oxfmt --check studio.ts oxlint.config.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "latest",
+    "oxfmt": "latest",
+    "oxlint": "latest",
+    "tsrs": "latest",
+    "typescript": "latest"
+  }
+}

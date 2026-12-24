@@ -4,6 +4,7 @@ mod fal_contract;
 pub mod fal_dynamic;
 mod fal_extended;
 mod fal_input;
+pub mod gif;
 mod glb;
 mod inspect;
 mod mp4;

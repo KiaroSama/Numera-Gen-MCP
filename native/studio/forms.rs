@@ -17,6 +17,7 @@ pub struct Form {
     pub files: Vec<Value>,
     pub secret: Option<Secret>,
     pub chosen: Vec<String>,
+    pub multi: Vec<(String, String)>,
 }
 
 fn bad() -> crate::error::NumeraError {
@@ -44,6 +45,11 @@ impl Form {
                 return Err(bad());
             }
             self.chosen.push(value);
+        } else if matches!(key, "frame_id" | "import_model") {
+            if self.multi.len() >= 200 || value.len() > 300 {
+                return Err(bad());
+            }
+            self.multi.push((key.to_owned(), value));
         } else if self.fields.insert(key.to_owned(), value).is_some() {
             return Err(bad());
         }
@@ -171,6 +177,13 @@ impl Form {
 
     pub fn get(&self, key: &str) -> &str {
         self.fields.get(key).map_or("", String::as_str)
+    }
+    pub fn list(&self, key: &str) -> Vec<&str> {
+        self.multi
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+            .collect()
     }
     pub fn opt(&self, key: &str) -> Option<&str> {
         let field = self.get(key).trim();

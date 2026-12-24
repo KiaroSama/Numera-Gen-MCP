@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod cloudflare_relay;
 pub mod fal_path;
 pub mod handoff;
+pub mod import_models;
 pub mod plan;
 pub mod probe;
 pub mod proxy;

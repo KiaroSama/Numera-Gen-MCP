@@ -8,7 +8,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.2.0](https://img.shields.io/badge/release-v2.2.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.2.0)
+[![Release v2.3.0](https://img.shields.io/badge/release-v2.3.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.3.0)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -28,6 +28,34 @@ server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on W
 `bin/Numera-Gen` on Linux). It connects your MCP hosts to explicitly selected image, video, audio,
 and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
 files, or falling back to a different model.
+
+## What changed in 2.3.0
+
+- **Blue & Purple Studio UI with full-width layout:** restored the v2.1 + logo Blue & Purple
+  palette (dark default plus clean light mode), raised base typography to `16px/1.55`, widened
+  workspace pages across ultrawide screens, and kept the left rail, header, and right preview
+  sticky while scrolling. Removed redundant `Loopback only` and `Local · Private` badges.
+- **Directional theme sweep & live connection indicator:** clicking the Light/Dark toggle runs a
+  `godverify.com`-style directional sweep (`rtl` Dark→Light, `ltr` Light→Dark) with instant
+  reduced-motion fallback. Polling `GET /ping` flips the header pill to a pulsing amber
+  `Connecting...` badge whenever the launcher disconnects.
+- **OmniRoute-style Providers Hub & compatible gateways:** sorted all 32 catalog providers
+  alphabetically (A→Z) and fixed the `Google Gemini` / `Vertex` resolution badge bug so they show
+  **`8K`** instead of `1K`. Cards open `/providers/<id>` detail pages with connections, access
+  checks, models, and read-only **`Import from /models`** discovery. Added
+  `+ Add OpenAI Compatible` and `+ Add Anthropic Compatible` dialogs supporting custom HTTPS
+  `Icon URL` validation.
+- **Sidebar search, pinning, Library paths & fullscreen zoom:** added live sidebar filtering,
+  collapsible groups, `localStorage`-persisted pinned items, selectable full file paths with
+  one-click copy in Library details, and a fullscreen magnifying-glass zoom/pan lightbox.
+- **Pure-Rust Animated GIF Maker & expanded provider modes:** added local GIF89a encoding for
+  multi-frame sequences and spritesheets across Studio (`/library?tab=gif`), CLI
+  (`Numera-Gen gif`), and MCP (`generate_media` `mode: "image-to-gif"`). Updated catalog routes
+  for NovelAI V5, PixAI, BFL FLUX 3.1, Venice, Niji 8, and Anima LoRA (106 rows total).
+- **Strict TypeScript client & catalog speedups:** moved Studio interactions into strict
+  TypeScript (`native/studio/client/studio.ts`, compiled with Node native type stripping and
+  checked in CI via `tsc`, `oxlint`, and `oxfmt`), precomputed O(1) catalog indices and
+  `ProviderSummary` tiers, and canonicalized `outputDir` once per Library page render.
 
 ## What changed in 2.2.0
 
@@ -122,7 +150,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.2.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.3.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -197,7 +225,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.2.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.3.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,
@@ -233,6 +261,7 @@ Numera-Gen bridge [--config ABSOLUTE_PATH]
 Numera-Gen http [--config ABSOLUTE_PATH]
 Numera-Gen call TOOL [--config ABSOLUTE_PATH]
 Numera-Gen readiness [--config ABSOLUTE_PATH] [--connection NAME]
+Numera-Gen gif --outputs ID1,ID2 | --spritesheet ID --cols C --rows R [--fps 8] [--loop 0] [--width PX] [--config ABSOLUTE_PATH]
 Numera-Gen cloudflare-relay deploy --connection ID --account-id ID [--worker-name NAME] [--custom-domain HOST] [--zone-id ID] [--token-env VAR]
 Numera-Gen cloudflare-relay set-domain --connection ID --domain HOST_OR_URL [--config ABSOLUTE_PATH]
 Numera-Gen cloudflare-relay check --connection ID [--config ABSOLUTE_PATH]

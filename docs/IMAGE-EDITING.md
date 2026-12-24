@@ -46,7 +46,7 @@ explicit mask are mutually exclusive. Region editing/translation requires edit_i
 The selected route must actually accept masks; unsupported routes fail before paid submission.
 A mask is the provider's edit boundary, not a guarantee it preserves every outside pixel. Native Gemini
 references can support whole-image editing/translation but this adapter has no native mask contract.
-Known OmniRoute/9router Antigravity image-input forwarding limitations still apply; no silent fallback.
+Known gateway Antigravity image-input forwarding limitations still apply; no silent fallback.
 
 ## Remove an authorized watermark
 

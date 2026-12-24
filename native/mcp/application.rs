@@ -504,6 +504,48 @@ impl Application {
                 .await
             }
             "generate_media" | "confirm_test" => {
+                if name == "generate_media" && args["mode"] == "image-to-gif" {
+                    let typed_args: serde_json::Value = crate::router::typed(&args)?;
+                    let params = &typed_args["parameters"];
+                    let refs = typed_args["references"].as_array().ok_or_else(invalid)?;
+                    let mut ids = Vec::with_capacity(refs.len());
+                    for r in refs {
+                        if r["kind"] != "image" {
+                            return Err(invalid());
+                        }
+                        let oid = r["output_id"].as_str().ok_or_else(invalid)?;
+                        if uuid::Uuid::parse_str(oid).is_err() {
+                            return Err(invalid());
+                        }
+                        ids.push(oid.to_owned());
+                    }
+                    let cols = params["columns"].as_u64().map(|v| v as u32);
+                    let rows = params["rows"].as_u64().map(|v| v as u32);
+                    let sheet = match (cols, rows) {
+                        (Some(c), Some(r)) => Some((c, r)),
+                        (None, None) => None,
+                        _ => return Err(invalid()),
+                    };
+                    let fps = params["fps"]
+                        .as_u64()
+                        .unwrap_or(crate::media::gif::DEFAULT_FPS as u64)
+                        as u16;
+                    let loop_count = params["loop_count"].as_u64().unwrap_or(0) as u16;
+                    let max_width = params["max_width"].as_u64().map(|v| v as u32);
+                    let built = {
+                        let mut store = locked(&self.store)?;
+                        crate::cli::gif::build_and_save(
+                            &config.value,
+                            &mut store,
+                            &ids,
+                            sheet,
+                            fps,
+                            loop_count,
+                            max_width,
+                        )?
+                    };
+                    return crate::compat::value::Value::from_serde(&built);
+                }
                 let receipt = if name == "confirm_test" {
                     let (request, identity) =
                         crate::router::probe::consume(&generation, &crate::router::typed(&args)?)?;

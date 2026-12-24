@@ -16,7 +16,7 @@ exact commit's automatic CI and [test results](TEST-RESULTS.md) for measured evi
 | Capabilities, defaults, model limits, conflicts and unsupported settings | `tests/rust/model_policy.rs`, `policy_acceptance.rs`, `reference_requirements_acceptance.rs` |
 | Native adapter method, path, headers, body and exact model/prompt forwarding | `tests/rust/adapters.rs`, `provider_wire_contracts.rs`, `generation_contracts.rs` |
 | Multipart/JSON references, masks, translation and native editing | `tests/rust/multipart.rs`, `reference_preflight_acceptance.rs`, `image_editing_acceptance.rs` |
-| Version-scoped 9router reference forwarding and cardinality | `tests/rust/image_route_contracts.rs`, `examples/9router-current.json`, [upstream review](REFERENCES.md) |
+| Legacy gateway reference forwarding and cardinality | `tests/rust/image_route_contracts.rs`, [upstream review](REFERENCES.md) |
 | Binary, Responses, Interactions and bounded SSE/error/preview handling | `tests/rust/streams.rs`, `streams_acceptance.rs`, `normalization_acceptance.rs` |
 | PNG/JPEG/WebP originals, Base64 limits, pixels, alpha, masks and paths | `tests/rust/images.rs`, `editing.rs`, `output_requirements.rs`, `native/files/paths_races.rs` |
 | Atomic outputs, partial success, deviations, hashes and publication faults | `tests/rust/publication_contracts.rs`, `publication_recovery_acceptance.rs`, `persistence_fault_acceptance.rs` |

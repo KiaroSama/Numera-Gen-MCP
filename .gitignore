@@ -89,3 +89,4 @@ __pycache__/
 !/.env.example
 
 /.ruff_cache/
+/native/studio/client/node_modules/

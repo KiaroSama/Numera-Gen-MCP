@@ -90,7 +90,8 @@ pub fn canonical_id(id: &str) -> &'static str {
 /// Renders a crisp brand icon tile (`<span class="prov-icon"><img ...></span>`).
 pub fn badge(provider_id: &str, size_class: &str, alt: &str) -> Html {
     let cid = canonical_id(provider_id);
-    let src = format!("provider-icon/{cid}.svg");
+    let base = super::current_base();
+    let src = format!("{base}provider-icon/{cid}.svg");
     let cls = format!("prov-icon {size_class}");
     html! {
         span class=(cls) data-provider=(cid) {

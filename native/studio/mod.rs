@@ -1,6 +1,7 @@
 //! Local Studio. The CLI prints a single-use entry link. Every other route needs the
 //! session cookie, and every write needs the same origin and a separate form token.
 mod actions;
+mod actions_ext;
 mod compose;
 mod compose_controls;
 mod dashboard;
@@ -8,6 +9,7 @@ mod forms;
 mod gallery;
 mod icons;
 mod pages;
+mod providers;
 mod relay;
 mod settings;
 mod shell;
@@ -15,10 +17,15 @@ mod usage;
 
 tokio::task_local! {
     pub(super) static THEME: &'static str;
+    pub(super) static BASE_PREFIX: &'static str;
 }
 
 pub(super) fn current_theme() -> &'static str {
     THEME.try_with(|t| *t).unwrap_or("dark")
+}
+
+pub(super) fn current_base() -> &'static str {
+    BASE_PREFIX.try_with(|b| *b).unwrap_or("")
 }
 
 use crate::{
@@ -55,6 +62,7 @@ use uuid::Uuid;
 
 type Reply = Response<Full<Bytes>>;
 const SHEET: &str = concat!(include_str!("font.css"), "\n", include_str!("studio.css"));
+const SCRIPT: &str = include_str!("studio.js");
 
 fn token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
@@ -243,6 +251,14 @@ impl Studio {
                     "text/css; charset=utf-8",
                     Bytes::from_static(SHEET.as_bytes()),
                 ),
+                "studio.js" => binary(
+                    "text/javascript; charset=utf-8",
+                    Bytes::from_static(SCRIPT.as_bytes()),
+                ),
+                "ping" => binary(
+                    "application/json; charset=utf-8",
+                    Bytes::from_static(b"{\"ok\":true}"),
+                ),
                 "logo.png" => binary("image/png", Bytes::from_static(crate::build_identity::LOGO)),
                 r if r.starts_with("provider-icon/") && r.ends_with(".svg") => {
                     let id = &r["provider-icon/".len()..r.len() - ".svg".len()];
@@ -277,13 +293,22 @@ impl Studio {
                     self.file(query.get("id"), route == "download", single(header::RANGE))
                 }
                 _ => {
+                    let base = if route.starts_with("providers/") {
+                        "../"
+                    } else {
+                        ""
+                    };
                     let rendered = THEME
-                        .scope(active_theme, self.screen(route, &query))
+                        .scope(
+                            active_theme,
+                            BASE_PREFIX.scope(base, Box::pin(self.screen(route, &query))),
+                        )
                         .await?;
                     with_theme_cookie(page(rendered))
                 }
             },
-            Method::POST if route == "action" => {
+            Method::POST if route == "action" || route == "providers/action" => {
+                let is_provider_route = route.starts_with("providers/");
                 if single(header::ORIGIN) != Some(&format!("http://{}", self.host))
                     || headers
                         .get("sec-fetch-site")
@@ -305,7 +330,13 @@ impl Studio {
                 if !same(form.get("csrf"), &self.csrf) {
                     return Ok(forbidden());
                 }
-                let rendered = THEME.scope(active_theme, self.handle_form(form)).await?;
+                let base = if is_provider_route { "../" } else { "" };
+                let rendered = THEME
+                    .scope(
+                        active_theme,
+                        BASE_PREFIX.scope(base, Box::pin(self.handle_form(form))),
+                    )
+                    .await?;
                 Ok(page(rendered))
             }
             _ => Ok(empty(StatusCode::METHOD_NOT_ALLOWED)),
@@ -316,7 +347,7 @@ impl Studio {
         self: Arc<Self>,
         req: Request<Incoming>,
     ) -> std::result::Result<Reply, Infallible> {
-        let mut response = match self.handle(req).await {
+        let mut response = match Box::pin(self.handle(req)).await {
             Ok(r) => r,
             Err(error) => {
                 self.app.logger.log(
@@ -356,7 +387,7 @@ impl Studio {
             "permissions-policy",
             HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
         );
-        h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; style-src 'self'; font-src data:; img-src 'self' data:; media-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
+        h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src data:; img-src 'self' https: data:; media-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"));
         Ok(response)
     }
 

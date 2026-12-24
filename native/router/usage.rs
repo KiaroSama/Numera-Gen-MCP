@@ -359,14 +359,7 @@ pub fn resolve_actual_cost(
 }
 
 pub fn lookup_catalog_model(model_id: &str) -> Option<&'static Model> {
-    let cat = catalog::get().ok()?;
-    let trimmed = model_id.trim();
-    cat.all().find(|m| m.id == trimmed).or_else(|| {
-        let stripped = trimmed.split_once('/').map(|(_, r)| r).unwrap_or(trimmed);
-        cat.all().find(|m| {
-            m.id.eq_ignore_ascii_case(stripped) || m.id.ends_with(&format!("/{stripped}"))
-        })
-    })
+    catalog::get().ok()?.find_any(model_id)
 }
 
 pub fn summarize_usage(

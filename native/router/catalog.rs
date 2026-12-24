@@ -2,9 +2,93 @@
 use crate::error::{NumeraError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::OnceLock,
+};
 
-pub const CHECKED: &str = "2026-12-22";
+pub const CHECKED: &str = "2026-12-24";
+
+#[derive(Debug, Clone)]
+pub struct ProviderSummary {
+    pub model_count: usize,
+    pub outputs: BTreeSet<String>,
+    pub max_tier: Option<String>,
+    pub has_api: bool,
+    pub has_local: bool,
+}
+
+/// Rank resolution/size strings so badges always display the true maximum tier (e.g. 8K over 1K).
+pub fn resolution_rank(tier: &str) -> u32 {
+    let t = tier.trim().to_ascii_lowercase();
+    if t.contains("8k") || t.contains("4320") {
+        8000
+    } else if t.contains("4k") || t.contains("2160") {
+        4000
+    } else if t.contains("3.5k") {
+        3500
+    } else if t.contains("2.5k") {
+        2500
+    } else if t.contains("2k") || t.contains("1440") || t.contains("2048") {
+        2000
+    } else if t.contains("1.5k") || t.contains("1536") {
+        1500
+    } else if t.contains("1080") || t == "fhd" {
+        1080
+    } else if t.contains("1k") || t.contains("1024") {
+        1024
+    } else if t.contains("768") {
+        768
+    } else if t.contains("720") || t == "hd" {
+        720
+    } else if t.contains("540") {
+        540
+    } else if t.contains("512") {
+        512
+    } else if t.contains("480") {
+        480
+    } else if t.contains("360") {
+        360
+    } else if let Some(mp) = t.strip_suffix("mp").and_then(|s| s.parse::<f64>().ok()) {
+        (mp * 600.0) as u32
+    } else if let Some(mult) = t.strip_suffix('x').and_then(|s| s.parse::<u32>().ok()) {
+        mult * 100
+    } else if let Some((w, h)) = t.split_once('x') {
+        w.parse::<u32>()
+            .ok()
+            .zip(h.parse::<u32>().ok())
+            .map_or(0, |(a, b)| a.max(b))
+    } else {
+        t.trim_end_matches("px").parse::<u32>().unwrap_or(0)
+    }
+}
+
+fn best_model_tier(model: &Model) -> Option<String> {
+    let mut best: Option<(u32, String)> = None;
+    let mut consider = |s: &str| {
+        if s.eq_ignore_ascii_case("auto") || s.trim().is_empty() {
+            return;
+        }
+        let rank = resolution_rank(s);
+        if rank > 0 && best.as_ref().is_none_or(|(r, _)| rank > *r) {
+            best = Some((rank, s.to_owned()));
+        }
+    };
+    if let Some(arr) = model.limits["resolutions"].as_array() {
+        for v in arr.iter().filter_map(Value::as_str) {
+            consider(v);
+        }
+    }
+    if let Some(arr) = model.limits["sizes"].as_array() {
+        for v in arr.iter().filter_map(Value::as_str) {
+            consider(v);
+        }
+    }
+    if let Some(side) = model.limits["max_side"].as_u64() {
+        consider(&format!("{side}px"));
+    }
+    best.map(|(_, s)| s)
+}
 
 #[derive(Deserialize, Serialize, Debug)]
 pub struct Provider {
@@ -86,6 +170,9 @@ pub fn invalid(message: &str) -> NumeraError {
 pub struct Catalog {
     pub providers: Vec<Provider>,
     models: BTreeMap<String, BTreeMap<String, Model>>,
+    summaries: HashMap<String, ProviderSummary>,
+    by_exact_id: HashMap<String, (String, String)>,
+    by_tail_lower: HashMap<String, (String, String)>,
 }
 
 impl Catalog {
@@ -96,8 +183,14 @@ impl Catalog {
                 "The installed model catalog is invalid.",
             )
         };
-        let providers: Vec<Provider> =
+        let mut providers: Vec<Provider> =
             serde_json::from_str(include_str!("catalog/providers.json")).map_err(|_| broken())?;
+        // Always sort providers strictly alphabetically by display name.
+        providers.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        });
         let mut models = BTreeMap::new();
         for provider in &providers {
             if provider.id.is_empty()
@@ -115,6 +208,9 @@ impl Catalog {
             ("openrouter", include_str!("catalog/openrouter.jsonl")),
         ] {
             for line in source.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
                 let mut row: Model = serde_json::from_str(line).map_err(|_| broken())?;
                 if !prefix.is_empty() {
                     row.provider = prefix.into();
@@ -128,7 +224,87 @@ impl Catalog {
                 }
             }
         }
-        Ok(Self { providers, models })
+        // Precompute O(1) lookup indices and true max-resolution ProviderSummaries once at startup.
+        let mut summaries = HashMap::with_capacity(providers.len());
+        let mut by_exact_id = HashMap::with_capacity(1200);
+        let mut by_tail_lower = HashMap::with_capacity(1200);
+        for provider in &providers {
+            let mut outputs = BTreeSet::new();
+            let mut best_tier: Option<(u32, String)> = None;
+            let mut has_api = false;
+            let mut has_local = false;
+            let mut count = 0usize;
+            if let Some(group) = models.get(&provider.id) {
+                for model in group.values() {
+                    count += 1;
+                    for out in model.outputs() {
+                        outputs.insert(out.to_owned());
+                    }
+                    match model.availability() {
+                        "api" => has_api = true,
+                        "local_workflow" => has_local = true,
+                        _ => {}
+                    }
+                    if let Some(tier) = best_model_tier(model) {
+                        let rank = resolution_rank(&tier);
+                        if best_tier.as_ref().is_none_or(|(r, _)| rank > *r) {
+                            best_tier = Some((rank, tier));
+                        }
+                    }
+                    let key_pair = (provider.id.clone(), model.id.clone());
+                    by_exact_id
+                        .entry(model.id.clone())
+                        .or_insert_with(|| key_pair.clone());
+                    let low = model.id.to_ascii_lowercase();
+                    by_tail_lower
+                        .entry(low.clone())
+                        .or_insert_with(|| key_pair.clone());
+                    if let Some((_, tail)) = low.rsplit_once('/') {
+                        by_tail_lower
+                            .entry(tail.to_owned())
+                            .or_insert_with(|| key_pair);
+                    }
+                }
+            }
+            summaries.insert(
+                provider.id.clone(),
+                ProviderSummary {
+                    model_count: count,
+                    outputs,
+                    max_tier: best_tier.map(|(_, s)| s),
+                    has_api,
+                    has_local,
+                },
+            );
+        }
+        Ok(Self {
+            providers,
+            models,
+            summaries,
+            by_exact_id,
+            by_tail_lower,
+        })
+    }
+
+    pub fn summary(&self, id: &str) -> Option<&ProviderSummary> {
+        self.summaries.get(id)
+    }
+
+    /// O(1) lookup by exact ID, stripped gateway prefix, or tail slug.
+    pub fn find_any(&self, model_id: &str) -> Option<&Model> {
+        let trimmed = model_id.trim();
+        if let Some((p, m)) = self.by_exact_id.get(trimmed) {
+            return self.models.get(p).and_then(|g| g.get(m));
+        }
+        let low = trimmed.to_ascii_lowercase();
+        let stripped = low.split_once('/').map_or(low.as_str(), |(_, r)| r);
+        let tail = low.rsplit_once('/').map_or(low.as_str(), |(_, r)| r);
+        for candidate in [low.as_str(), stripped, tail] {
+            if let Some((p, m)) = self.by_tail_lower.get(candidate) {
+                return self.models.get(p).and_then(|g| g.get(m));
+            }
+        }
+        None
     }
 
     pub fn provider(&self, id: &str) -> Result<&Provider> {
@@ -324,6 +500,40 @@ mod tests {
                 }
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn providers_sorted_alphabetically_with_true_max_tier_and_fast_lookup() -> Result<()> {
+        let cat = get()?;
+        let names: Vec<String> = cat
+            .providers
+            .iter()
+            .map(|p| p.name.to_ascii_lowercase())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted, "providers must be strictly sorted A-Z");
+        assert!(resolution_rank("8K") > resolution_rank("4K"));
+        assert!(resolution_rank("4K") > resolution_rank("2K"));
+        assert!(resolution_rank("2K") > resolution_rank("1K"));
+        assert_eq!(
+            cat.summary("google").and_then(|s| s.max_tier.as_deref()),
+            Some("8K")
+        );
+        assert_eq!(
+            cat.summary("vertex").and_then(|s| s.max_tier.as_deref()),
+            Some("8K")
+        );
+        assert_eq!(
+            cat.summary("venice")
+                .and_then(|s| s.max_tier.as_deref())
+                .map(resolution_rank),
+            Some(4000)
+        );
+        assert!(cat.find_any("openai/gpt-image-2").is_some());
+        assert!(cat.find_any("gpt-image-2").is_some());
+        assert!(cat.find_any("nonexistent-model-xyz").is_none());
         Ok(())
     }
 }

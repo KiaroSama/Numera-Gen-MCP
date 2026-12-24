@@ -12,6 +12,61 @@ static ADVANCED: OnceLock<std::result::Result<serde_json::Value, crate::error::N
 static SIMPLE: OnceLock<std::result::Result<serde_json::Value, crate::error::NumeraError>> =
     OnceLock::new();
 
+/// Validates an optional user-supplied provider icon URL: strict public HTTPS only.
+pub fn check_icon_url(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 512
+        || trimmed.chars().any(char::is_control)
+        || trimmed.contains(' ')
+    {
+        return Err(invalid("Enter a valid public HTTPS icon URL."));
+    }
+    let u = Url::parse(trimmed).map_err(|_| invalid("Enter a valid HTTPS icon URL."))?;
+    let host = u
+        .host_str()
+        .ok_or_else(|| invalid("Icon URL must include a hostname."))?;
+    let lower = host.to_ascii_lowercase();
+    if u.scheme() != "https"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.fragment().is_some()
+        || lower == "localhost"
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+    {
+        return Err(invalid("Icon URL must use a public HTTPS address."));
+    }
+    if let Ok(ip) = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .parse::<std::net::IpAddr>()
+    {
+        let blocked = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || v6.is_unique_local()
+                    || v6.is_unicast_link_local()
+            }
+        };
+        if blocked {
+            return Err(invalid(
+                "Icon URL cannot point to a private or loopback IP.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn default_and_validate(value: &mut Value, simple: bool) -> Result<()> {
     let cached = if simple { &SIMPLE } else { &ADVANCED };
     let schema = cached

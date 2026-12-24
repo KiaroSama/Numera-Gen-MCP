@@ -21,7 +21,7 @@ not rewritten by this rebrand. Typed media declarations are additive, not univer
 
 Protocol compatibility is not a measured percentage of all models. Model names do not prove support.
 Every live connection/model/account/size/input mode must be verified separately. The published baseline
-and resumed acceptance additions have separate offline evidence. Compact config covers generic Images, explicit OmniRoute/9router and Responses with a separate
+and resumed acceptance additions have separate offline evidence. Compact config covers generic Images, explicit OmniRoute and Responses with a separate
 orchestration_model; other native protocols use advanced config. Linux do not require
 DPAPI. Version 0.4.0 removes macOS; the hosted matrix covers Windows and Linux x64/ARM64.
 Exact versions, coverage and remaining live limitations belong in TEST-RESULTS.md.
@@ -35,7 +35,7 @@ the separately repaired gateway still has no verified successful Pro generation.
 | ---------------------- | ------------------------------------ | ------------------------------------------- | --------------------------------------------------------------------------- |
 | Generic Images         | JSON Images                          | multipart or explicit JSON/generation input | exact fixture mapping; capabilities configured per route                    |
 | OmniRoute              | Images JSON                          | supported custom/Codex edits                | pinned source; Antigravity text-only, masks unsupported, Codex n>1 rejected |
-| 9router                | Images JSON/binary/SSE parse         | selected verified single-ref route          | pinned source; Antigravity executor drops refs so rejected                  |
+| 9router (legacy)       | Images JSON/binary/SSE parse         | selected verified single-ref route          | legacy inline contract test; Antigravity executor drops refs so rejected  |
 | Gemini generateContent | contents/inlineData                  | native references                           | native protocol, thought images excluded; mask/format not universal         |
 | Gemini Interactions    | typed input/response_format          | native references                           | separate steps model_output, stateless default                              |
 | OpenAI Responses       | image tool under orchestration model | input_image                                 | completed call results only; mask requires other documented route           |

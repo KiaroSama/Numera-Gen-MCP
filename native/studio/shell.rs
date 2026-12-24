@@ -40,6 +40,12 @@ pub fn icon(key: &str) -> Html {
         "dollar" => {
             "M12 2v20m5-15.5c0-1.9-2.2-3.5-5-3.5S7 4.6 7 6.5 9.2 10 12 10s5 1.6 5 3.5S14.8 17 12 17s-5-1.6-5-3.5"
         }
+        "search" => "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35",
+        "pin" => "M12 17v5M9 3h6l1 7 3 2v2H5v-2l3-2z",
+        "arrow-left" => "M19 12H5m6 6-6-6 6-6",
+        "copy" => "M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
+        "zoom-in" => "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35M11 8v6M8 11h6",
+        "zoom-out" => "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35M8 11h6",
         _ => "M4 12h16",
     };
     html! {svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"{path d=(d){}}}
@@ -66,37 +72,55 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
     let next_theme_label = if theme == "light" { "Dark" } else { "Light" };
     let theme_route = if current.is_empty() { "home" } else { current };
     let theme_href = format!("{theme_route}?theme={next_theme}");
+    let base_prefix = super::current_base();
     html! {
         (DOCTYPE)
-        html lang="en" data-theme=(theme) {
+        html lang="en" data-theme=(theme) data-studio-base=(base_prefix) {
             head{
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width,initial-scale=1";
                 meta name="color-scheme" content=(theme);
                 title{(title)" · Numera Gen"}
-                link rel="stylesheet" href="studio.css";
-                link rel="icon" href="logo.png" type="image/png";
+                link rel="stylesheet" href=(format!("{base_prefix}studio.css"));
+                link rel="icon" href=(format!("{base_prefix}logo.png")) type="image/png";
+                script src=(format!("{base_prefix}studio.js")) defer {}
             }
             body{
                 a.skip href="#main"{"Skip to workspace"}
                 div.layout{
-                    aside.rail{
-                        a.wordmark href="home"{
-                            img src="logo.png" alt="" width="34" height="34";
-                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Editions Studio · v" (crate::build_identity::VERSION)}}
+                    aside.rail aria-label="Primary navigation"{
+                        a.wordmark href=(format!("{base_prefix}home")){
+                            img src=(format!("{base_prefix}logo.png")) alt="" width="36" height="36";
+                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Studio · v" (crate::build_identity::VERSION)}}
                         }
-                        nav aria-label="Workspace"{
-                            @for (index,(key,label)) in NAV.iter().enumerate(){
-                                @if index==0{p.navlabel{"Studio"}}
-                                @if index==3{p.navlabel{"Providers & Models"}}
-                                @if index==7{p.navlabel{"Usage & Ops"}}
-                                a href=(*key) aria-current=[(*key==current).then_some("page")]{(icon(key))(*label)}
+                        div.rail-search {
+                            input type="search" id="rail-filter" placeholder="Search menu…" aria-label="Filter navigation" autocomplete="off";
+                        }
+                        nav id="rail-nav" aria-label="Workspace"{
+                            div.nav-group id="pinned-section" hidden {
+                                p.navlabel{"Pinned"}
+                                div id="pinned-list" {}
                             }
-                        }
-                        div.railfoot{
-                            div.local{
-                                (icon("lock"))
-                                div{strong{"Loopback only"}small{"Numera Gen " (crate::build_identity::VERSION)}}
+                            @let sections = [
+                                ("Studio", 0usize, 3usize),
+                                ("Providers & Models", 3usize, 7usize),
+                                ("Usage & Ops", 7usize, 12usize),
+                            ];
+                            @for (heading, start, end) in sections {
+                                details.nav-group open data-group=(heading) {
+                                    summary.navlabel { (heading) }
+                                    @for (key, label) in &NAV[start..end] {
+                                        div.nav-row data-nav-key=(*key) data-nav-label=(*label) {
+                                            a.nav-link href=(format!("{base_prefix}{key}")) aria-current=[(*key==current).then_some("page")] {
+                                                (icon(key))
+                                                span { (*label) }
+                                            }
+                                            button.pin-btn type="button" data-pin-key=(*key) aria-label=(format!("Pin {label}")) title="Pin to top" {
+                                                (icon("pin"))
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -104,24 +128,43 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                         header.top{
                             div.tophead{
                                 h1.ts-title{(title)}
-                                span.edition-pill{"Local · Private"}
+                                span.conn-status id="conn-status" data-state="ok" role="status" aria-live="polite" {
+                                    span.conn-dot aria-hidden="true" {}
+                                    span.conn-text { "Connected" }
+                                }
                             }
                             div.actions{
-                                a.btn.small.ghost href=(theme_href) title="Switch theme"{
+                                a.btn.small.ghost.theme-toggle id="theme-toggle" href=(theme_href) data-next-theme=(next_theme) title="Switch theme" {
                                     (icon(if theme == "light" { "moon" } else { "sun" }))
-                                    (next_theme_label)
+                                    span { (next_theme_label) }
                                 }
                                 @if current!="providers"{
-                                    a.btn.small href="providers"{(icon("providers")) "Providers"}
+                                    a.btn.small href=(format!("{base_prefix}providers")){(icon("providers")) "Providers"}
                                 }
                                 @if current!="create"{
-                                    a.btn.primary.small href="create"{(icon("plus")) "Create"}
+                                    a.btn.primary.small href=(format!("{base_prefix}create")){(icon("plus")) "Create"}
                                 }
                             }
                         }
                         main id="main" tabindex="-1"{
                             (content)
                         }
+                    }
+                }
+                dialog.lightbox id="zoom-lightbox" aria-label="Image zoom viewer" {
+                    div.lightbox-bar {
+                        span.lightbox-title id="zoom-title" { "Preview" }
+                        div.lightbox-tools {
+                            button.btn.small.ghost type="button" data-zoom-op="out" aria-label="Zoom out" { (icon("zoom-out")) }
+                            span.mono id="zoom-pct" { "100%" }
+                            button.btn.small.ghost type="button" data-zoom-op="in" aria-label="Zoom in" { (icon("zoom-in")) }
+                            button.btn.small.ghost type="button" data-zoom-op="fit" { "Fit" }
+                            button.btn.small.ghost type="button" data-zoom-op="actual" { "1:1" }
+                            button.btn.small.ghost type="button" data-close-modal="zoom-lightbox" aria-label="Close viewer" { (icon("cross")) }
+                        }
+                    }
+                    div.lightbox-stage id="zoom-stage" {
+                        img id="zoom-img" alt="";
                     }
                 }
             }

@@ -295,7 +295,13 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
             .unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK, "route={route}");
         let body = resp.text().await.unwrap();
-        assert!(!body.contains("<script"), "script tag in {route}");
+        let stripped = body
+            .replace("<script src=\"studio.js\" defer></script>", "")
+            .replace("<script src=\"../studio.js\" defer></script>", "");
+        assert!(
+            !stripped.contains("<script"),
+            "unexpected inline script tag in {route}"
+        );
         assert!(body.contains(needle), "route={route} missing {needle}");
         if route == "usage" {
             usage_html = body;

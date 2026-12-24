@@ -8,7 +8,7 @@
     "request_id": {"type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9_-]+$"},
     "connection": {"type": "string", "minLength": 1, "maxLength": 100},
     "model": {"type": "string", "minLength": 1, "maxLength": 300},
-    "mode": {"type": "string", "enum": ["auto", "text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "text-to-audio", "audio-to-audio", "video-to-audio", "text-to-3d", "image-to-3d", "3d-to-3d", "audio-to-video"]},
+    "mode": {"type": "string", "enum": ["auto", "text-to-image", "image-to-image", "text-to-video", "image-to-video", "video-to-video", "text-to-audio", "audio-to-audio", "video-to-audio", "text-to-3d", "image-to-3d", "3d-to-3d", "audio-to-video", "image-to-gif"]},
     "prompt": {"type": "string", "maxLength": 60000},
     "parameters": {"type": "object", "default": {}},
     "references": {

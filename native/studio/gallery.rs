@@ -101,14 +101,8 @@ fn cost_badge(v: &Value) -> Html {
 }
 
 impl Studio {
-    fn output_available(&self, id: &str) -> bool {
-        let Ok(snapshot) = self.app.current() else {
-            return false;
-        };
-        let Some(root_str) = snapshot.config.value["outputDir"].as_str() else {
-            return false;
-        };
-        let Ok(root) = std::fs::canonicalize(root_str) else {
+    fn output_available_in(&self, root: Option<&Path>, id: &str) -> bool {
+        let Some(root) = root else {
             return false;
         };
         let Ok(guard) = self.app.store.lock() else {
@@ -120,13 +114,19 @@ impl Studio {
         let Some(raw_str) = rec["path"].as_str() else {
             return false;
         };
-        std::fs::canonicalize(raw_str).is_ok_and(|p| p.starts_with(&root) && p.is_file())
+        std::fs::canonicalize(raw_str).is_ok_and(|p| p.starts_with(root) && p.is_file())
     }
 
-    pub(super) fn output_tile(&self, item: &Value) -> Html {
+    pub(super) fn canonical_output_root(&self) -> Option<std::path::PathBuf> {
+        let snapshot = self.app.current().ok()?;
+        let root_str = snapshot.config.value["outputDir"].as_str()?;
+        std::fs::canonicalize(root_str).ok()
+    }
+
+    pub(super) fn output_tile_with_root(&self, item: &Value, root: Option<&Path>) -> Html {
         let id = string(item, "output_id");
         let k = kind(item);
-        let available = self.output_available(id);
+        let available = self.output_available_in(root, id);
         html! {
             a.tile href=(url("library", &[("id", id)])) {
                 div.tilemedia {
@@ -168,7 +168,12 @@ impl Studio {
                         "video"=>video controls preload="metadata" src=(src) aria-label="Generated video"{"Video playback requires a browser with MP4 support."},
                         "audio"=>audio controls preload="metadata" src=(src) aria-label="Generated audio"{},
                         "3d"=>div.blank{(icon("3d"))h2{"3D model"}p{"Download the original GLB to inspect its geometry."}},
-                        _=>a href=(src) target="_blank" rel="noreferrer"{img src=(src) alt="Open original image in a new tab";},
+                        _ => div.zoom-wrap {
+                            button.zoom-trigger type="button" data-zoom-src=(src) data-zoom-alt=(info(item)) aria-label="Open fullscreen zoom viewer" {
+                                img src=(src) alt="Generated image preview";
+                                span.zoom-hint aria-hidden="true" { (icon("search")) " Zoom" }
+                            }
+                        },
                     }
                 }
             }
@@ -176,6 +181,9 @@ impl Studio {
                 @if !job.is_empty(){a href=(url("jobs",&[("id",job)])){(icon("jobs"))"Receipt"}}
                 @if available {
                     a href=(url("create",&[("source_id",id)])){(icon("create"))"Use as source"}
+                    @if kind(item) == "image" {
+                        a href=(url("library",&[("tab","gif"),("spritesheet",id)])){(icon("image"))"Make GIF"}
+                    }
                     a href=(url("download",&[("id",id)])) download{(icon("download"))"Download"}
                 }
             }
@@ -187,18 +195,41 @@ impl Studio {
             let v = self
                 .call("get_media_output_info", json!({"output_id":id}))
                 .await?;
+            let full_path = string(&v, "path");
             return Ok(frame(
                 "library",
                 "Original file",
                 html! {
                     div.studio{
-                        section.sheet{h2{"File details"}p{(tag("verified"))}
-                            dl.facts{dt{"Format"}dd{(info(&v))}dt{"Output ID"}dd{(id)}dt{"SHA-256"}dd.mono{(string(&v,"sha256"))}}
-                            a.btn href="library"{"All files"}
+                        section.sheet{
+                            h2{"File details"}
+                            p{(tag("verified"))}
+                            dl.facts{
+                                dt{"Format"}dd{(info(&v))}
+                                dt{"Output ID"}dd.mono{(id)}
+                                @if !full_path.is_empty() {
+                                    dt{"Path"}
+                                    dd.path-row {
+                                        code.path-text {(full_path)}
+                                        button.btn.small.ghost.copy-btn type="button" data-copy=(full_path) { "Copy path" }
+                                    }
+                                }
+                                dt{"SHA-256"}dd.mono{(string(&v,"sha256"))}
+                            }
+                            div.actions {
+                                a.btn href="library"{"All files"}
+                                @if kind(&v) == "image" {
+                                    a.btn href=(url("library",&[("tab","gif"),("spritesheet",id)])){"Make GIF (Spritesheet)"}
+                                }
+                            }
                         }(self.preview(&v,false))
                     }
                 },
             ));
+        }
+        let tab = q.opt("tab").unwrap_or("files");
+        if tab == "gif" {
+            return self.gif_maker(q).await;
         }
         let active_kind = q.opt("kind").unwrap_or("all");
         let results = self
@@ -209,6 +240,7 @@ impl Studio {
             .iter()
             .filter(|item| active_kind == "all" || kind(item) == active_kind)
             .collect();
+        let out_root = self.canonical_output_root();
         let pills = [
             ("all", "All"),
             ("image", "Images"),
@@ -224,17 +256,89 @@ impl Studio {
                     @for (k, lbl) in pills {
                         a.pill aria-current=[(k == active_kind).then_some("true")] href=(url("library", &[("kind", k)])) { (lbl) }
                     }
+                    a.pill href="library?tab=gif" { (icon("image")) "GIF Maker" }
                 }
                 @if filtered.is_empty(){section.blank{(icon("library")) h2{"No files on this page"}p{"Completed jobs save their original files here."}a.btn href="jobs"{"View jobs"}}}
                 @else{
-                    p.lead{"Open a file to verify its bytes, review the receipt or use it in another request."}
+                    p.lead{"Open a file to inspect its path, verify bytes, zoom fullscreen, or build an animated GIF."}
                     div.gallery{
                         @for item in filtered {
-                            (self.output_tile(item))
+                            (self.output_tile_with_root(item, out_root.as_deref()))
                         }
                     }
                 }
                 (paging(q,"library",&results,12))
+            },
+        ))
+    }
+
+    async fn gif_maker(&self, q: &Form) -> Result<Html> {
+        let results = self
+            .call("list_outputs", json!({"limit":48,"offset":0}))
+            .await?;
+        let images: Vec<&Value> = rows(&results, "outputs")
+            .iter()
+            .filter(|item| kind(item) == "image")
+            .collect();
+        let preselect = q.opt("spritesheet").unwrap_or("");
+        let out_root = self.canonical_output_root();
+        Ok(frame(
+            "library",
+            "GIF Maker",
+            html! {
+                nav.pillbar aria-label="Library tabs" {
+                    a.pill href="library" { "All files" }
+                    a.pill aria-current="true" href="library?tab=gif" { (icon("image")) "GIF Maker" }
+                }
+                section.sheet {
+                    h2 { "Build an animated GIF" }
+                    p.lead { "Select multiple images to combine as frames, or pick one spritesheet image and enter its grid dimensions. Processing runs locally in pure Rust with zero network calls." }
+                    @if images.is_empty() {
+                        div.blank {
+                            (icon("image"))
+                            h2 { "No images available yet" }
+                            p { "Generate or save PNG/JPEG/WebP images first, then build animated GIFs here." }
+                            a.btn.primary href="create" { "Open Create" }
+                        }
+                    } @else {
+                        form.stack method="post" action="action" {
+                            (self.security("gif_create"))
+                            div.ctrl-grid-4 {
+                                label { "Mode"
+                                    select name="gif_mode" {
+                                        option value="frames" selected[preselect.is_empty()] { "Multi-frame sequence" }
+                                        option value="spritesheet" selected[!preselect.is_empty()] { "Spritesheet grid slicer" }
+                                    }
+                                }
+                                label { "FPS (1–30)" input type="number" name="fps" min="1" max="30" value="8"; }
+                                label { "Loop (0 = forever)" input type="number" name="loop_count" min="0" max="65535" value="0"; }
+                                label { "Max width (px)" input type="number" name="max_width" min="32" max="1024" placeholder="Original"; }
+                            }
+                            div.ctrl-grid-2 {
+                                label { "Spritesheet columns (1–16)" input type="number" name="cols" min="1" max="16" value="2"; }
+                                label { "Spritesheet rows (1–16)" input type="number" name="rows" min="1" max="16" value="2"; }
+                            }
+                            h3 { "Choose source image(s)" }
+                            div.gif-picker {
+                                @for item in &images {
+                                    @let id = string(item, "output_id");
+                                    @let avail = self.output_available_in(out_root.as_deref(), id);
+                                    @if avail {
+                                        label.gif-choice {
+                                            input type="checkbox" name="frame_id" value=(id) checked[id == preselect];
+                                            img loading="lazy" src=(url("thumbnail", &[("id", id)])) alt="Frame candidate";
+                                            span { (info(item)) }
+                                        }
+                                    }
+                                }
+                            }
+                            div.actions {
+                                button.primary type="submit" { (icon("image")) "Create animated GIF" }
+                                a.btn href="library" { "Cancel" }
+                            }
+                        }
+                    }
+                }
             },
         ))
     }

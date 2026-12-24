@@ -4,7 +4,7 @@ description: Route, plan, check, generate, or edit still images, animated GIFs, 
 ---
 # Numera Gen 2.0 workflow
 
-Use the installed `Numera-Gen` server's actual tool schemas. Version **2.2.0** exposes **20 tools**
+Use the installed `Numera-Gen` server's actual tool schemas. Version **2.3.0** exposes **20 tools**
 shared across MCP (`bridge` / `http`), CLI (`Numera-Gen call TOOL`), and the loopback web studio
 (`Numera-Gen studio`):
 
