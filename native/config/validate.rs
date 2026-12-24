@@ -353,3 +353,45 @@ pub(crate) fn js_number(text: &str) -> Option<f64> {
     }
     text.parse::<f64>().ok().filter(|v| v.is_finite())
 }
+
+#[cfg(test)]
+mod icon_url_tests {
+    use super::check_icon_url;
+
+    #[test]
+    fn validates_public_https_icon_urls_and_blocks_private_targets() {
+        assert!(check_icon_url("https://cdn.example.com/icons/model.png").is_ok());
+        assert!(check_icon_url("  https://icons.example.org/a.svg  ").is_ok());
+        assert!(check_icon_url("https://8.8.8.8/icon.png").is_ok());
+        assert!(check_icon_url("https://[2606:4700:4700::1111]/icon.png").is_ok());
+
+        for bad in [
+            "",
+            "   ",
+            "https://cdn.example.com/has space.png",
+            "https://cdn.example.com/\n.png",
+            "not a url",
+            "http://cdn.example.com/icon.png",
+            "https://user:pass@cdn.example.com/icon.png",
+            "https://cdn.example.com/icon.png#frag",
+            "https://localhost/icon.png",
+            "https://service.local/icon.png",
+            "https://api.internal/icon.png",
+            "https://127.0.0.1/icon.png",
+            "https://10.0.0.1/icon.png",
+            "https://192.168.1.1/icon.png",
+            "https://169.254.169.254/icon.png",
+            "https://0.0.0.0/icon.png",
+            "https://224.0.0.1/icon.png",
+            "https://[::1]/icon.png",
+            "https://[::]/icon.png",
+            "https://[fc00::1]/icon.png",
+            "https://[fe80::1]/icon.png",
+            "https://[ff02::1]/icon.png",
+        ] {
+            assert!(check_icon_url(bad).is_err(), "expected error for {bad:?}");
+        }
+        let too_long = format!("https://cdn.example.com/{}", "a".repeat(600));
+        assert!(check_icon_url(&too_long).is_err());
+    }
+}

@@ -174,3 +174,48 @@ pub fn run(args: &[String], root: &Path, env: &HashMap<String, String>) -> Resul
     )?;
     serde_json::to_string_pretty(&res).map_err(|_| NumeraError::runtime())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gif_cli_parses_and_rejects_invalid_flags() {
+        let root = std::env::temp_dir();
+        let env = HashMap::new();
+        assert!(run(&["--outputs".into()], &root, &env).is_err());
+        assert!(run(&["--spritesheet".into()], &root, &env).is_err());
+        assert!(run(&["--outputs".into(), "bad-id".into()], &root, &env).is_err());
+        assert!(run(&["--cols".into()], &root, &env).is_err());
+        assert!(run(&["--rows".into()], &root, &env).is_err());
+        assert!(run(&["--cols".into(), "0".into()], &root, &env).is_err());
+        assert!(run(&["--rows".into(), "2".into()], &root, &env).is_err());
+        assert!(run(&["--cols".into(), "2".into()], &root, &env).is_err());
+        assert!(run(&["--fps".into(), "abc".into()], &root, &env).is_err());
+        assert!(run(&["--loop".into(), "abc".into()], &root, &env).is_err());
+        assert!(run(&["--width".into(), "abc".into()], &root, &env).is_err());
+        assert!(run(&["--unknown".into()], &root, &env).is_err());
+        assert!(
+            run(
+                &[
+                    "--cols".into(),
+                    "2".into(),
+                    "--rows".into(),
+                    "2".into(),
+                    "--config=/nonexistent-numera-gif.json".into()
+                ],
+                &root,
+                &env
+            )
+            .is_err()
+        );
+        assert!(
+            run(
+                &["--config".into(), "/nonexistent-numera-gif.json".into()],
+                &root,
+                &env
+            )
+            .is_err()
+        );
+    }
+}

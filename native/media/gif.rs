@@ -201,5 +201,18 @@ mod tests {
         assert!(encode_from_spritesheet(&sheet, 1, 1, 6, 0, None, 1_000_000).is_err());
         assert!(encode_from_spritesheet(&sheet, 17, 2, 6, 0, None, 1_000_000).is_err());
         assert!(encode_from_spritesheet(b"bad", 2, 2, 6, 0, None, 1_000_000).is_err());
+
+        // Trigger downscale calculation (first frame > cap_w) and tiny spritesheet cell_w == 0.
+        let large = solid_png(64, 64, [20, 140, 220, 255]);
+        let scaled = encode_from_frames(&[large, f2.clone()], 8, 0, Some(32), 1_000_000).unwrap();
+        assert!(scaled.starts_with(b"GIF89a"));
+        let tiny = solid_png(2, 2, [255, 255, 255, 255]);
+        assert!(encode_from_spritesheet(&tiny, 4, 2, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(&tiny, 2, 4, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(&sheet, 10, 10, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_rgba_frames(Vec::new(), 8, 0, None, 1_000_000).is_err());
+        let zero = RgbaImage::new(0, 0);
+        assert!(encode_rgba_frames(vec![zero.clone(), zero], 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_frames(&vec![f2; MAX_FRAMES + 1], 8, 0, None, 1_000_000).is_err());
     }
 }

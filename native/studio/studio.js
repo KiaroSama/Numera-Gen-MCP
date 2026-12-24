@@ -57,8 +57,8 @@ function applyTheme(next                  )       {
     scheme.content = next;
   }
 
-  const toggle = document.getElementById("theme-toggle");
-  if (toggle instanceof HTMLAnchorElement) {
+  const toggle = document.querySelector                   ("#theme-toggle");
+  if (toggle) {
     const upcoming = next === "light" ? "dark" : "light";
     toggle.dataset.nextTheme = upcoming;
     const baseHref = toggle.getAttribute("href")?.split("?")[0] ?? "home";
@@ -78,8 +78,8 @@ function applyTheme(next                  )       {
 }
 
 function initThemeSweep()       {
-  const toggle = document.getElementById("theme-toggle");
-  if (!(toggle instanceof HTMLAnchorElement)) {
+  const toggle = document.querySelector                   ("#theme-toggle");
+  if (!toggle) {
     return;
   }
 
@@ -145,8 +145,10 @@ function renderPinnedSection(pinned               )       {
 
   section.hidden = false;
   for (const row of orderedRows) {
-    const clone = row.cloneNode(true);
-    if (!(clone instanceof HTMLElement)) {
+    const holder = document.createElement("div");
+    holder.append(row.cloneNode(true));
+    const clone = holder.querySelector             (".nav-row");
+    if (!clone) {
       continue;
     }
     clone.dataset.pinnedClone = "1";
@@ -179,8 +181,8 @@ function initSidebar()       {
     });
   }
 
-  const filter = document.getElementById("rail-filter");
-  if (!(filter instanceof HTMLInputElement)) {
+  const filter = document.querySelector                  ("#rail-filter");
+  if (!filter) {
     return;
   }
   filter.addEventListener("input", () => {
@@ -278,16 +280,13 @@ function initCopyButtons()       {
 function initModals()       {
   for (const trigger of document.querySelectorAll                   ("[data-open-compatible]")) {
     trigger.addEventListener("click", () => {
-      const dialog = document.getElementById("compatible-modal");
-      const select = document.getElementById("compat-type-select");
+      const dialog = document.querySelector                   ("#compatible-modal");
+      const select = document.querySelector                   ("#compat-type-select");
       const kind = trigger.dataset.openCompatible;
-      if (
-        select instanceof HTMLSelectElement &&
-        (kind === "openai-compatible" || kind === "anthropic-compatible")
-      ) {
+      if (select && (kind === "openai-compatible" || kind === "anthropic-compatible")) {
         select.value = kind;
       }
-      if (dialog instanceof HTMLDialogElement) {
+      if (dialog) {
         dialog.showModal();
       }
     });
@@ -296,8 +295,10 @@ function initModals()       {
   for (const closer of document.querySelectorAll                   ("[data-close-modal]")) {
     closer.addEventListener("click", () => {
       const targetId = closer.dataset.closeModal ?? "";
-      const dialog = document.getElementById(targetId);
-      if (dialog instanceof HTMLDialogElement) {
+      const dialog = targetId
+        ? document.querySelector                   (`#${CSS.escape(targetId)}`)
+        : null;
+      if (dialog) {
         dialog.close();
       }
     });
@@ -315,8 +316,8 @@ function initModals()       {
 }
 
 function initImportFilter()       {
-  const toggle = document.getElementById("import-media-only");
-  if (!(toggle instanceof HTMLInputElement)) {
+  const toggle = document.querySelector                  ("#import-media-only");
+  if (!toggle) {
     return;
   }
   const sync = ()       => {
@@ -330,12 +331,12 @@ function initImportFilter()       {
 }
 
 function initLightbox()       {
-  const dialog = document.getElementById("zoom-lightbox");
+  const dialog = document.querySelector                   ("#zoom-lightbox");
   const stage = document.getElementById("zoom-stage");
-  const img = document.getElementById("zoom-img");
+  const img = document.querySelector                  ("#zoom-img");
   const title = document.getElementById("zoom-title");
   const pct = document.getElementById("zoom-pct");
-  if (!(dialog instanceof HTMLDialogElement) || !stage || !(img instanceof HTMLImageElement)) {
+  if (!dialog || !stage || !img) {
     return;
   }
 
