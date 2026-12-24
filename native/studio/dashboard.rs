@@ -92,7 +92,7 @@ impl Studio {
                             div.blank {
                                 (icon("connections"))
                                 h2 { "Connect your first provider" }
-                                p { "Pick any of the 32 catalog providers or attach a local ComfyUI workflow." }
+                                p { "Pick any of the 44 catalog providers or attach a local ComfyUI workflow." }
                                 a.btn.primary href="providers" { "Browse providers" }
                             }
                         } @else {
@@ -129,8 +129,10 @@ impl Studio {
                                     @let jid = string(item, "request_id");
                                     a.job href=(url("jobs", &[("id", jid)])) {
                                         div.job-id {
-                                            strong { (string(item, "connection")) }
-                                            small { (jid) }
+                                            div.job-meta {
+                                                strong { (string(item, "connection")) }
+                                                small { (jid) }
+                                            }
                                         }
                                         (tag(string(item, "status")))
                                         span.hint { (item["output_count"].as_u64().unwrap_or(0)) " files" }

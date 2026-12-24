@@ -371,7 +371,7 @@ impl Studio {
         );
         h.insert(
             header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
+            HeaderValue::from_static("same-origin"),
         );
         h.insert(
             header::X_CONTENT_TYPE_OPTIONS,

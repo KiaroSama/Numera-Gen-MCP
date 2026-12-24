@@ -112,6 +112,7 @@ impl Studio {
             ("30d", "30 Days"),
             ("90d", "90 Days"),
             ("all", "All Time"),
+            ("custom", "Custom"),
         ];
         let export_csv_url = url(
             "usage",
@@ -222,7 +223,9 @@ impl Studio {
                                 @let h = (day.cost_usd / max_day * 100.0).clamp(4.0, 100.0);
                                 div.chart-col title=(format!("{}: {} ({} req, {} out)", day.date, money(day.cost_usd), day.requests, day.outputs)) {
                                     div.chart-bar-wrap {
-                                        div.chart-bar style=(format!("height:{h:.1}%")) {}
+                                        @let pct_bucket = ((h.round() as u32).clamp(5, 100) + 2) / 5 * 5;
+                                        @let bar_cls = format!("chart-bar bar-h-{}", pct_bucket.min(100));
+                                        div class=(bar_cls) {}
                                     }
                                     span.chart-lbl { (day.date.get(5..).unwrap_or(&day.date)) }
                                 }
@@ -251,7 +254,7 @@ impl Studio {
                                             td {
                                                 div.spend-cell {
                                                     span.mono { (format!("{:.1}%", m.share_pct)) }
-                                                    progress.spend-meter max="100" value=(format!("{:.1}", m.share_pct.clamp(0.0, 100.0))) { (format!("{:.0}%", m.share_pct)) }
+                                                    progress.spend-meter aria-label=(format!("{:.1}% share", m.share_pct)) max="100" value=(format!("{:.1}", m.share_pct.clamp(0.0, 100.0))) {}
                                                 }
                                             }
                                         }
@@ -282,7 +285,7 @@ impl Studio {
                                                 td {
                                                     div.spend-cell {
                                                         span.mono { (format!("{:.1}%", p.share_pct)) }
-                                                        progress.spend-meter max="100" value=(format!("{:.1}", p.share_pct.clamp(0.0, 100.0))) { (format!("{:.0}%", p.share_pct)) }
+                                                        progress.spend-meter aria-label=(format!("{:.1}% share", p.share_pct)) max="100" value=(format!("{:.1}", p.share_pct.clamp(0.0, 100.0))) {}
                                                     }
                                                 }
                                             }

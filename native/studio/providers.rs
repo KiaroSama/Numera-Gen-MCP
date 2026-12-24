@@ -59,13 +59,11 @@ impl Studio {
                 );
                 if enabled {
                     connected_providers.insert(pid.clone());
-                    if !raw_p.is_empty() {
+                    *conn_counts.entry(pid.clone()).or_insert(0) += 1;
+                    if !raw_p.is_empty() && raw_p != pid {
                         connected_providers.insert(raw_p.to_owned());
+                        *conn_counts.entry(raw_p.to_owned()).or_insert(0) += 1;
                     }
-                }
-                *conn_counts.entry(pid).or_insert(0) += 1;
-                if !raw_p.is_empty() {
-                    *conn_counts.entry(raw_p.to_owned()).or_insert(0) += 1;
                 }
                 if raw_p == "custom" || v.get("compatibleType").is_some() {
                     let display = v["displayName"].as_str().unwrap_or(name).to_owned();

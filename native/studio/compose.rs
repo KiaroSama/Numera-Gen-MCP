@@ -225,6 +225,10 @@ impl Studio {
                             form method="get" action="create" class="pick"{
                                 (hidden("connection",name))(hidden("tab", active_tab))
                                 label{"Model" select name="model" required{
+                                    @let has_selected = models.iter().any(|entry| entry["id"].as_str() == Some(selected));
+                                    @if !selected.is_empty() && !has_selected {
+                                        option value=(selected) selected { (row.map(|m| m.name.as_str()).unwrap_or(selected)) " · " (selected) }
+                                    }
                                     @for entry in models{
                                         @let key=entry["id"].as_str().unwrap_or("");
                                         option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
