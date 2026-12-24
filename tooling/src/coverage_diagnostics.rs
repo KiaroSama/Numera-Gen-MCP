@@ -124,7 +124,7 @@ pub fn entry(args: &[String]) -> io::Result<Option<i32>> {
                 return Err(fail("Coverage observation destination differs."));
             }
             let mut report = Command::new("cargo");
-            report.args(&args[4..]);
+            report.args(expected);
             let mut helper = Command::new(std::env::current_exe()?);
             helper.arg("--coverage-sampler");
             let mut discovery = Command::new("rustc");

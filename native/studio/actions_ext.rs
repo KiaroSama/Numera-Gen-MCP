@@ -257,4 +257,78 @@ impl Studio {
             },
         )
     }
+
+    pub(super) async fn delete_output_action(&self, form: Form) -> Result<Html> {
+        let id = form.required("output_id")?;
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err(invalid("Invalid output identifier."));
+        }
+        let snapshot = self.app.current()?;
+        let deleted = {
+            let store = self
+                .app
+                .store
+                .lock()
+                .map_err(|_| crate::error::NumeraError::storage())?;
+            crate::files::output::delete_owned_output(&snapshot.config.value, &store, id)?
+        };
+        let removed = deleted["file_removed"] == true;
+        let msg = if removed {
+            format!("Deleted output {id} and removed its file from outputs/.")
+        } else {
+            format!("Removed output record {id} from the library.")
+        };
+        let q = Form::default();
+        self.library_with_notice(&q, Some(&msg)).await
+    }
+
+    pub(super) async fn test_model_action(&self, form: Form) -> Result<Html> {
+        let provider_id = form.required("provider")?;
+        let model_id = form.required("model")?;
+        let start = std::time::Instant::now();
+        let snapshot = self.app.current()?;
+        let conn_name = snapshot.config.value["connections"]
+            .as_object()
+            .and_then(|map| {
+                map.iter()
+                    .find(|(_, c)| {
+                        c["enabled"] == true
+                            && (c["provider"].as_str() == Some(provider_id)
+                                || (provider_id == "fal" && c["adapter"] == "fal-queue"))
+                    })
+                    .map(|(k, _)| k.to_string())
+            });
+        let Some(conn) = conn_name else {
+            let msg = format!(
+                "No enabled connection found for {provider_id}. Add a connection first to test {model_id}."
+            );
+            return self
+                .provider_detail_with_notice(provider_id, None, None, Some(&msg))
+                .await;
+        };
+        let result = self
+            .call(
+                "check_route",
+                json!({"connection": conn, "model": model_id, "probe": true}),
+            )
+            .await;
+        let elapsed_ms = start.elapsed().as_millis();
+        let msg = match result {
+            Ok(v) => {
+                let status = v["access"]
+                    .as_str()
+                    .or_else(|| v["status"].as_str())
+                    .unwrap_or("checked");
+                format!(
+                    "Route test for {model_id} via {conn}: {status} ({elapsed_ms} ms, no credits spent)."
+                )
+            }
+            Err(e) => format!(
+                "Route test for {model_id} via {conn} failed ({elapsed_ms} ms): {}",
+                e.message
+            ),
+        };
+        self.provider_detail_with_notice(provider_id, None, None, Some(&msg))
+            .await
+    }
 }

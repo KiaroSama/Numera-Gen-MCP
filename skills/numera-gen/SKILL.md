@@ -1,10 +1,10 @@
 ---
 name: numera-gen
-description: Route, plan, check, generate, or edit still images, animated GIFs, videos, audio, soundtracks, or 3D meshes through Numera Gen 2.0 (MCP, CLI, local web studio, or optional ComfyUI node) across 32 provider profiles with five creative handoff contracts and duplicate-free job recovery.
+description: Route, plan, check, generate, or edit still images, animated GIFs, videos, audio, soundtracks, or 3D meshes through Numera Gen 2.4 (MCP, CLI, local web studio, or optional ComfyUI node) across 44 connectable provider profiles with five creative handoff contracts and duplicate-free job recovery.
 ---
-# Numera Gen 2.0 workflow
+# Numera Gen 2.4 workflow
 
-Use the installed `Numera-Gen` server's actual tool schemas. Version **2.3.0** exposes **20 tools**
+Use the installed `Numera-Gen` server's actual tool schemas. Version **2.4.0** exposes **20 tools**
 shared across MCP (`bridge` / `http`), CLI (`Numera-Gen call TOOL`), and the loopback web studio
 (`Numera-Gen studio`):
 

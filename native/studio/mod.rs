@@ -62,7 +62,7 @@ use uuid::Uuid;
 
 type Reply = Response<Full<Bytes>>;
 const SHEET: &str = concat!(include_str!("font.css"), "\n", include_str!("studio.css"));
-const SCRIPT: &str = include_str!("studio.js");
+const SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/studio.js"));
 
 fn token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
@@ -291,6 +291,9 @@ impl Studio {
                 }
                 "original" | "download" => {
                     self.file(query.get("id"), route == "download", single(header::RANGE))
+                }
+                "usage" if matches!(query.get("export"), "csv" | "json") => {
+                    self.usage_export(&query)
                 }
                 _ => {
                     let base = if route.starts_with("providers/") {

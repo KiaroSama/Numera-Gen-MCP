@@ -500,7 +500,7 @@ Initial CI failed Windows formatting because Git converted LF to CRLF. Root fix 
 The table above is baseline evidence, not verification of the resumed changes. Resumed implementation
 adds endpoint descriptor validation, ComfyUI graph/enum/link preflight and node-error warnings,
 private continuation metadata, bounded incremental SSE, detached-job finalization coordination,
-maintenance logging and locked fixture-only registration lifecycle. Compatible SDK upgraded2.3.0,
+maintenance logging and locked fixture-only registration lifecycle. Compatible SDK upgraded2.4.0,
 ESLint10.12.0; TypeScript6.0.3 retained because actual peer range rejects7.0.2.
 
 Local seam checks passed for descriptors/private continuation/stream/workflow/detached jobs and

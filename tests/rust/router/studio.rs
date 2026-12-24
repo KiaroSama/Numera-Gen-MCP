@@ -171,7 +171,8 @@ async fn local_studio_session_and_all_read_only_pages() {
     let b = Browser::start(&f).await;
     for (route, match_text) in [
         ("home", "Connected providers"),
-        ("providers", "All (32)"),
+        ("providers", "All (44)"),
+        ("providers?cat=cookie", "Cookie"),
         ("providers?cat=connected", "Connected"),
         ("providers?cat=image", "OpenAI"),
         ("providers?cat=video", "Kling"),
@@ -187,7 +188,9 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("create", "Connect a model"),
         ("models", "Model catalog"),
         ("models?mode=unknown", "No matching models"),
-        ("models?provider=lovart", "Website only"),
+        ("models?provider=lovart", "Cookie"),
+        ("models?sort=price_asc", "Sort by"),
+        ("usage?range=7d", "Breakdown by model"),
         ("models?provider=kling", "Kling 4.5 Preview"),
         ("models?provider=fal&offset=20", "Previous"),
         ("models?available_only=yes&query=veo", "routes"),
@@ -199,7 +202,11 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("connections", "Choose your first service"),
         ("setup", "Choose a service"),
         ("setup?provider=comfyui", "Input bindings"),
-        ("setup?provider=custom", "Model IDs"),
+        ("setup?provider=flow", "How to get the session Cookie"),
+        (
+            "setup?provider=civitai-red",
+            "How to get the session Cookie",
+        ),
         ("setup?provider=vertex", "Google Cloud project"),
         ("setup?provider=adobe", "Client ID"),
         ("tools", "Tool explorer"),
@@ -236,6 +243,29 @@ async fn local_studio_session_and_all_read_only_pages() {
     assert!(
         providers_html.contains("8K"),
         "Google Gemini 8K badge missing"
+    );
+    assert!(
+        providers_html.contains("rail-footer"),
+        "bottom-left version footer missing"
+    );
+    assert!(
+        providers_html.contains("v2.4.0"),
+        "v2.4.0 version pill missing"
+    );
+    assert!(providers_html.contains(
+        "<button class=\"btn small ghost theme-toggle\" type=\"button\" id=\"theme-toggle\""
+    ));
+    assert!(
+        !providers_html.contains("API ready"),
+        "obsolete API ready label found"
+    );
+    assert!(
+        !providers_html.contains("Custom provider"),
+        "removed Custom provider card found"
+    );
+    assert!(
+        providers_html.contains("Unlimited"),
+        "ComfyUI Unlimited badge missing"
     );
     assert!(providers_html.contains("Add OpenAI Compatible"));
     assert!(providers_html.contains("Add Anthropic Compatible"));

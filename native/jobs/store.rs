@@ -375,6 +375,46 @@ impl Store {
         )
         .map_err(|_| NumeraError::storage())
     }
+    pub fn delete_output(&self, id: &str) -> Result<()> {
+        let changed = self
+            .db
+            .execute("DELETE FROM outputs WHERE id=?", [id])
+            .map_err(|_| NumeraError::storage())?;
+        if changed == 0 {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Unknown owned output ID.",
+            ));
+        }
+        Ok(())
+    }
+    /// Looks up compact request receipt metadata (model, connection, cost_usd, cost_source) for an output.
+    pub fn receipt_meta_for_request(
+        &self,
+        request_id: &str,
+    ) -> Option<(String, String, Option<f64>, String)> {
+        let raw: String = self
+            .db
+            .query_row(
+                "SELECT receipt FROM requests WHERE id=?",
+                [request_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()??;
+        let v = Value::parse_with_limit(&raw, 128 * 1024 * 1024).ok()?;
+        let model = v["model"].as_str().unwrap_or("").to_owned();
+        let connection = v["connection"].as_str().unwrap_or("").to_owned();
+        let cost = v["cost"]["cost_usd"]
+            .as_f64()
+            .or_else(|| v["cost_usd"].as_f64());
+        let cost_source = v["cost"]["source"]
+            .as_str()
+            .or_else(|| v["cost_source"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        Some((model, connection, cost, cost_source))
+    }
 
     pub fn list_jobs(&self, status: Option<&str>, offset: u32, limit: u32) -> Result<Vec<Value>> {
         let mut statement = self
@@ -440,15 +480,50 @@ impl Store {
     pub fn list_outputs(&self, offset: u32, limit: u32) -> Result<Vec<Value>> {
         let mut stmt = self
             .db
-            .prepare("SELECT metadata FROM outputs ORDER BY rowid DESC LIMIT ? OFFSET ?")
+            .prepare(
+                "SELECT o.metadata, r.receipt FROM outputs o LEFT JOIN requests r ON r.id = o.request_id ORDER BY o.rowid DESC LIMIT ? OFFSET ?",
+            )
             .map_err(|_| NumeraError::storage())?;
-        let rows: Vec<String> = stmt
-            .query_map(params![limit + 1, offset], |r| r.get(0))
+        let rows: Vec<(String, Option<String>)> = stmt
+            .query_map(params![limit + 1, offset], |r| Ok((r.get(0)?, r.get(1)?)))
             .and_then(Iterator::collect)
             .map_err(|_| NumeraError::storage())?;
         rows.into_iter()
-            .map(|v| {
-                Value::parse_with_limit(&v, 128 * 1024 * 1024).map_err(|_| NumeraError::storage())
+            .map(|(v, receipt_raw)| {
+                let mut out = Value::parse_with_limit(&v, 128 * 1024 * 1024)
+                    .map_err(|_| NumeraError::storage())?;
+                if let Some(raw) = out["path"].as_str().map(str::to_owned) {
+                    out["path"] = json!(crate::files::output::strip_windows_unc(&raw));
+                }
+                if let Some(raw_r) = receipt_raw
+                    && let Ok(r) = Value::parse_with_limit(&raw_r, 128 * 1024 * 1024)
+                {
+                    if out.get("model").is_none()
+                        && let Some(m) = r["model"].as_str()
+                    {
+                        out["model"] = json!(m);
+                    }
+                    if out.get("connection").is_none()
+                        && let Some(c) = r["connection"].as_str()
+                    {
+                        out["connection"] = json!(c);
+                    }
+                    if out.get("cost_usd").is_none()
+                        && let Some(usd) = r["cost"]["cost_usd"]
+                            .as_f64()
+                            .or_else(|| r["cost_usd"].as_f64())
+                    {
+                        out["cost_usd"] = json!(usd);
+                    }
+                    if out.get("cost_source").is_none()
+                        && let Some(src) = r["cost"]["source"]
+                            .as_str()
+                            .or_else(|| r["cost_source"].as_str())
+                    {
+                        out["cost_source"] = json!(src);
+                    }
+                }
+                Ok(out)
             })
             .collect()
     }

@@ -53,7 +53,7 @@ rejected, and SVG is not decoded. For typed media (`generate_media`), 1.0.0 vali
 IEEE-float, and `WAVE_FORMAT_EXTENSIBLE`), self-contained non-fragmented MP4 (visual track plus
 optional `mp4a` AAC or `Opus` audio track, including `fal-ai/mmaudio-v2` `video-to-audio` outputs),
 and self-contained GLB 2.0 meshes (including safe Khronos material/texture extensions). Source
-references, live/GUI/GPU not-run reasons and exact runtime/platform evidence are separate. SDK 2.3.0
+references, live/GUI/GPU not-run reasons and exact runtime/platform evidence are separate. SDK 2.4.0
 selected. Local tests verify legacy
 initialize and auto negotiation falls back to legacy on this direct stdio server; a modern-only pin is
 rejected. No modern-only transport support is advertised. Provider signatures are privately retained;

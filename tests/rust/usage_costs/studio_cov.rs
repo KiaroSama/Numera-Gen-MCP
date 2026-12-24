@@ -259,7 +259,7 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
 
     let routes = [
         ("home", "Connected providers"),
-        ("providers", "All (32)"),
+        ("providers", "All (44)"),
         ("providers?cat=connected", "Connected"),
         ("usage", "Spending cap reached"),
         ("usage?refresh_balance=1", "Provider balances"),
@@ -637,7 +637,7 @@ async fn empty_studio_usage_logs_and_composer_branches() {
         .unwrap()
         .to_owned();
     for (route, needle) in [
-        ("usage", "No costed requests recorded yet."),
+        ("usage", "No costed receipts in this period."),
         ("jobs?tab=logs", "No log entries found"),
         ("create", "Connect a model to start"),
     ] {

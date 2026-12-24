@@ -218,6 +218,8 @@ impl Studio {
             "relay_update_url"=>self.relay_update_url(form).await,
             "relay_check"=>self.relay_check(form).await,
             "gif_create"=>self.gif_create(form).await,
+            "delete_output"=>self.delete_output_action(form).await,
+            "test_model"=>self.test_model_action(form).await,
             "compatible_save"=>self.compatible_save(form).await,
             "import_models"=>self.import_models_action(form).await,
             "import_models_save"=>self.import_models_save(form).await,

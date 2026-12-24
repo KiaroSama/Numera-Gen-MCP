@@ -7,6 +7,9 @@ fn execute() -> io::Result<()> {
     if let Some(code) = numera_task::coverage_diagnostics::entry(&args)? {
         std::process::exit(code);
     }
+    if args.first().is_some_and(|s| s == "markdown-sections") {
+        return numera_task::markdown_sections::cli(&args[1..]);
+    }
     if args.first().is_some_and(|s| s == "--help") || args.is_empty() {
         println!(
             "Numera hosted Rust tooling\nUsage: numera-task --root ABSOLUTE_ROOT COMMAND [ARGS]\nCommands are hosted-only; no implicit installation, provider call or host edit."

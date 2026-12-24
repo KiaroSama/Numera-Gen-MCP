@@ -183,6 +183,13 @@ pub async fn credentials(
         ("Authorization", format!("Bearer {key}"))
     } else if auth["type"] == "key" {
         ("Authorization", format!("Key {key}"))
+    } else if auth["type"] == "cookie" {
+        let trimmed = key
+            .strip_prefix("Cookie:")
+            .or_else(|| key.strip_prefix("cookie:"))
+            .map(str::trim)
+            .unwrap_or(&key);
+        ("Cookie", trimmed.to_owned())
     } else {
         (
             auth["header"]

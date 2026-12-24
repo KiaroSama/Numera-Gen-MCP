@@ -74,7 +74,8 @@ impl Studio {
         let connections = snapshot.config.value["connections"]
             .as_object()
             .ok_or_else(crate::error::NumeraError::runtime)?;
-        let mut args = json!({"limit":20,"offset":q.offset()?,"available_only":q.get("available_only")=="yes"});
+        let sort = q.opt("sort").unwrap_or("provider_asc");
+        let mut args = json!({"limit":20,"offset":q.offset()?,"available_only":q.get("available_only")=="yes","sort":sort});
         for key in ["mode", "provider", "query"] {
             if let Some(text) = q.opt(key) {
                 args[key] = json!(text);
@@ -82,19 +83,35 @@ impl Studio {
         }
         let result = cat.list(&args)?;
         let total = result["total"].as_u64().unwrap_or(0);
+        let sort_options = [
+            ("provider_asc", "Provider (A–Z)"),
+            ("name_asc", "Name (A–Z)"),
+            ("name_desc", "Name (Z–A)"),
+            ("price_asc", "Price (Low → High)"),
+            ("price_desc", "Price (High → Low)"),
+            ("resolution_desc", "Max Resolution"),
+            ("modes_desc", "Most Modes"),
+        ];
         Ok(frame(
             "models",
             "Model catalog",
             html! {
-                form.filters action="models" method="get"{
+                form.filters.filters-grid action="models" method="get"{
                     label.grow{"Search" input type="search" name="query" placeholder="Model name or ID" value=(q.get("query")) maxlength="300";}
                     label{"Provider" select name="provider"{
                         option value=""{"All providers"}
                         @for p in &cat.providers{option value=(p.id) selected[q.get("provider")==p.id]{(p.name)}}
                     }}
                     (select("mode","Mode",MODES,q.get("mode"),"All modes"))
-                    label.check{input type="checkbox" name="available_only" value="yes" checked[q.get("available_only")=="yes"];"API or local"}
-                    button.primary{"Search"}
+                    label{"Sort by" select name="sort"{
+                        @for (val, text) in sort_options {
+                            option value=(val) selected[sort==val] { (text) }
+                        }
+                    }}
+                    div.filter-actions {
+                        label.check{input type="checkbox" name="available_only" value="yes" checked[q.get("available_only")=="yes"];"Connectable only"}
+                        button.primary type="submit"{"Apply"}
+                    }
                 }
                 div.between{
                     p{strong{(total)} " routes · Catalog checked " (catalog::CHECKED)}
@@ -108,7 +125,7 @@ impl Studio {
                     }
                 }
                 @if rows(&result,"models").is_empty(){
-                    section.blank{(icon("models"))h2{"No matching models"}p{"Try fewer filters or add a compatible provider."}a.btn href="setup?provider=custom"{"Add a provider"}}
+                    section.blank{(icon("models"))h2{"No matching models"}p{"Try fewer filters or clear your search."}a.btn href="models"{"Show all models"}}
                 }
                 div.catalog{
                     @for item in rows(&result,"models"){
@@ -126,9 +143,9 @@ impl Studio {
                                     (tag(availability))
                                     @if let Some(name)=ready{
                                         a.btn.small.primary href=(url("create",&[("connection",name),("model",&row.id)])){"Use model"}
-                                    }@else if matches!(availability,"api"|"local_workflow"){
+                                    }@else{
                                         a.btn.small href=(url("setup",&[("provider",&p.id),("model",&row.id)])){"Connect"}
-                                    }@else{(external(&p.docs,"Open provider"))}
+                                    }
                                 }
                             }
                             div.modes{@for mode in &row.modes{span{(label(mode))}}}

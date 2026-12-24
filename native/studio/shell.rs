@@ -70,8 +70,6 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
     let theme = current_theme();
     let next_theme = if theme == "light" { "dark" } else { "light" };
     let next_theme_label = if theme == "light" { "Dark" } else { "Light" };
-    let theme_route = if current.is_empty() { "home" } else { current };
-    let theme_href = format!("{theme_route}?theme={next_theme}");
     let base_prefix = super::current_base();
     html! {
         (DOCTYPE)
@@ -91,7 +89,7 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                     aside.rail aria-label="Primary navigation"{
                         a.wordmark href=(format!("{base_prefix}home")){
                             img src=(format!("{base_prefix}logo.png")) alt="" width="36" height="36";
-                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Studio · v" (crate::build_identity::VERSION)}}
+                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Media Router Studio"}}
                         }
                         div.rail-search {
                             input type="search" id="rail-filter" placeholder="Search menu…" aria-label="Filter navigation" autocomplete="off";
@@ -123,6 +121,13 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                                 }
                             }
                         }
+                        footer.rail-footer aria-label="Application version" {
+                            div.rail-ver {
+                                span.ver-dot aria-hidden="true" {}
+                                strong { "Numera Gen" }
+                            }
+                            span.ver-pill { "v" (crate::build_identity::VERSION) }
+                        }
                     }
                     div.shellmain{
                         header.top{
@@ -134,7 +139,7 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                                 }
                             }
                             div.actions{
-                                a.btn.small.ghost.theme-toggle id="theme-toggle" href=(theme_href) data-next-theme=(next_theme) title="Switch theme" {
+                                button.btn.small.ghost.theme-toggle type="button" id="theme-toggle" data-next-theme=(next_theme) title="Switch theme" aria-label=(format!("Switch to {next_theme_label} mode")) {
                                     (icon(if theme == "light" { "moon" } else { "sun" }))
                                     span { (next_theme_label) }
                                 }
@@ -204,9 +209,10 @@ pub fn tag(state: &str) -> Html {
         _ => "neutral",
     };
     let label = match state {
-        "api" => "API route".into(),
-        "local_workflow" => "Local workflow".into(),
-        "website" => "Website only".into(),
+        "api" => "API Key".into(),
+        "cookie" => "Cookie".into(),
+        "local_workflow" => "Local".into(),
+        "website" => "Cookie".into(),
         "needs_contract" => "Details only".into(),
         "outcome_unknown" => "Outcome unknown".into(),
         "provider_reported" => "Actual cost".into(),

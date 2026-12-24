@@ -64,8 +64,9 @@ fn empty_install_and_revision_checked_configuration() {
             &f.0,
             json!({"action":"save","connection":"other","provider":"lovart","models":["studio"]})
         )
-        .is_err()
+        .is_ok()
     );
+    edit(&f.0, json!({"action":"remove","connection":"other"})).unwrap();
     assert!(
         edit(
             &f.0,
@@ -125,12 +126,14 @@ fn available_presets_form_valid_pinned_connections() {
                 part.len()
             );
             assert_eq!(conn["baseUrl"].as_str(), p.base.as_deref());
-            assert!(
-                conn["auth"]["origin"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("https://")
-            );
+            if p.credential.as_deref() != Some("none") {
+                assert!(
+                    conn["auth"]["origin"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("https://")
+                );
+            }
         }
     }
 }

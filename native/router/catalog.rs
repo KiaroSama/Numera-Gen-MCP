@@ -16,6 +16,7 @@ pub struct ProviderSummary {
     pub max_tier: Option<String>,
     pub has_api: bool,
     pub has_local: bool,
+    pub has_cookie: bool,
 }
 
 /// Rank resolution/size strings so badges always display the true maximum tier (e.g. 8K over 1K).
@@ -64,6 +65,9 @@ pub fn resolution_rank(tier: &str) -> u32 {
 }
 
 fn best_model_tier(model: &Model) -> Option<String> {
+    if model.provider == "comfyui" {
+        return None;
+    }
     let mut best: Option<(u32, String)> = None;
     let mut consider = |s: &str| {
         if s.eq_ignore_ascii_case("auto") || s.trim().is_empty() {
@@ -123,6 +127,7 @@ impl Model {
         match self.engine.as_str() {
             "catalog" => "needs_contract",
             "offline" => "unavailable",
+            "cookie" => "cookie",
             "manual" => "website",
             "comfy" => "local_workflow",
             _ => "api",
@@ -130,7 +135,7 @@ impl Model {
     }
 
     pub fn require(&self, mode: &str) -> Result<()> {
-        if !matches!(self.availability(), "api" | "local_workflow") {
+        if !matches!(self.availability(), "api" | "cookie" | "local_workflow") {
             return Err(NumeraError::new(
                 "manual_step",
                 "Open the provider instructions. This route has no active submission contract.",
@@ -233,6 +238,7 @@ impl Catalog {
             let mut best_tier: Option<(u32, String)> = None;
             let mut has_api = false;
             let mut has_local = false;
+            let mut has_cookie = false;
             let mut count = 0usize;
             if let Some(group) = models.get(&provider.id) {
                 for model in group.values() {
@@ -242,6 +248,7 @@ impl Catalog {
                     }
                     match model.availability() {
                         "api" => has_api = true,
+                        "cookie" => has_cookie = true,
                         "local_workflow" => has_local = true,
                         _ => {}
                     }
@@ -274,6 +281,7 @@ impl Catalog {
                     max_tier: best_tier.map(|(_, s)| s),
                     has_api,
                     has_local,
+                    has_cookie,
                 },
             );
         }
@@ -345,28 +353,93 @@ impl Catalog {
             })
             .transpose()?
             .unwrap_or(false);
+        let sort = opt(args, "sort")?.unwrap_or("provider_asc");
         let offset = page(args, "offset", 0, 0, 100_000)?;
         let limit = page(args, "limit", 25, 1, 100)?;
         if let Some(id) = provider {
             self.provider(id)?;
         }
-        let mut rows = Vec::with_capacity(limit);
-        let mut count = 0;
-        for item in self.all().filter(|m| {
-            provider.is_none_or(|id| id == m.provider)
-                && model.is_none_or(|id| id == m.id)
-                && mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
-                && (!available_only || matches!(m.availability(), "api" | "local_workflow"))
-                && (query.is_empty()
-                    || m.id.to_lowercase().contains(&query)
-                    || m.name.to_lowercase().contains(&query)
-                    || m.provider.contains(&query))
-        }) {
-            if count >= offset && rows.len() < limit {
-                rows.push(item.info());
-            }
-            count += 1;
+        let mut matched: Vec<&Model> = self
+            .all()
+            .filter(|m| {
+                provider.is_none_or(|id| id == m.provider)
+                    && model.is_none_or(|id| id == m.id)
+                    && mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
+                    && (!available_only
+                        || matches!(m.availability(), "api" | "cookie" | "local_workflow"))
+                    && (query.is_empty()
+                        || m.id.to_lowercase().contains(&query)
+                        || m.name.to_lowercase().contains(&query)
+                        || m.provider.contains(&query))
+            })
+            .collect();
+        match sort {
+            "name_asc" => matched.sort_by(|a, b| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+                    .then_with(|| a.provider.cmp(&b.provider))
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+            "name_desc" => matched.sort_by(|a, b| {
+                b.name
+                    .to_ascii_lowercase()
+                    .cmp(&a.name.to_ascii_lowercase())
+                    .then_with(|| a.provider.cmp(&b.provider))
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
+            "price_asc" => matched.sort_by(|a, b| {
+                let pa = a.limits["unit_usd"].as_f64().unwrap_or(f64::MAX);
+                let pb = b.limits["unit_usd"].as_f64().unwrap_or(f64::MAX);
+                pa.total_cmp(&pb).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
+            }),
+            "price_desc" => matched.sort_by(|a, b| {
+                let pa = a.limits["unit_usd"].as_f64().unwrap_or(-1.0);
+                let pb = b.limits["unit_usd"].as_f64().unwrap_or(-1.0);
+                pb.total_cmp(&pa).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
+            }),
+            "resolution_desc" => matched.sort_by(|a, b| {
+                let ra = best_model_tier(a).map_or(0, |t| resolution_rank(&t));
+                let rb = best_model_tier(b).map_or(0, |t| resolution_rank(&t));
+                rb.cmp(&ra).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
+            }),
+            "modes_desc" => matched.sort_by(|a, b| {
+                b.modes.len().cmp(&a.modes.len()).then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
+            }),
+            _ => matched.sort_by(|a, b| {
+                a.provider
+                    .cmp(&b.provider)
+                    .then_with(|| {
+                        a.name
+                            .to_ascii_lowercase()
+                            .cmp(&b.name.to_ascii_lowercase())
+                    })
+                    .then_with(|| a.id.cmp(&b.id))
+            }),
         }
+        let count = matched.len();
+        let rows: Vec<Value> = matched
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(Model::info)
+            .collect();
         let providers = self
             .providers
             .iter()
@@ -534,6 +607,33 @@ mod tests {
         assert!(cat.find_any("openai/gpt-image-2").is_some());
         assert!(cat.find_any("gpt-image-2").is_some());
         assert!(cat.find_any("nonexistent-model-xyz").is_none());
+        assert_eq!(cat.providers.len(), 44);
+        assert!(cat.provider("custom").is_err());
+        assert_eq!(
+            cat.summary("comfyui").and_then(|s| s.max_tier.as_deref()),
+            None
+        );
+        for m in cat.all() {
+            assert_ne!(
+                m.availability(),
+                "website",
+                "dead website route: {}/{}",
+                m.provider,
+                m.id
+            );
+        }
+        for sort in [
+            "provider_asc",
+            "name_asc",
+            "name_desc",
+            "price_asc",
+            "price_desc",
+            "resolution_desc",
+            "modes_desc",
+        ] {
+            let res = cat.list(&json!({"limit": 10, "sort": sort}))?;
+            assert_eq!(res["models"].as_array().unwrap().len(), 10, "sort={sort}");
+        }
         Ok(())
     }
 }

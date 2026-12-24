@@ -245,7 +245,7 @@
             "properties": {
               "type": {
                 "type": "string",
-                "enum": ["none", "bearer", "header", "key"]
+                "enum": ["none", "bearer", "header", "key", "cookie"]
               },
               "apiKey": {
                 "type": "string",

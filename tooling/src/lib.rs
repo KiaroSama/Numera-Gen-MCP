@@ -22,6 +22,7 @@ pub mod inventory;
 pub mod ledger;
 pub mod ledger_inputs;
 pub mod licenses;
+pub mod markdown_sections;
 pub mod matrix;
 pub mod private_files;
 pub mod promotion;

@@ -210,8 +210,11 @@ fn publish(
             return Err(error());
         }
     }
-    let mut output =
-        json!({"output_id":output_id,"request_id":id,"path":target.to_str().ok_or_else(error)?});
+    let mut output = json!({
+        "output_id": output_id,
+        "request_id": id,
+        "path": strip_windows_unc(target.to_str().ok_or_else(error)?),
+    });
     for (key, value) in metadata.as_object().ok_or_else(error)? {
         output[key] = value.clone();
     }
@@ -227,18 +230,27 @@ fn publish(
     Ok(output)
 }
 
+/// Strips Windows extended-length verbatim prefixes (`\\?\` / `\\?\UNC\`) for clean display and copying.
+pub fn strip_windows_unc(text: &str) -> String {
+    if let Some(unc) = text.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{unc}")
+    } else {
+        text.strip_prefix("\\\\?\\").unwrap_or(text).to_owned()
+    }
+}
+
+/// Normalizes the `"path"` field of an output record for display without mutating stored identity.
+pub fn clean_output_record(mut output: Value) -> Value {
+    if let Some(raw) = output["path"].as_str().map(str::to_owned) {
+        output["path"] = json!(strip_windows_unc(&raw));
+    }
+    output
+}
+
 fn same_physical_path(left: &Path, right: &Path) -> bool {
     #[cfg(windows)]
     {
-        let normalize = |path: &Path| {
-            let text = path.to_string_lossy();
-            if let Some(unc) = text.strip_prefix("\\\\?\\UNC\\") {
-                format!("\\\\{unc}")
-            } else {
-                text.strip_prefix("\\\\?\\").unwrap_or(&text).to_owned()
-            }
-        };
-        normalize(left) == normalize(right)
+        strip_windows_unc(&left.to_string_lossy()) == strip_windows_unc(&right.to_string_lossy())
     }
     #[cfg(not(windows))]
     {
@@ -381,7 +393,39 @@ pub fn owned_media_from_record(config: &Value, output: Value) -> Result<(Value, 
             "Owned media metadata changed.",
         ));
     }
-    Ok((output, bytes))
+    Ok((clean_output_record(output), bytes))
+}
+
+/// Deletes an owned output file (if present inside `outputDir`) and removes its SQLite row.
+pub fn delete_owned_output(config: &Value, store: &Store, id: &str) -> Result<Value> {
+    let output = store.output(id)?;
+    let root = fs::canonicalize(
+        config["outputDir"]
+            .as_str()
+            .ok_or_else(NumeraError::storage)?,
+    )
+    .map_err(|_| NumeraError::storage())?;
+    let mut file_removed = false;
+    let display_path = output["path"]
+        .as_str()
+        .map(strip_windows_unc)
+        .unwrap_or_default();
+    if let Some(raw_str) = output["path"].as_str() {
+        let raw = Path::new(raw_str);
+        if let Ok((_checked, resolved)) = resolve_owned_path(raw, &root)
+            && resolved.is_file()
+        {
+            fs::remove_file(&resolved).map_err(|_| NumeraError::storage())?;
+            file_removed = true;
+        }
+    }
+    store.delete_output(id)?;
+    Ok(json!({
+        "output_id": id,
+        "deleted": true,
+        "file_removed": file_removed,
+        "path": display_path,
+    }))
 }
 
 pub fn owned(config: &Value, store: &Store, id: &str) -> Result<(Value, Image)> {
@@ -405,5 +449,25 @@ pub fn owned_from_record(config: &Value, output: Value) -> Result<(Value, Image)
             "Owned output bytes changed after storage.",
         ));
     }
-    Ok((output, image))
+    Ok((clean_output_record(output), image))
+}
+
+#[cfg(test)]
+mod v24_path_tests {
+    use super::*;
+
+    #[test]
+    fn strip_windows_unc_cleans_verbatim_prefixes() {
+        assert_eq!(
+            strip_windows_unc(r"\\?\G:\Numera\outputs\a.png"),
+            r"G:\Numera\outputs\a.png"
+        );
+        assert_eq!(
+            strip_windows_unc(r"\\?\UNC\server\share\a.png"),
+            r"\\server\share\a.png"
+        );
+        assert_eq!(strip_windows_unc("/tmp/out/a.png"), "/tmp/out/a.png");
+        let rec = clean_output_record(json!({"path": r"\\?\G:\out\x.png", "output_id": "1"}));
+        assert_eq!(rec["path"].as_str(), Some(r"G:\out\x.png"));
+    }
 }

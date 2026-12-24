@@ -157,7 +157,7 @@ real native verification, wrong-signer/tamper rejection and extracted-byte accep
 ## Historical protocol and Node implementation references
 
 Checked2026-10-03. Interfaces and test patterns only; no third-party implementation copied.
-Resume: SDKv2.3.0 release/protocol-versions documentation read; same direct stdio API and Apache-2.0
+Resume: SDKv2.4.0 release/protocol-versions documentation read; same direct stdio API and Apache-2.0
 package licensing. Google thinking/signature and OpenRouter endpoint descriptor docs refreshed.
 Current SDK/native source revisions and exact test evidence remain distinct from live availability.
 

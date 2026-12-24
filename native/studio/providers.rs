@@ -93,10 +93,10 @@ impl Studio {
             let max_tier = sum.and_then(|s| s.max_tier.clone());
             let has_api = sum.is_some_and(|s| s.has_api);
             let has_local = sum.is_some_and(|s| s.has_local);
-            if has_api || has_local || p.base.is_some() {
-                api_total += 1;
-            } else {
+            if p.credential.as_deref() == Some("cookie") {
                 web_total += 1;
+            } else if has_api || has_local || p.base.is_some() {
+                api_total += 1;
             }
             let is_connected = connected_providers.contains(&p.id);
             let matches_cat = match active_filter.as_str() {
@@ -105,11 +105,17 @@ impl Studio {
                 "video" => outputs.contains("video"),
                 "audio" => outputs.contains("audio"),
                 "3d" => outputs.contains("3d"),
+                "cookie" => p.credential.as_deref() == Some("cookie"),
                 "local" => {
                     has_local
                         || matches!(
                             p.id.as_str(),
-                            "comfyui" | "openrouter" | "deepinfra" | "custom"
+                            "comfyui"
+                                | "openrouter"
+                                | "deepinfra"
+                                | "together"
+                                | "fireworks"
+                                | "nebius"
                         )
                 }
                 _ => true,
@@ -143,6 +149,7 @@ impl Studio {
             ("video", "Video".into()),
             ("audio", "Audio".into()),
             ("3d", "3D".into()),
+            ("cookie", "Cookie".into()),
             ("local", "Local & Gateways".into()),
         ];
 
@@ -162,14 +169,14 @@ impl Studio {
                         small { a href="connections" { "Manage connections →" } }
                     }
                     article.kpi {
-                        div.kpi-top { span{"API / local ready"} (icon("check")) }
+                        div.kpi-top { span{"API & Local"} (icon("check")) }
                         strong { (api_total) }
-                        small { "Direct HTTP or ComfyUI" }
+                        small { "API key, OAuth, or ComfyUI" }
                     }
                     article.kpi {
-                        div.kpi-top { span{"Website / docs"} (icon("external")) }
+                        div.kpi-top { span{"Cookie Sessions"} (icon("lock")) }
                         strong { (web_total) }
-                        small { "Docs or pending contract" }
+                        small { "Browser Cookie auth" }
                     }
                 }
 
@@ -247,21 +254,18 @@ impl Studio {
                         @for (p, mcount, outputs, max_tier, has_api, has_local, is_connected) in cards {
                             @let dot_class = if is_connected {
                                 "status-dot ok"
-                            } else if has_api || has_local || p.base.is_some() {
-                                "status-dot warn"
                             } else {
                                 "status-dot"
                             };
-                            @let status_text = if is_connected {
-                                "Connected"
-                            } else if has_local {
-                                "Local server"
-                            } else if has_api || p.base.is_some() {
-                                "API ready"
-                            } else {
-                                "Website only"
-                            };
                             @let n_conns = conn_counts.get(&p.id).copied().unwrap_or(0);
+                            @let auth_label = match p.credential.as_deref() {
+                                Some("cookie") => "Cookie",
+                                Some("none") => "Local",
+                                _ if p.id == "vertex" || p.id == "adobe" => "OAuth",
+                                _ if has_local => "Local",
+                                _ if has_api || p.base.is_some() => "API Key",
+                                _ => "Cookie",
+                            };
                             a.provider-card.card-link href=(format!("providers/{}", p.id)) {
                                 div.provider-card-head {
                                     div.provider-card-id {
@@ -271,26 +275,26 @@ impl Studio {
                                             small { (p.id) @if let Some(base) = &p.base { " · " (host_of(base)) } }
                                         }
                                     }
-                                    span class=(dot_class) title=(status_text) aria-label=(status_text) {}
+                                    span class=(dot_class) title=(if is_connected { "Connected" } else { "Not connected" }) aria-label=(if is_connected { "Connected" } else { "Not connected" }) {}
                                 }
                                 div.modes {
                                     @for out in &outputs {
                                         span { (label(out)) }
                                     }
-                                    @if outputs.is_empty() {
-                                        span { "Custom" }
-                                    }
-                                    @if let Some(tier) = &max_tier {
+                                    @if p.id == "comfyui" {
+                                        span.tier-badge { "Unlimited" }
+                                    } @else if let Some(tier) = &max_tier {
                                         span.tier-badge { (tier) }
                                     }
                                 }
                                 div.provider-card-meta {
-                                    span { (mcount) " models" }
                                     @if n_conns > 0 {
-                                        span { "· " (n_conns) " connection(s)" }
+                                        span.conn-pill.ok { (n_conns) " Connected" }
                                     } @else {
-                                        span { "· " (status_text) }
+                                        span.muted-status { "No connections" }
                                     }
+                                    span.auth-chip { (auth_label) }
+                                    span { (mcount) " models" }
                                 }
                             }
                         }
@@ -370,6 +374,17 @@ impl Studio {
         imported: Option<&[import_models::DiscoveredModel]>,
         import_conn: Option<&str>,
     ) -> Result<Html> {
+        self.provider_detail_with_notice(id, imported, import_conn, None)
+            .await
+    }
+
+    pub(super) async fn provider_detail_with_notice(
+        &self,
+        id: &str,
+        imported: Option<&[import_models::DiscoveredModel]>,
+        import_conn: Option<&str>,
+        notice: Option<&str>,
+    ) -> Result<Html> {
         let cat = catalog::get()?;
         let snapshot = self.app.current()?;
         let conns = snapshot.config.value["connections"].as_object();
@@ -404,6 +419,9 @@ impl Studio {
                         a.btn.small.ghost href=(providers_url) { (icon("arrow-left")) "Back to Providers" }
                         (external(&p.docs, "Official Docs"))
                     }
+                    @if let Some(msg) = notice {
+                        p.okbox role="status" { (msg) }
+                    }
                     section.sheet {
                         div.provider-hero {
                             (icons::badge(&p.id, "lg", &p.name))
@@ -417,9 +435,7 @@ impl Studio {
                                 @if let Some(note) = &p.note { p { (note) } }
                             }
                             div.actions {
-                                @if p.base.is_some() || p.id == "comfyui" || p.id == "custom" {
-                                    a.btn.primary href=(url(&setup_url, &[("provider", &p.id)])) { (icon("plus")) "Add Connection" }
-                                }
+                                a.btn.primary href=(url(&setup_url, &[("provider", &p.id)])) { (icon("plus")) "Add Connection" }
                             }
                         }
                     }
@@ -465,7 +481,10 @@ impl Studio {
                     }
 
                     section.sheet {
-                        h2 { "Available Models (" (models.len()) ")" }
+                        div.between {
+                            h2 { "Available Models (" (models.len()) ")" }
+                            input.model-search type="search" id="detail-model-filter" placeholder="Search models…" aria-label="Filter available models" autocomplete="off";
+                        }
                         div.catalog {
                             @for row in models {
                                 @let availability = row.availability();
@@ -473,17 +492,26 @@ impl Studio {
                                     c["enabled"] == true
                                         && crate::error::array(&c["configuredModels"]).iter().any(|v| v["id"] == row.id.as_str())
                                 });
-                                article.catalogrow {
+                                article.catalogrow data-model-search=(format!("{} {}", row.name.to_ascii_lowercase(), row.id.to_ascii_lowercase())) {
                                     div.between {
                                         div {
                                             h3 { (row.name) }
-                                            small.mono { (row.id) }
+                                            div.model-id-row {
+                                                code.mono { (row.id) }
+                                                button.btn.small.ghost.copy-btn type="button" data-copy=(row.id) { "Copy" }
+                                            }
                                         }
                                         div.actions {
                                             (tag(availability))
+                                            form method="post" action=(action_url) {
+                                                (self.security("test_model"))
+                                                (hidden("provider", &p.id))
+                                                (hidden("model", &row.id))
+                                                button.btn.small.ghost type="submit" { "Test" }
+                                            }
                                             @if let Some((cname, _)) = ready {
                                                 a.btn.small.primary href=(url(&create_url, &[("connection", cname), ("model", &row.id)])) { "Use model" }
-                                            } @else if matches!(availability, "api" | "local_workflow") {
+                                            } @else {
                                                 a.btn.small href=(url(&setup_url, &[("provider", &p.id), ("model", &row.id)])) { "Connect" }
                                             }
                                         }

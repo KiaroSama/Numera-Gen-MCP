@@ -9,6 +9,7 @@ pub mod probe;
 pub mod proxy;
 pub mod storage;
 pub mod usage;
+pub mod usage_report;
 pub mod wire;
 
 pub(crate) fn proxy_binding(

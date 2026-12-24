@@ -92,7 +92,7 @@ fn auth(provider: &catalog::Provider, base: &str) -> Result<Value> {
     let auth_type = provider.credential.as_deref().unwrap_or("none");
     let mut auth = match auth_type {
         "none" => return Ok(json!({"type":"none"})),
-        kind @ ("bearer" | "key") => json!({"type":kind}),
+        kind @ ("bearer" | "key" | "cookie") => json!({"type":kind}),
         header => json!({"type":"header","header":header}),
     };
     auth["origin"] = json!(super::validate::url_origin(base)?);
@@ -166,11 +166,19 @@ fn bind_models(conn: &mut Value, provider: &str, models: &[Value]) -> Result<()>
 
 fn preset(change: &Value, previous: &Value) -> Result<Value> {
     let provider = required(change, "provider")?;
-    let info = catalog::get()?.provider(provider)?;
     let custom = provider == "custom";
     let local = provider == "comfyui";
-    let base = match (opt(change, "base_url")?, info.base.as_deref()) {
-        (Some(value), _) if custom || local => {
+    let info_opt = if custom {
+        None
+    } else {
+        Some(catalog::get()?.provider(provider)?)
+    };
+    let is_cookie = info_opt
+        .and_then(|i| i.credential.as_deref())
+        .is_some_and(|c| c == "cookie");
+    let catalog_base = info_opt.and_then(|i| i.base.as_deref());
+    let base = match (opt(change, "base_url")?, catalog_base) {
+        (Some(value), _) if custom || local || is_cookie => {
             check_custom(value, local)?;
             value
         }
@@ -204,8 +212,29 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     } else {
         "generator"
     };
+    let auth_obj = match info_opt {
+        Some(info) => auth(info, base)?,
+        None => {
+            let conn_id = required(change, "connection")?;
+            let slug: String = conn_id
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_uppercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            json!({
+                "type": "bearer",
+                "origin": super::validate::url_origin(base)?,
+                "secretEnv": format!("NUMERA_{slug}_API_KEY"),
+            })
+        }
+    };
     let mut connection =
-        json!({"provider":provider,"adapter":adapter,"baseUrl":base,"auth":auth(info,base)?});
+        json!({"provider":provider,"adapter":adapter,"baseUrl":base,"auth":auth_obj});
     if !previous.is_null() {
         if previous["provider"] != provider
             || previous["baseUrl"] != base
@@ -545,8 +574,10 @@ pub fn validate_provider(connection: &Compat) -> Result<()> {
     }
     let auth = &connection["auth"];
     match info.credential.as_deref() {
+        Some("none") => {}
         Some("bearer") if auth["type"] == "bearer" => {}
         Some("key") if auth["type"] == "key" => {}
+        Some("cookie") if auth["type"] == "cookie" => {}
         Some(h) if auth["type"] == "header" && auth["header"] == h => {}
         _ => {
             return Err(invalid(

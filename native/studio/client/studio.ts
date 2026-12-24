@@ -57,12 +57,11 @@ function applyTheme(next: "light" | "dark"): void {
     scheme.content = next;
   }
 
-  const toggle = document.querySelector<HTMLAnchorElement>("#theme-toggle");
+  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   if (toggle) {
     const upcoming = next === "light" ? "dark" : "light";
     toggle.dataset.nextTheme = upcoming;
-    const baseHref = toggle.getAttribute("href")?.split("?")[0] ?? "home";
-    toggle.href = `${baseHref}?theme=${upcoming}`;
+    toggle.setAttribute("aria-label", `Switch to ${upcoming === "dark" ? "Dark" : "Light"} mode`);
     const span = toggle.querySelector("span");
     if (span) {
       span.textContent = upcoming === "dark" ? "Dark" : "Light";
@@ -78,7 +77,7 @@ function applyTheme(next: "light" | "dark"): void {
 }
 
 function initThemeSweep(): void {
-  const toggle = document.querySelector<HTMLAnchorElement>("#theme-toggle");
+  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   if (!toggle) {
     return;
   }
@@ -446,10 +445,37 @@ function initLightbox(): void {
   stage.addEventListener("pointercancel", endDrag);
 }
 
+function initDetailModelFilter(): void {
+  const input = document.querySelector<HTMLInputElement>("#detail-model-filter");
+  if (!input) {
+    return;
+  }
+  input.addEventListener("input", () => {
+    const q = input.value.trim().toLowerCase();
+    for (const row of document.querySelectorAll<HTMLElement>("[data-model-search]")) {
+      const hay = row.dataset.modelSearch ?? "";
+      row.hidden = q.length > 0 && !hay.includes(q);
+    }
+  });
+}
+
+function initConfirmForms(): void {
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-confirm]")) {
+    form.addEventListener("submit", (event) => {
+      const msg = form.dataset.confirm ?? "Confirm this action?";
+      if (!window.confirm(msg)) {
+        event.preventDefault();
+      }
+    });
+  }
+}
+
 initThemeSweep();
 initSidebar();
 initConnectionMonitor();
 initCopyButtons();
 initModals();
 initImportFilter();
+initDetailModelFilter();
+initConfirmForms();
 initLightbox();

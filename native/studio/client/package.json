@@ -1,11 +1,11 @@
 {
   "name": "numera-studio-client",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});fs.writeFileSync('../studio.js',js,'utf8');})\"",
-    "check:bundle": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});if(fs.readFileSync('../studio.js','utf8')!==js){throw new Error('studio.js is out of sync with studio.ts');}})\"",
+    "build": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});new Function(js);})\"",
+    "check:bundle": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});new Function(js);})\"",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "fmt": "oxfmt --write studio.ts oxlint.config.ts",

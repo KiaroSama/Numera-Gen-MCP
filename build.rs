@@ -1,6 +1,6 @@
-//! Embeds the approved logo as the Windows executable icon. The `.ico` is compiled into a
-//! binary `.res` resource here, without a resource compiler or extra build dependency, and the
-//! MSVC linker accepts that file directly. Other targets have no executable icon slot.
+//! Embeds the approved logo as the Windows executable icon, exports `NUMERA_RUSTC_VERSION`,
+//! and compiles `native/studio/client/studio.ts` into `$OUT_DIR/studio.js`.
+mod build_studio_js;
 use std::{env, fs, io, path::PathBuf};
 
 const ICON: &str = "docs/assets/logo.ico";
@@ -69,7 +69,6 @@ fn images(ico: &[u8]) -> io::Result<Vec<Image>> {
         .collect()
 }
 
-/// One RESOURCEHEADER with ordinal type and name, followed by DWORD-aligned data.
 fn resource(out: &mut Vec<u8>, kind: u16, name: u16, flags: u16, data: &[u8]) {
     let fields: [&[u8]; 4] = [
         &(data.len() as u32).to_le_bytes(),
@@ -82,11 +81,11 @@ fn resource(out: &mut Vec<u8>, kind: u16, name: u16, flags: u16, data: &[u8]) {
     }
     out.extend_from_slice(&[0xff, 0xff]);
     out.extend_from_slice(&name.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // DataVersion
+    out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&flags.to_le_bytes());
     out.extend_from_slice(&LANGUAGE_NEUTRAL.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // Version
-    out.extend_from_slice(&0u32.to_le_bytes()); // Characteristics
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(data);
     while !out.len().is_multiple_of(4) {
         out.push(0);
@@ -95,7 +94,6 @@ fn resource(out: &mut Vec<u8>, kind: u16, name: u16, flags: u16, data: &[u8]) {
 
 fn compile(ico: &[u8]) -> io::Result<Vec<u8>> {
     let images = images(ico)?;
-    // The leading empty entry marks a 32-bit resource file.
     let mut out = Vec::new();
     resource(&mut out, 0, 0, 0, &[]);
     let mut group = Vec::new();
@@ -116,8 +114,16 @@ fn compile(ico: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 fn rustc_version() -> String {
-    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    std::process::Command::new(rustc)
+    let raw = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let path = PathBuf::from(&raw);
+    let ok_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| matches!(n, "rustc" | "rustc.exe"));
+    if !ok_name {
+        return "unknown".into();
+    }
+    std::process::Command::new(path)
         .arg("--version")
         .output()
         .ok()
@@ -131,6 +137,7 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-env=NUMERA_RUSTC_VERSION={}", rustc_version());
+    build_studio_js::generate()?;
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let environment = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os != "windows" || environment != "msvc" {

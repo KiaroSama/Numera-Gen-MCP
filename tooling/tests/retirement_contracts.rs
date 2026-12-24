@@ -486,9 +486,14 @@ fn root_launchers_are_allowlisted_without_opening_other_script_paths() {
 #[test]
 fn studio_client_sources_are_allowlisted_without_opening_other_paths() {
     let original = manifest();
-    let allowed = "native/main.rs\0native/studio/studio.js\0native/studio/client/studio.ts\0native/studio/client/oxlint.config.ts\0";
+    let allowed =
+        "native/main.rs\0native/studio/client/studio.ts\0native/studio/client/oxlint.config.ts\0";
     inventory::tooling_inventory(&original, allowed).unwrap();
-    for rejected in ["native/studio/extra.js\0", "scripts/studio.ts\0"] {
+    for rejected in [
+        "native/studio/extra.js\0",
+        "native/studio/studio.js\0",
+        "scripts/studio.ts\0",
+    ] {
         assert!(inventory::tooling_inventory(&original, rejected).is_err());
     }
 }

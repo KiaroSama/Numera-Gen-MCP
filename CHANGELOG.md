@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.4.0 - 2026-12-24
+
+- Redesigned Studio for full OmniRoute v3.8.56 parity: bottom-left `v2.4.0` sidebar footer,
+  `<button id="theme-toggle">` with zero link hover preview, clean `Endpoint:` and 2-column model
+  cards, aligned 7-option Model Catalog sorting, and inline search/copy/non-billing **Test**
+  controls on every provider model row.
+- Removed the dead `Custom provider` card and `"API ready"` label; removed ComfyUI’s artificial
+  resolution cap (`Unlimited`); replaced hardcoded dark icon boxes with soft theme-aware tinted
+  tiles and dark-mode monochrome inversion across 44 authentic provider SVGs.
+- Added encrypted `cookie` auth (`Cookie` header, prefix-normalized, zeroized on drop) for
+  `Google Flow`, `Civitai.red`, `Lovart`, `Midjourney · Niji`, and `Udio`, plus 13 new media
+  providers (`Recraft`, `Luma`, `MiniMax · Hailuo`, `Suno`, `Udio`, `Topaz Labs`, `Together AI`,
+  `Fireworks AI`, `Nebius`, `Pollinations`, `Qwen · Wan`, `Pika`, `Vidu`).
+- Added Usage & Costs time-range filters (`24h`, `7d`, `30d`, `90d`, `All`, `Custom`), daily spend
+  chart, granular per-model/per-provider averages and share bars, and `CSV`/`JSON` export.
+- Stripped Windows `\\?\` prefixes from every output path, joined model/connection/cost metadata
+  onto Library tiles and detail views, and added confirmed `delete_output` removal.
+- Eliminated tracked `.js` bundles: `build.rs` generates `$OUT_DIR/studio.js` from strict
+  TypeScript (`studio.ts`) with no Node requirement; ported Spec Kit section replacement into
+  Rust (`numera-task markdown-sections`).
+- Added `workflow-lint.yml` (`actionlint` + `zizmor`) and expanded `dependabot.yml` to cover
+  `/tooling` and `/native/studio/client`.
+- Applied 3 safe Cargo patch updates (`pxfm 0.2.3`, `zune-core 0.5.6`, `zune-jpeg 0.5.19`).
+
 ## 2.3.0 - 2026-12-24
 
 - Restored the **Blue & Purple** Studio theme (dark default + clean light mode), raised base text

@@ -1,6 +1,6 @@
 # Configuration
 
-Numera Gen `2.3.0` stores managed configuration at `<installation-root>/config/router.json` with
+Numera Gen `2.4.0` stores managed configuration at `<installation-root>/config/router.json` with
 encrypted secrets under `config/credentials/` (`secretDpapiFile` on Windows, owner-only `0600`
 `secretFile` on Linux, or `secretEnv`). Legacy `.env` files remain readable during migration.
 

@@ -170,9 +170,7 @@ fn is_allowed_root_launcher(path: &str) -> bool {
 fn is_allowed_studio_client(path: &str) -> bool {
     matches!(
         path,
-        "native/studio/studio.js"
-            | "native/studio/client/studio.ts"
-            | "native/studio/client/oxlint.config.ts"
+        "native/studio/client/studio.ts" | "native/studio/client/oxlint.config.ts"
     )
 }
 

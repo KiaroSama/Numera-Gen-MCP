@@ -1,7 +1,7 @@
 {
   "name": "numera-gen",
-  "version": "2.3.0",
-  "description": "Workflow skill for Numera Gen 2.0 media router, local web studio, CLI, and MCP server: image, video, audio, 3D, ComfyUI, and five creative handoff profiles.",
+  "version": "2.4.0",
+  "description": "Workflow skill for Numera Gen 2.4 media router, local web studio, CLI, and MCP server: 44 connectable providers (API Key, Cookie, OAuth, Local), Usage & Costs analytics, ComfyUI, and five creative handoff profiles.",
   "author": {
     "name": "KiaroSama",
     "email": "Kiaro.Sama.Dev@gmail.com",
@@ -27,9 +27,9 @@
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "Numera Gen 2.0",
+    "displayName": "Numera Gen 2.4",
     "shortDescription": "Media-generation router skill",
-    "longDescription": "Optional workflow skill for installed Numera Gen 2.0 media router servers covering 32 providers, free route checks, single-shot cost confirmations, local web studio, ComfyUI, five creative handoffs, and duplicate-free job recovery.",
+    "longDescription": "Optional workflow skill for installed Numera Gen 2.4 media router servers covering 44 connectable providers, Cookie/API Key/OAuth/Local auth, free route checks, single-shot cost confirmations, local web studio, ComfyUI, five creative handoffs, and duplicate-free job recovery.",
     "developerName": "KiaroSama",
     "category": "Developer Tools",
     "capabilities": [

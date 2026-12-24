@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "native/studio/client/**"
-      - "native/studio/studio.js"
+      - "build.rs"
       - ".github/workflows/studio-client.yml"
   workflow_dispatch:
 

@@ -1,10 +1,10 @@
 <svg
- 
- 
+  width="512"
+  height="512"
   viewBox="0 0 512 512"
   xmlns="http://www.w3.org/2000/svg"
-  fill="#f1f0ec"
-  stroke="#f1f0ec"
+  fill="#ffff"
+  stroke="#ffff"
 >
   <g clip-path="url(#clip0_205_3)">
     <path

@@ -232,7 +232,7 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
     // Note: image-to-gif route runs locally when supported on config or returns a structured result/error.
     let _ = mcp_gif;
 
-    // Launch Studio on an ephemeral port and exercise all v2.3.0 routes & POST actions.
+    // Launch Studio on an ephemeral port and exercise Studio routes & POST actions.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let studio = Studio::new(app.clone(), port).unwrap();
@@ -322,7 +322,8 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
         .await
         .unwrap();
     assert!(lib_detail.contains("Copy path"));
-    assert!(lib_detail.contains("Make GIF (Spritesheet)"));
+    assert!(lib_detail.contains("Make GIF"));
+    assert!(lib_detail.contains("Delete file"));
     assert!(lib_detail.contains("zoom-trigger"));
 
     let gif_tab = client
@@ -576,10 +577,110 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
         .unwrap();
     assert_eq!(new_gw.status(), reqwest::StatusCode::OK);
 
+    // Cover v2.4.0 /usage CSV/JSON exports, custom range, test_model, and delete_output
+    for (query, expected_ct) in [
+        ("usage?export=csv&range=7d", "text/csv"),
+        (
+            "usage?export=json&range=custom&from=2020-01-01&to=2099-12-31",
+            "application/json",
+        ),
+        ("usage?range=24h", "text/html"),
+        ("usage?range=90d", "text/html"),
+        ("usage?range=all", "text/html"),
+    ] {
+        let r = client
+            .get(format!("{prefix}{query}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), reqwest::StatusCode::OK, "{query}");
+        assert!(
+            r.headers()[reqwest::header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .contains(expected_ct)
+        );
+    }
+    let test_missing = post_form(
+        &client,
+        &action_url,
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "test_model"),
+            ("provider", "flow"),
+            ("model", "flow"),
+        ],
+    )
+    .await;
+    assert_eq!(test_missing.status(), reqwest::StatusCode::OK);
+    assert!(
+        test_missing
+            .text()
+            .await
+            .unwrap()
+            .contains("No enabled connection")
+    );
+
+    let bad_del = post_form(
+        &client,
+        &action_url,
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "delete_output"),
+            ("output_id", "not-a-uuid"),
+        ],
+    )
+    .await;
+    assert_eq!(bad_del.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+
+    let ok_del = post_form(
+        &client,
+        &action_url,
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "delete_output"),
+            ("output_id", &id1),
+        ],
+    )
+    .await;
+    assert_eq!(ok_del.status(), reqwest::StatusCode::OK);
+    assert!(ok_del.text().await.unwrap().contains("Deleted output"));
+
     stop.cancel();
     mock_stop.cancel();
     let _ = server.await;
     let _ = mock_task.await;
+}
+
+#[tokio::test]
+async fn v24_cookie_auth_header_strips_prefix_and_preserves_value() {
+    let dir = TempDir::new("v24-cookie-auth");
+    let rt = numera_gen_mcp::runtime_paths::RuntimePaths::new(&dir.path).unwrap();
+    let env = HashMap::new();
+    let conn = numera_gen_mcp::compat::value::json!({
+        "auth": { "type": "cookie", "apiKey": "Cookie: sid=abc; theme=dark" }
+    });
+    let headers = numera_gen_mcp::config::credentials(&conn, &env, &rt)
+        .await
+        .unwrap();
+    assert_eq!(
+        headers.get("Cookie").map(String::as_str),
+        Some("sid=abc; theme=dark")
+    );
+    let conn2 = numera_gen_mcp::compat::value::json!({
+        "auth": { "type": "cookie", "apiKey": "sid=xyz" }
+    });
+    let headers2 = numera_gen_mcp::config::credentials(&conn2, &env, &rt)
+        .await
+        .unwrap();
+    assert_eq!(headers2.get("Cookie").map(String::as_str), Some("sid=xyz"));
 }
 
 #[test]

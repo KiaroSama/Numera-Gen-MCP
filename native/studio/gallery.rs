@@ -18,7 +18,7 @@ pub(super) fn paging(q: &Form, route: &str, total: &Value, page: usize) -> Html 
             .filter(|(k, _)| {
                 matches!(
                     k.as_str(),
-                    "provider" | "mode" | "query" | "status" | "available_only" | "kind"
+                    "provider" | "mode" | "query" | "status" | "available_only" | "kind" | "sort"
                 )
             })
             .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -127,6 +127,7 @@ impl Studio {
         let id = string(item, "output_id");
         let k = kind(item);
         let available = self.output_available_in(root, id);
+        let model = string(item, "model");
         html! {
             a.tile href=(url("library", &[("id", id)])) {
                 div.tilemedia {
@@ -143,6 +144,12 @@ impl Studio {
                 }
                 div.tile-meta {
                     strong { (info(item)) }
+                    div.tile-tags {
+                        @if !model.is_empty() {
+                            span.tile-model.mono { (model) }
+                        }
+                        (cost_badge(item))
+                    }
                     small { (id) }
                 }
             }
@@ -191,11 +198,23 @@ impl Studio {
     }
 
     pub(super) async fn library(&self, q: &Form) -> Result<Html> {
+        self.library_with_notice(q, None).await
+    }
+
+    pub(super) async fn library_with_notice(&self, q: &Form, notice: Option<&str>) -> Result<Html> {
         if let Some(id) = q.opt("id") {
             let v = self
                 .call("get_media_output_info", json!({"output_id":id}))
                 .await?;
-            let full_path = string(&v, "path");
+            let clean_path = crate::files::output::strip_windows_unc(string(&v, "path"));
+            let req_id = string(&v, "request_id");
+            let meta = {
+                let guard = self.app.store.lock().ok();
+                guard
+                    .as_ref()
+                    .and_then(|s| s.receipt_meta_for_request(req_id))
+            };
+            let (model_name, conn_name, cost_opt, cost_src) = meta.unwrap_or_default();
             return Ok(frame(
                 "library",
                 "Original file",
@@ -203,15 +222,33 @@ impl Studio {
                     div.studio{
                         section.sheet{
                             h2{"File details"}
-                            p{(tag("verified"))}
+                            div.actions {
+                                (tag("verified"))
+                                @if let Some(usd) = cost_opt {
+                                    span.tag.info title=(cost_src) { (format!("${usd:.4}")) }
+                                }
+                            }
                             dl.facts{
                                 dt{"Format"}dd{(info(&v))}
+                                @if !model_name.is_empty() {
+                                    dt{"Model"}dd.mono{(model_name)}
+                                }
+                                @if !conn_name.is_empty() {
+                                    dt{"Connection"}dd{(conn_name)}
+                                }
+                                @if let Some(usd) = cost_opt {
+                                    dt{"Cost"}
+                                    dd {
+                                        strong { (if usd >= 0.01 { format!("${usd:.4}") } else { format!("${usd:.6}") }) }
+                                        @if !cost_src.is_empty() { span.hint { " (" (cost_src) ")" } }
+                                    }
+                                }
                                 dt{"Output ID"}dd.mono{(id)}
-                                @if !full_path.is_empty() {
+                                @if !clean_path.is_empty() {
                                     dt{"Path"}
                                     dd.path-row {
-                                        code.path-text {(full_path)}
-                                        button.btn.small.ghost.copy-btn type="button" data-copy=(full_path) { "Copy path" }
+                                        code.path-text {(clean_path)}
+                                        button.btn.small.ghost.copy-btn type="button" data-copy=(clean_path) { "Copy path" }
                                     }
                                 }
                                 dt{"SHA-256"}dd.mono{(string(&v,"sha256"))}
@@ -219,7 +256,12 @@ impl Studio {
                             div.actions {
                                 a.btn href="library"{"All files"}
                                 @if kind(&v) == "image" {
-                                    a.btn href=(url("library",&[("tab","gif"),("spritesheet",id)])){"Make GIF (Spritesheet)"}
+                                    a.btn href=(url("library",&[("tab","gif"),("spritesheet",id)])){"Make GIF"}
+                                }
+                                form method="post" action="action" data-confirm="Delete this output file and remove it from the library?" {
+                                    (self.security("delete_output"))
+                                    (hidden("output_id", id))
+                                    button.danger type="submit" { "Delete file" }
                                 }
                             }
                         }(self.preview(&v,false))
@@ -252,6 +294,9 @@ impl Studio {
             "library",
             "Library",
             html! {
+                @if let Some(msg) = notice {
+                    p.okbox role="status" { (msg) }
+                }
                 nav.pillbar aria-label="Filter media kind" {
                     @for (k, lbl) in pills {
                         a.pill aria-current=[(k == active_kind).then_some("true")] href=(url("library", &[("kind", k)])) { (lbl) }

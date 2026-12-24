@@ -108,18 +108,16 @@ impl Studio {
                     p.lead{"Choose a service. Each key stays with its own endpoint."}
                     div.directory{
                         @for p in &cat.providers{
-                            @if p.base.is_some()||p.id=="custom"{
-                                a.provider href=(url("setup",&[("provider",&p.id)])){
-                                    div.provider-info{
-                                        (super::icons::badge(&p.id, "md", &p.name))
-                                        div{strong{(p.name)}small{(p.base.as_deref().unwrap_or("Compatible image API"))}}
-                                    }
-                                    (icon("next"))
+                            a.provider href=(url("setup",&[("provider",&p.id)])){
+                                div.provider-info{
+                                    (super::icons::badge(&p.id, "md", &p.name))
+                                    div{strong{(p.name)}small{(p.base.as_deref().unwrap_or("Local / Session"))}}
                                 }
+                                (icon("next"))
                             }
                         }
                     }
-                    p.hint{"You can find website-only tools and unavailable models in the catalog."}
+                    p.hint{"Choose any provider to configure API key, browser Cookie session, OAuth, or local ComfyUI."}
                 },
             ));
         };
@@ -131,8 +129,9 @@ impl Studio {
             return Err(invalid("Choose an existing connection from this service."));
         }
         let raw = typed(current)?;
-        let custom = provider == "custom";
         let local = provider == "comfyui";
+        let is_cookie = p.credential.as_deref() == Some("cookie");
+        let keyless_ok = p.credential.as_deref() == Some("none");
         let current_models = rows(&raw, "configuredModels")
             .iter()
             .map(|m| string(m, "id"))
@@ -154,17 +153,30 @@ impl Studio {
             html! {
                 form.sheet.setup action="action" method="post" enctype="multipart/form-data" autocomplete="off"{
                     (self.security("save"))(hidden("provider",provider))
-                    div.between{div.modelhead{(super::icons::badge(&p.id, "md", &p.name))h2{(p.name)}}(external(&p.docs,"Provider guide"))}
-                    @if let Some(note)=&p.note{p{(note)}}
+                    div.between{div.modelhead{(super::icons::badge(&p.id, "lg", &p.name))div{h2{(p.name)}small.endpoint-row{"Endpoint: " code{(url_value)}}}}(external(&p.docs,"Official Docs"))}
+                    @if let Some(note)=&p.note{p.hint{(note)}}
                     label{"Connection name" input name="connection" value=(identity) maxlength="64" required readonly[!id.is_empty()] pattern="[a-zA-Z0-9_\x5c-]+";}
-                    @if local||custom{
-                        label{"API base URL" input type="url" name="base_url" required value=(url_value) readonly[!id.is_empty()] placeholder="https://example.org/v1";}
-                    }@else{p.hint{"Endpoint " code{(url_value)}}}
-                    @if !local{
-                        label{"Service key"
+                    @if local || is_cookie {
+                        label{"Base URL" input type="url" name="base_url" required value=(url_value) placeholder="https://example.org/api";}
+                    }
+                    @if is_cookie {
+                        div.cookie-guide {
+                            strong { "How to get the session Cookie" }
+                            ol {
+                                li { "Sign in to " (p.name) " in your browser." }
+                                li { "Fast path: open Cookie Editor on that tab, select Export, and copy as \"Cookie header\"." }
+                                li { "Manual path: press F12 → Network, click an authenticated request, and copy the Cookie header value without the \"Cookie:\" prefix." }
+                            }
+                            small.hint { "Treat this Cookie like a password. It is stored encrypted locally and redacted from all logs and receipts." }
+                        }
+                        label{"Session Cookie header"
+                            input type="password" name="key" autocomplete="new-password" maxlength="65536" placeholder=[(!id.is_empty()).then_some("Leave blank to keep the current cookie").or(Some("session=...; ..."))];
+                        }
+                    } @else if !local {
+                        label{(if keyless_ok { "API key (optional for free tier)" } else { "API key" })
                             input type="password" name="key" autocomplete="new-password" maxlength="8192" placeholder=[(!id.is_empty()).then_some("Leave blank to keep the current key")];
                         }
-                        p.hint{"The key stays on this device until you use this service. It never appears in tool responses."}
+                        p.hint{"Stored locally on this device and never included in tool responses or logs."}
                     }
                     @if provider=="vertex"{
                         div.pair{
@@ -173,17 +185,11 @@ impl Studio {
                         }
                     }
                     @if provider=="adobe"{label{"Client ID" input name="client_id" required value=(string(&raw,"clientId"));}}
-                    @if custom{
-                        (select("adapter","Image protocol",&["openai-images","openai-responses","gemini","gemini-interactions","openrouter-images"],string(&raw,"adapter"),""))
-                        label{"Model IDs, one per line" textarea name="custom_models" required rows="4"{(current_models.join("\n"))}}
-                        label{"OpenAI Images edit settings, if supported" textarea name="edit" rows="3" placeholder="{\"mode\":\"multipart\",\"encoding\":\"image\",\"maxReferences\":1,\"masks\":false}"{
-                            @if let Some(edit)=raw.get("edit"){(edit.to_string())}
-                        }}
-                    }@else if local{
+                    @if local{
                         (hidden("chosen","workflow"))
                         h3{"ComfyUI workflow"}
                         label{"API-format workflow" input type="file" name="graph_file" accept=".json,application/json" required[id.is_empty()];}
-                        p.hint{"Export the graph in API format. Check the node IDs in your workflow before saving."}
+                        p.hint{"Export the graph in API format. Local ComfyUI has no artificial resolution cap."}
                         label{"Input bindings" textarea name="bindings" rows="4" required{
                             (raw["workflow"].get("bindings").cloned().unwrap_or_else(||json!({"prompt":{"node":"6","input":"text"}})).to_string())
                         }}
@@ -191,17 +197,20 @@ impl Studio {
                         label.check{input type="checkbox" name="require_gpu" value="yes" checked[raw["workflow"]["requireGpu"]!=false];"Require a GPU on this server"}
                     }@else{
                         fieldset{legend{"Enabled models"}
-                            p.hint{"Choose up to 100. The first selected model is the default unless you specify another."}
-                            div.choices tabindex="0" aria-label="Available models"{
-                                @for row in cat.group(provider).filter(|m|m.availability()=="api"){
-                                    label.check{
+                            p.hint{"Select up to 100 models. The first selected model is used as the default unless overridden below."}
+                            div.choices.choices-grid tabindex="0" aria-label="Available models"{
+                                @for row in cat.group(provider).filter(|m|matches!(m.availability(),"api"|"cookie"|"local_workflow")){
+                                    label.choice-card{
                                         input type="checkbox" name="chosen" value=(row.id) checked[defaults==row.id||current_models.contains(&row.id.as_str())];
-                                        span{(row.name)@if row.id!=row.name{small{(row.id)}}}
+                                        div.choice-text{
+                                            strong{(row.name)}
+                                            @if row.id!=row.name{code.choice-id{(row.id)}}
+                                        }
                                     }
                                 }
                             }
                         }
-                        label{"Default model ID, optional" input name="first" value=(defaults);}
+                        label{"Default model ID (optional)" input name="first" value=(defaults) placeholder="Leave blank to use first selected model";}
                     }
                     details{
                         summary{"Network and proxy"}
