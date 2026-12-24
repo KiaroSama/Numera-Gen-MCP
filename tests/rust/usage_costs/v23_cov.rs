@@ -96,6 +96,18 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
     });
 
     let mut cfg_val = minimal_config(&dir.path);
+    cfg_val["connections"]["oa"] = json!({
+        "adapter": "generator",
+        "provider": "openai",
+        "enabled": true,
+        "baseUrl": "https://api.openai.com/v1",
+        "baseUrlMode": "api-prefix",
+        "auth": { "type": "bearer", "secretEnv": "NUMERA_OPENAI_API_KEY", "origin": "https://api.openai.com" },
+        "defaultModel": "gpt-image-2",
+        "configuredModels": [{ "id": "gpt-image-2", "name": "GPT Image 2" }],
+        "allowedModels": ["gpt-image-2"],
+        "modelOverrides": { "gpt-image-2": { "modes": ["text-to-image"], "outputTypes": ["image"] } }
+    });
     cfg_val["connections"]["gw"] = json!({
         "adapter": "openai-images",
         "provider": "custom",
@@ -115,6 +127,7 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
     let cfg_path = cfg_dir.join("router.json");
     let cfg_text = serde_json::to_string_pretty(&cfg_val).unwrap();
     fs::write(&cfg_path, &cfg_text).unwrap();
+    set_private(&cfg_path, false);
     let cfg = Config::parse(&cfg_text, &cfg_path, &[], &HashMap::new()).unwrap();
     let rt = RuntimePaths::new(&dir.path).unwrap();
     let store = Store::open(&dir.path.join("state")).unwrap();
@@ -190,8 +203,15 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
     drop(seed_store);
     let logger = Arc::new(Logger::new(&dir.path.join("logs"), "INFO"));
     let stop = CancellationToken::new();
-    let app =
-        Arc::new(Application::new(cfg, None, logger, rt, HashMap::new(), stop.clone()).unwrap());
+    let reload = numera_gen_mcp::config::ConfigReload::new(
+        cfg.clone(),
+        cfg_path.clone(),
+        vec![],
+        HashMap::new(),
+    );
+    let app = Arc::new(
+        Application::new(cfg, Some(reload), logger, rt, HashMap::new(), stop.clone()).unwrap(),
+    );
     let mcp_gif = app
         .call(
             "generate_media",
@@ -249,6 +269,27 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
         .unwrap();
     assert!(prov.contains("Local Test Gateway"));
     assert!(prov.contains("8K"));
+
+    // Cover provider category filters & search queries + catalog provider with active connection
+    for qstr in [
+        "providers?cat=connected",
+        "providers?cat=image",
+        "providers?cat=video",
+        "providers?cat=audio",
+        "providers?cat=3d",
+        "providers?cat=local",
+        "providers?query=google",
+        "providers?query=zzznomatch",
+        "providers/openai",
+    ] {
+        let res = client
+            .get(format!("{prefix}{qstr}"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), reqwest::StatusCode::OK, "route={qstr}");
+    }
 
     let gw_detail = client
         .get(format!("{prefix}providers/gw"))
@@ -426,6 +467,114 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
     .await
     .unwrap();
     assert!(imp_save.contains("Review changes"));
+
+    // Exercise validation error paths on gif_create, compatible_save, import_models_save
+    for bad_pairs in [
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("fps", "bad"),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("loop_count", "bad"),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("max_width", "bad"),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("fps", "8"),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("gif_mode", "spritesheet"),
+            ("cols", "bad"),
+            ("frame_id", id1.as_str()),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "gif_create"),
+            ("gif_mode", "spritesheet"),
+            ("cols", "2"),
+            ("rows", "bad"),
+            ("frame_id", id1.as_str()),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "compatible_save"),
+            ("connection", "bad-gw"),
+            ("display_name", "Bad"),
+            ("base_url", "https://api.example.com/v1"),
+            ("models", " , "),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "import_models_save"),
+            ("connection", "gw"),
+            ("back_provider", "gw"),
+        ],
+        vec![
+            ("csrf", csrf.as_str()),
+            ("action", "import_models_save"),
+            ("connection", "missing-conn"),
+            ("back_provider", "missing-conn"),
+            ("import_model", "gpt-image-2"),
+        ],
+    ] {
+        let res = post_form(&client, &action_url, &cookie, &origin, &bad_pairs).await;
+        assert_eq!(
+            res.status(),
+            reqwest::StatusCode::BAD_REQUEST,
+            "pairs={bad_pairs:?}"
+        );
+    }
+
+    // Exercise POST providers/action route (relative ../ base prefix)
+    let prov_action = post_form(
+        &client,
+        &format!("{prefix}providers/action"),
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "import_models"),
+            ("connection", "gw"),
+            ("back_provider", "gw"),
+        ],
+    )
+    .await;
+    assert_eq!(prov_action.status(), reqwest::StatusCode::OK);
+
+    // Apply compatible_save so providers/new-gw renders configured metadata
+    let apply_id = hidden_val(&compat_ok, "id");
+    let apply_res = post_form(
+        &client,
+        &action_url,
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "apply"),
+            ("id", &apply_id),
+        ],
+    )
+    .await;
+    assert_eq!(apply_res.status(), reqwest::StatusCode::OK);
+
+    // Cover providers/new-gw detail view and /providers listing with 2 compatibles
+    let new_gw = client
+        .get(format!("{prefix}providers/new-gw"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(new_gw.status(), reqwest::StatusCode::OK);
 
     stop.cancel();
     mock_stop.cancel();

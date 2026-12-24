@@ -3,7 +3,7 @@ import cloudflare from "@cloudflare/oxlint-config";
 
 export default defineConfig({
   extends: [cloudflare],
-  ignorePatterns: ["node_modules/**", "../studio.js"],
+  ignorePatterns: ["node_modules/**"],
   env: {
     browser: true,
     es2022: true,

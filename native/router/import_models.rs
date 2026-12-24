@@ -241,5 +241,13 @@ mod tests {
         assert_eq!(classify_modality("meshy-5-3d"), "3d");
         assert_eq!(classify_modality("gpt-image-2"), "image");
         assert_eq!(classify_modality("llama-3.3-70b"), "other");
+        assert!(parse_model_list(&json!({})).is_empty());
+        let alt = parse_model_list(
+            &json!({"models": ["flux-dev", "", "x".repeat(301), {"name": "models/kling-v2", "display_name": "Kling"}]}),
+        );
+        assert_eq!(alt.len(), 2);
+        assert_eq!(alt[0].id, "flux-dev");
+        assert_eq!(alt[1].id, "kling-v2");
+        assert_eq!(alt[1].display_name, "Kling");
     }
 }

@@ -42,7 +42,7 @@
     "tests/rust/http.rs": "78daa494b3c5a097fb19033f20ece577b1cc0bc658333a36e89398a8a0cad6af",
     "tests/rust/http_cleanup_acceptance.rs": "bf8abb3e3c9b66be6bb5ed265387cca665b436df2130eba06956c7fb5b4cd58e",
     "tests/rust/image_editing_acceptance.rs": "6c5aaf31d8c5e7dd58ae86639616b4db7d28edd6ff0d8038c61d2185cc160d70",
-    "tests/rust/image_route_contracts.rs": "48ce9b53d79c68de274b7f9f8bd96e686aeda5e1c3bc4802e56e50dde430ac97",
+    "tests/rust/image_route_contracts.rs": "60e1cb21d81ca2778fff84232ee57aa0ed05dd1716db5c1dd4f5fd82dfaa1287",
     "tests/rust/images.rs": "d77da0e67fa3cebf79c31b4a9873611f7b24b3cfb719fcb1a4455736c74df010",
     "tests/rust/js_schema.rs": "3d67aa5f291923ab8f79e1d999e37c743115ec2ca6a36ef25c36ef3ed7388610",
     "tests/rust/lease_clock_acceptance.rs": "d6290b5b735416ea861abe72ef0514645f6e3233e181d5a39a637016813471af",
@@ -632,9 +632,9 @@
           "file": "tests/rust/image_route_contracts.rs",
           "lines": [
             1,
-            348
+            391
           ],
-          "excerpt_sha256": "8373a48a769c422bac3a570e64ce30f320eae0fc0667e30891d0bfa235751885"
+          "excerpt_sha256": "b9450838ed241773c0c14bb29e10dfb8885cb99f7a7d7785d21b468fc669ec63"
         }
       ]
     },

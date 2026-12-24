@@ -163,7 +163,7 @@ mod tests {
         let gif = encode_from_frames(&[f1.clone(), f2.clone()], 6, 0, Some(32), 1_000_000).unwrap();
         assert!(gif.starts_with(b"GIF89a"));
 
-        let finite = encode_from_frames(&[f1.clone(), f2], 12, 2, None, 1_000_000).unwrap();
+        let finite = encode_from_frames(&[f1.clone(), f2.clone()], 12, 2, None, 1_000_000).unwrap();
         assert!(finite.starts_with(b"GIF89a"));
 
         let sheet = solid_png(64, 64, [120, 80, 240, 255]);
@@ -171,6 +171,31 @@ mod tests {
         assert!(sgif.starts_with(b"GIF89a"));
 
         assert!(encode_from_frames(std::slice::from_ref(&f1), 6, 0, None, 1_000_000).is_err());
+        assert!(encode_from_frames(&[f1.clone(), f2.clone()], 0, 0, None, 1_000_000).is_err());
+        assert!(encode_from_frames(&[f1.clone(), f2.clone()], 31, 0, None, 1_000_000).is_err());
+        assert!(encode_from_frames(&[f1.clone(), f2.clone()], 8, 0, Some(10), 1_000_000).is_err());
+        assert!(
+            encode_from_frames(&[f1.clone(), f2.clone()], 8, 0, Some(2000), 1_000_000).is_err()
+        );
+        assert!(encode_from_frames(&[f1.clone(), f2.clone()], 8, 0, None, 4).is_err());
+        assert!(
+            encode_from_frames(
+                &[b"not-an-image".to_vec(), f2.clone()],
+                8,
+                0,
+                None,
+                1_000_000
+            )
+            .is_err()
+        );
+        let resized =
+            encode_from_frames(&[f1.clone(), f2.clone()], 10, 2, Some(32), 1_000_000).unwrap();
+        assert!(resized.starts_with(b"GIF89a"));
+        assert!(encode_from_spritesheet(&f1, 0, 2, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(&f1, 2, 0, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(&f1, 17, 2, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(b"bad", 2, 2, 8, 0, None, 1_000_000).is_err());
+        assert!(encode_from_spritesheet(&f1, 2, 2, 8, 0, Some(64), 4).is_err());
         assert!(encode_from_frames(&[f1.clone(), f1.clone()], 0, 0, None, 1_000_000).is_err());
         assert!(encode_from_frames(&[f1.clone(), f1], 6, 0, Some(10), 1_000_000).is_err());
         assert!(encode_from_spritesheet(&sheet, 1, 1, 6, 0, None, 1_000_000).is_err());

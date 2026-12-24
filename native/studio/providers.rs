@@ -614,3 +614,29 @@ impl Studio {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_icon_helpers_cover_valid_and_fallback_paths() {
+        assert_eq!(host_of("https://api.example.com/v1"), "api.example.com");
+        assert_eq!(host_of("http://127.0.0.1:8188/api"), "127.0.0.1:8188");
+        assert_eq!(host_of("example.org"), "example.org");
+        let valid_html =
+            provider_icon_or_custom("custom", Some("https://cdn.example.com/a.png"), "A", "md")
+                .into_string();
+        assert!(valid_html.contains("https://cdn.example.com/a.png"));
+        let fallback_html = provider_icon_or_custom(
+            "openai",
+            Some("http://insecure.example.com/a.png"),
+            "OA",
+            "md",
+        )
+        .into_string();
+        assert!(fallback_html.contains("provider-icon/openai.svg"));
+        let none_html = provider_icon_or_custom("google", None, "G", "sm").into_string();
+        assert!(none_html.contains("provider-icon/google.svg"));
+    }
+}
