@@ -309,19 +309,26 @@ impl Studio {
         let result = self
             .call(
                 "check_route",
-                json!({"connection": conn, "model": model_id, "probe": true}),
+                json!({"connection": conn, "model": model_id}),
             )
             .await;
         let elapsed_ms = start.elapsed().as_millis();
         let msg = match result {
             Ok(v) => {
-                let status = v["access"]
+                let status = v["probe"]["access"]
                     .as_str()
                     .or_else(|| v["status"].as_str())
                     .unwrap_or("checked");
-                format!(
-                    "Route test for {model_id} via {conn}: {status} ({elapsed_ms} ms, no credits spent)."
-                )
+                let reason = v["probe"]["reason"].as_str().unwrap_or("");
+                if reason.is_empty() {
+                    format!(
+                        "Route test for {model_id} via {conn}: {status} ({elapsed_ms} ms, no credits spent)."
+                    )
+                } else {
+                    format!(
+                        "Route test for {model_id} via {conn}: {status} — {reason} ({elapsed_ms} ms, no credits spent)."
+                    )
+                }
             }
             Err(e) => format!(
                 "Route test for {model_id} via {conn} failed ({elapsed_ms} ms): {}",

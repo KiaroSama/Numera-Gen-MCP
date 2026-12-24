@@ -624,6 +624,24 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
             .contains("No enabled connection")
     );
 
+    let test_connected = post_form(
+        &client,
+        &action_url,
+        &cookie,
+        &origin,
+        &[
+            ("csrf", csrf.as_str()),
+            ("action", "test_model"),
+            ("provider", "openai"),
+            ("model", "gpt-image-2"),
+        ],
+    )
+    .await;
+    assert_eq!(test_connected.status(), reqwest::StatusCode::OK);
+    let test_body = test_connected.text().await.unwrap();
+    assert!(test_body.contains("Route test for gpt-image-2"));
+    assert!(!test_body.contains("Tool arguments do not match"));
+
     let bad_del = post_form(
         &client,
         &action_url,
