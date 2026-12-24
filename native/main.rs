@@ -85,7 +85,7 @@ fn split_open_args(args: &[String]) -> (bool, Vec<String>) {
     for arg in args {
         match arg.as_str() {
             "--open" => open = true,
-            "--no-open" => open = false,
+            "--no-open" | "--no-browser" => open = false,
             _ => rest.push(arg.clone()),
         }
     }
@@ -310,7 +310,7 @@ fn main() {
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "help")) {
         println!(
-            "Numera Gen 2.3\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open)\n  usage            Inspect costs, balances, and budget caps (--balance, --set-daily N, --set-monthly N, --enforce true|false)\n  gif              Build an animated GIF from Library images (--outputs id1,id2 | --spritesheet id --cols N --rows N, --fps N, --loop N, --width N)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
+            "Numera Gen 2.3\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open, --no-browser)\n  usage            Inspect costs, balances, and budget caps (--balance, --set-daily N, --set-monthly N, --enforce true|false)\n  gif              Build an animated GIF from Library images (--outputs id1,id2 | --spritesheet id --cols N --rows N, --fps N, --loop N, --width N)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
         );
         return;
     }
@@ -444,6 +444,14 @@ mod launcher_tests {
         assert_eq!(
             split_open_args(&["--open".into(), "--no-open".into()]),
             (false, vec![])
+        );
+        assert_eq!(
+            split_open_args(&["--open".into(), "--no-browser".into()]),
+            (false, vec![])
+        );
+        assert_eq!(
+            split_open_args(&["--no-browser".into(), "--port".into(), "21500".into()]),
+            (false, vec!["--port".into(), "21500".into()])
         );
         assert_eq!(split_open_args(&[]), (false, vec![]));
     }

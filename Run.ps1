@@ -16,7 +16,7 @@ $exitCode = 1
 $knownSubcommands = @(
     'bridge', 'http', 'call', 'readiness', 'diagnose', 'menu', 'register',
     'setup', 'protect-secret', 'identity', 'bounded', 'cloudflare-relay',
-    '--version', 'version', '--logo', '--help', 'help'
+    'usage', 'gif', '--version', 'version', '--logo', '--help', 'help'
 )
 try {
     if (-not $env:NUMERA_PROJECT_ROOT) { $env:NUMERA_PROJECT_ROOT = $PSScriptRoot }
@@ -31,7 +31,7 @@ try {
         $invokeArgs = @('studio', '--open')
     } elseif ($ForwardArgs[0] -eq 'studio') {
         $rest = if ($ForwardArgs.Count -gt 1) { @($ForwardArgs[1..($ForwardArgs.Count - 1)]) } else { @() }
-        if ($rest -contains '--no-open' -or $rest -contains '--open') {
+        if ($rest -contains '--no-open' -or $rest -contains '--no-browser' -or $rest -contains '--open') {
             $invokeArgs = @('studio') + $rest
         } else {
             $invokeArgs = @('studio', '--open') + $rest
@@ -40,7 +40,7 @@ try {
         $invokeArgs = @($ForwardArgs)
     } else {
         try { $Host.UI.RawUI.WindowTitle = 'Numera Gen Studio' } catch { }
-        if ($ForwardArgs -contains '--no-open' -or $ForwardArgs -contains '--open') {
+        if ($ForwardArgs -contains '--no-open' -or $ForwardArgs -contains '--no-browser' -or $ForwardArgs -contains '--open') {
             $invokeArgs = @('studio') + @($ForwardArgs)
         } else {
             $invokeArgs = @('studio', '--open') + @($ForwardArgs)

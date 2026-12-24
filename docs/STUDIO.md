@@ -25,7 +25,7 @@ numeragen --port 21500
 Using the binary directly:
 
 ```text
-Numera-Gen studio [--port PORT] [--open | --no-open] [--config ABSOLUTE_PATH]
+Numera-Gen studio [--port PORT] [--open | --no-open | --no-browser] [--config ABSOLUTE_PATH]
 ```
 
 If `--port` is omitted, Studio binds to **`22500`**. Pass `--port 0` to pick an ephemeral port in

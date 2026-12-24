@@ -21,7 +21,7 @@ case "$1" in
         has_open=0
         for arg in "$@"; do
             case "$arg" in
-                --open|--no-open) has_open=1 ;;
+                --open|--no-open|--no-browser) has_open=1 ;;
             esac
         done
         if [ "$has_open" -eq 1 ]; then
@@ -30,14 +30,14 @@ case "$1" in
             exec "$BIN" studio --open "$@"
         fi
         ;;
-    bridge|http|call|readiness|diagnose|menu|register|setup|protect-secret|identity|bounded|cloudflare-relay|--version|version|--logo|--help|help)
+    bridge|http|call|readiness|diagnose|menu|register|setup|protect-secret|identity|bounded|cloudflare-relay|usage|gif|--version|version|--logo|--help|help)
         exec "$BIN" "$@"
         ;;
     *)
         has_open=0
         for arg in "$@"; do
             case "$arg" in
-                --open|--no-open) has_open=1 ;;
+                --open|--no-open|--no-browser) has_open=1 ;;
             esac
         done
         if [ "$has_open" -eq 1 ]; then

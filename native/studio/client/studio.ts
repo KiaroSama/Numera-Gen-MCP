@@ -17,19 +17,23 @@ function getBasePrefix(): string {
   return document.documentElement.dataset.studioBase ?? "";
 }
 
-function readPinnedKeys(): string[] {
+function readPinnedKeys(): Array<string> {
   try {
     const raw = window.localStorage.getItem(PIN_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      return [];
+    }
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
   } catch {
     return [];
   }
 }
 
-function writePinnedKeys(keys: string[]): void {
+function writePinnedKeys(keys: Array<string>): void {
   try {
     window.localStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(keys));
   } catch {
@@ -37,20 +41,32 @@ function writePinnedKeys(keys: string[]): void {
   }
 }
 
+async function syncThemeCookie(url: string): Promise<void> {
+  try {
+    await window.fetch(url, { method: "GET", credentials: "same-origin", cache: "no-store" });
+  } catch {
+    // Ignore transient network interruption during theme sync.
+  }
+}
+
 function applyTheme(next: "light" | "dark"): void {
   const root = document.documentElement;
   root.dataset.theme = next;
   const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  if (scheme) scheme.content = next;
+  if (scheme) {
+    scheme.content = next;
+  }
 
-  const toggle = document.getElementById("theme-toggle") as HTMLAnchorElement | null;
-  if (toggle) {
+  const toggle = document.getElementById("theme-toggle");
+  if (toggle instanceof HTMLAnchorElement) {
     const upcoming = next === "light" ? "dark" : "light";
     toggle.dataset.nextTheme = upcoming;
     const baseHref = toggle.getAttribute("href")?.split("?")[0] ?? "home";
     toggle.href = `${baseHref}?theme=${upcoming}`;
     const span = toggle.querySelector("span");
-    if (span) span.textContent = upcoming === "dark" ? "Dark" : "Light";
+    if (span) {
+      span.textContent = upcoming === "dark" ? "Dark" : "Light";
+    }
   }
 
   // Persist server-side cookie silently without full navigation.
@@ -58,16 +74,14 @@ function applyTheme(next: "light" | "dark"): void {
   const route = window.location.pathname.split("/").pop() || "home";
   const target = route === "action" ? "home" : route;
   const url = `${base}${target}?theme=${next}`;
-  void window
-    .fetch(url, { method: "GET", credentials: "same-origin", cache: "no-store" })
-    .catch(() => {
-      // Ignore transient network interruption during theme sync.
-    });
+  void syncThemeCookie(url);
 }
 
 function initThemeSweep(): void {
-  const toggle = document.getElementById("theme-toggle") as HTMLAnchorElement | null;
-  if (!toggle) return;
+  const toggle = document.getElementById("theme-toggle");
+  if (!(toggle instanceof HTMLAnchorElement)) {
+    return;
+  }
 
   toggle.addEventListener("click", (event) => {
     event.preventDefault();
@@ -99,10 +113,12 @@ function initThemeSweep(): void {
   });
 }
 
-function renderPinnedSection(pinned: string[]): void {
+function renderPinnedSection(pinned: Array<string>): void {
   const section = document.getElementById("pinned-section");
   const list = document.getElementById("pinned-list");
-  if (!section || !list) return;
+  if (!section || !list) {
+    return;
+  }
 
   const set = new Set(pinned);
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-pin-key]")) {
@@ -114,11 +130,13 @@ function renderPinnedSection(pinned: string[]): void {
   }
 
   list.replaceChildren();
-  const orderedRows = pinned
-    .map((key) =>
-      document.querySelector<HTMLElement>(`.nav-row[data-nav-key="${CSS.escape(key)}"]`),
-    )
-    .filter((row): row is HTMLElement => row !== null);
+  const orderedRows: Array<HTMLElement> = [];
+  for (const key of pinned) {
+    const row = document.querySelector<HTMLElement>(`.nav-row[data-nav-key="${CSS.escape(key)}"]`);
+    if (row) {
+      orderedRows.push(row);
+    }
+  }
 
   if (orderedRows.length === 0) {
     section.hidden = true;
@@ -127,7 +145,10 @@ function renderPinnedSection(pinned: string[]): void {
 
   section.hidden = false;
   for (const row of orderedRows) {
-    const clone = row.cloneNode(true) as HTMLElement;
+    const clone = row.cloneNode(true);
+    if (!(clone instanceof HTMLElement)) {
+      continue;
+    }
     clone.dataset.pinnedClone = "1";
     const clonePin = clone.querySelector<HTMLButtonElement>("[data-pin-key]");
     if (clonePin) {
@@ -140,7 +161,9 @@ function renderPinnedSection(pinned: string[]): void {
 }
 
 function togglePin(key: string): void {
-  if (!key) return;
+  if (!key) {
+    return;
+  }
   const current = readPinnedKeys();
   const next = current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
   writePinnedKeys(next);
@@ -156,12 +179,16 @@ function initSidebar(): void {
     });
   }
 
-  const filter = document.getElementById("rail-filter") as HTMLInputElement | null;
-  if (!filter) return;
+  const filter = document.getElementById("rail-filter");
+  if (!(filter instanceof HTMLInputElement)) {
+    return;
+  }
   filter.addEventListener("input", () => {
     const q = filter.value.trim().toLowerCase();
     for (const row of document.querySelectorAll<HTMLElement>("#rail-nav .nav-row")) {
-      if (row.dataset.pinnedClone === "1") continue;
+      if (row.dataset.pinnedClone === "1") {
+        continue;
+      }
       const lbl = (row.dataset.navLabel ?? "").toLowerCase();
       const key = (row.dataset.navKey ?? "").toLowerCase();
       row.hidden = q.length > 0 && !lbl.includes(q) && !key.includes(q);
@@ -171,18 +198,24 @@ function initSidebar(): void {
 
 function initConnectionMonitor(): void {
   const pill = document.getElementById("conn-status");
-  if (!pill) return;
+  if (!pill) {
+    return;
+  }
   const label = pill.querySelector<HTMLElement>(".conn-text");
   const pingUrl = `${getBasePrefix()}ping`;
 
   const setState = (connected: boolean): void => {
     pill.dataset.state = connected ? "ok" : "connecting";
-    if (label) label.textContent = connected ? "Connected" : "Connecting...";
+    if (label) {
+      label.textContent = connected ? "Connected" : "Connecting...";
+    }
   };
 
   let inFlight = false;
   const check = async (): Promise<void> => {
-    if (inFlight || document.hidden) return;
+    if (inFlight || document.hidden) {
+      return;
+    }
     inFlight = true;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 2500);
@@ -206,29 +239,38 @@ function initConnectionMonitor(): void {
     void check();
   }, PING_INTERVAL_MS);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void check();
+    if (!document.hidden) {
+      void check();
+    }
   });
+}
+
+async function copyText(btn: HTMLButtonElement, value: string, original: string): Promise<void> {
+  if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(value);
+    btn.textContent = "Copied!";
+    btn.dataset.copied = "1";
+    window.setTimeout(() => {
+      btn.textContent = original;
+      delete btn.dataset.copied;
+    }, 1600);
+  } catch {
+    // Fallback ignored if clipboard denied.
+  }
 }
 
 function initCopyButtons(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".copy-btn[data-copy]")) {
     btn.addEventListener("click", () => {
       const value = btn.dataset.copy ?? "";
-      if (!value) return;
-      const original = btn.textContent ?? "Copy";
-      const flash = (): void => {
-        btn.textContent = "Copied!";
-        btn.dataset.copied = "1";
-        window.setTimeout(() => {
-          btn.textContent = original;
-          delete btn.dataset.copied;
-        }, 1600);
-      };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        void navigator.clipboard.writeText(value).then(flash).catch(() => {
-          // Fallback ignored if clipboard denied.
-        });
+      if (!value) {
+        return;
       }
+      const original = btn.textContent ?? "Copy";
+      void copyText(btn, value, original);
     });
   }
 }
@@ -236,21 +278,28 @@ function initCopyButtons(): void {
 function initModals(): void {
   for (const trigger of document.querySelectorAll<HTMLButtonElement>("[data-open-compatible]")) {
     trigger.addEventListener("click", () => {
-      const dialog = document.getElementById("compatible-modal") as HTMLDialogElement | null;
-      const select = document.getElementById("compat-type-select") as HTMLSelectElement | null;
+      const dialog = document.getElementById("compatible-modal");
+      const select = document.getElementById("compat-type-select");
       const kind = trigger.dataset.openCompatible;
-      if (select && (kind === "openai-compatible" || kind === "anthropic-compatible")) {
+      if (
+        select instanceof HTMLSelectElement &&
+        (kind === "openai-compatible" || kind === "anthropic-compatible")
+      ) {
         select.value = kind;
       }
-      dialog?.showModal();
+      if (dialog instanceof HTMLDialogElement) {
+        dialog.showModal();
+      }
     });
   }
 
   for (const closer of document.querySelectorAll<HTMLButtonElement>("[data-close-modal]")) {
     closer.addEventListener("click", () => {
       const targetId = closer.dataset.closeModal ?? "";
-      const dialog = document.getElementById(targetId) as HTMLDialogElement | null;
-      dialog?.close();
+      const dialog = document.getElementById(targetId);
+      if (dialog instanceof HTMLDialogElement) {
+        dialog.close();
+      }
     });
   }
 
@@ -258,14 +307,18 @@ function initModals(): void {
     "dialog.modal, dialog.lightbox",
   )) {
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
+      if (event.target === dialog) {
+        dialog.close();
+      }
     });
   }
 }
 
 function initImportFilter(): void {
-  const toggle = document.getElementById("import-media-only") as HTMLInputElement | null;
-  if (!toggle) return;
+  const toggle = document.getElementById("import-media-only");
+  if (!(toggle instanceof HTMLInputElement)) {
+    return;
+  }
   const sync = (): void => {
     const onlyMedia = toggle.checked;
     for (const row of document.querySelectorAll<HTMLElement>(".import-row")) {
@@ -277,12 +330,14 @@ function initImportFilter(): void {
 }
 
 function initLightbox(): void {
-  const dialog = document.getElementById("zoom-lightbox") as HTMLDialogElement | null;
+  const dialog = document.getElementById("zoom-lightbox");
   const stage = document.getElementById("zoom-stage");
-  const img = document.getElementById("zoom-img") as HTMLImageElement | null;
+  const img = document.getElementById("zoom-img");
   const title = document.getElementById("zoom-title");
   const pct = document.getElementById("zoom-pct");
-  if (!dialog || !stage || !img) return;
+  if (!(dialog instanceof HTMLDialogElement) || !stage || !(img instanceof HTMLImageElement)) {
+    return;
+  }
 
   let scale = 1;
   let panX = 0;
@@ -293,7 +348,9 @@ function initLightbox(): void {
 
   const render = (): void => {
     img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-    if (pct) pct.textContent = `${Math.round(scale * 100)}%`;
+    if (pct) {
+      pct.textContent = `${Math.round(scale * 100)}%`;
+    }
     stage.dataset.zoomed = scale > 1.05 ? "1" : "0";
   };
 
@@ -316,10 +373,14 @@ function initLightbox(): void {
   for (const trigger of document.querySelectorAll<HTMLElement>(".zoom-trigger[data-zoom-src]")) {
     trigger.addEventListener("click", () => {
       const src = trigger.dataset.zoomSrc ?? "";
-      if (!src) return;
+      if (!src) {
+        return;
+      }
       img.src = src;
       img.alt = trigger.dataset.zoomAlt ?? "Preview";
-      if (title) title.textContent = trigger.dataset.zoomAlt ?? "Preview";
+      if (title) {
+        title.textContent = trigger.dataset.zoomAlt ?? "Preview";
+      }
       resetFit();
       dialog.showModal();
     });
@@ -328,10 +389,15 @@ function initLightbox(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-zoom-op]")) {
     btn.addEventListener("click", () => {
       const op = btn.dataset.zoomOp;
-      if (op === "in") setZoom(scale * 1.35);
-      else if (op === "out") setZoom(scale / 1.35);
-      else if (op === "actual") setZoom(2);
-      else resetFit();
+      if (op === "in") {
+        setZoom(scale * 1.35);
+      } else if (op === "out") {
+        setZoom(scale / 1.35);
+      } else if (op === "actual") {
+        setZoom(2);
+      } else {
+        resetFit();
+      }
     });
   }
 
@@ -346,12 +412,17 @@ function initLightbox(): void {
   );
 
   img.addEventListener("dblclick", () => {
-    if (scale > 1.1) resetFit();
-    else setZoom(2.25);
+    if (scale > 1.1) {
+      resetFit();
+    } else {
+      setZoom(2.25);
+    }
   });
 
   stage.addEventListener("pointerdown", (event) => {
-    if (scale <= 1) return;
+    if (scale <= 1) {
+      return;
+    }
     dragging = true;
     dragStartX = event.clientX - panX;
     dragStartY = event.clientY - panY;
@@ -359,7 +430,9 @@ function initLightbox(): void {
   });
 
   stage.addEventListener("pointermove", (event) => {
-    if (!dragging) return;
+    if (!dragging) {
+      return;
+    }
     panX = event.clientX - dragStartX;
     panY = event.clientY - dragStartY;
     render();

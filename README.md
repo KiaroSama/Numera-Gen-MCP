@@ -144,7 +144,7 @@ You can also run the launcher directly without installing the profile alias:
 ./run.sh --port 21500
 ```
 
-Pass `--no-open` when running headless or in SSH sessions. See [docs/STUDIO.md](docs/STUDIO.md) for
+Pass `--no-browser` (or `--no-open`) when running headless or in SSH sessions. See [docs/STUDIO.md](docs/STUDIO.md) for
 security controls and workspace tabs.
 
 ## Installation and setup
@@ -256,7 +256,7 @@ in [`integrations/comfyui/`](integrations/comfyui/README.md).
 ## CLI reference
 
 ```text
-Numera-Gen studio [--port PORT] [--open | --no-open] [--config ABSOLUTE_PATH]
+Numera-Gen studio [--port PORT] [--open | --no-open | --no-browser] [--config ABSOLUTE_PATH]
 Numera-Gen bridge [--config ABSOLUTE_PATH]
 Numera-Gen http [--config ABSOLUTE_PATH]
 Numera-Gen call TOOL [--config ABSOLUTE_PATH]

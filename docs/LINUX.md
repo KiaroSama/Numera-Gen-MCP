@@ -18,7 +18,8 @@ ComfyUI custom node uses Python).
 ./run.sh --port 21500
 
 # Headless / SSH
-./run.sh --no-open
+./run.sh --no-browser
+# Alias: ./run.sh --no-open
 ```
 
 ## Configuration (`config/router.json`)

@@ -25,6 +25,8 @@
 - Updated catalog routes to **106 rows** (NovelAI V5 `effort`/Director controls, PixAI `tsubaki-inpaint`,
   BFL FLUX 3.1/Tools, Venice `venice-multi-edit`/`venice-bg-remove`, Niji 8, Anima LoRA) and
   added O(1) catalog lookup indices plus single-canonicalization Library rendering.
+- Added `--no-browser` as an OmniRoute-compatible alias for `--no-open` in `Numera-Gen studio`,
+  `Run.ps1`, and `run.sh`, and passed `usage`/`gif` subcommands straight through the launchers.
 - Removed obsolete `docs/9ROUTER.md`, `examples/9router-current.json`, and
   `examples/simple-responses.env.example` (inlined the contract test fixture), scrubbed active
   docs to `2.3.0`, and preserved exact 20 unified MCP tools.
