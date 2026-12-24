@@ -393,7 +393,7 @@ pub fn owned_media_from_record(config: &Value, output: Value) -> Result<(Value, 
             "Owned media metadata changed.",
         ));
     }
-    Ok((clean_output_record(output), bytes))
+    Ok((output, bytes))
 }
 
 /// Deletes an owned output file (if present inside `outputDir`) and removes its SQLite row.
@@ -449,7 +449,7 @@ pub fn owned_from_record(config: &Value, output: Value) -> Result<(Value, Image)
             "Owned output bytes changed after storage.",
         ));
     }
-    Ok((clean_output_record(output), image))
+    Ok((output, image))
 }
 
 #[cfg(test)]

@@ -72,7 +72,7 @@ impl Studio {
             max_width,
         )?;
         let out_id = string(&out, "output_id");
-        let path = string(&out, "path");
+        let path = crate::files::output::strip_windows_unc(string(&out, "path"));
         Ok(frame(
             "library",
             "GIF created",
