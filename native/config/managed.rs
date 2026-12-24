@@ -215,7 +215,7 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     let auth_obj = match info_opt {
         Some(info) => auth(info, base)?,
         None => {
-            let conn_id = required(change, "connection")?;
+            let conn_id = opt(change, "connection")?.unwrap_or("custom");
             let slug: String = conn_id
                 .chars()
                 .map(|c| {

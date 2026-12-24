@@ -636,7 +636,7 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
         ],
     )
     .await;
-    assert_eq!(bad_del.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad_del.status(), reqwest::StatusCode::BAD_REQUEST);
 
     let ok_del = post_form(
         &client,

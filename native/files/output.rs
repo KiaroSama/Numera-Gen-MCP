@@ -213,7 +213,7 @@ fn publish(
     let mut output = json!({
         "output_id": output_id,
         "request_id": id,
-        "path": strip_windows_unc(target.to_str().ok_or_else(error)?),
+        "path": target.to_str().ok_or_else(error)?,
     });
     for (key, value) in metadata.as_object().ok_or_else(error)? {
         output[key] = value.clone();
@@ -469,5 +469,74 @@ mod v24_path_tests {
         assert_eq!(strip_windows_unc("/tmp/out/a.png"), "/tmp/out/a.png");
         let rec = clean_output_record(json!({"path": r"\\?\G:\out\x.png", "output_id": "1"}));
         assert_eq!(rec["path"].as_str(), Some(r"G:\out\x.png"));
+        let unchanged = clean_output_record(json!({"output_id": "2"}));
+        assert!(unchanged.get("path").is_none());
+    }
+
+    #[test]
+    fn delete_owned_output_removes_file_and_record_and_handles_missing() {
+        let dir = std::env::temp_dir().join(format!("numera-del-test-{}", Uuid::new_v4()));
+        let out_dir = dir.join("outputs");
+        fs::create_dir_all(&out_dir).unwrap();
+        let mut store = Store::open(&dir).unwrap();
+        let cfg = json!({"outputDir": out_dir.to_str().unwrap()});
+        assert!(delete_owned_output(&cfg, &store, "missing-id").is_err());
+
+        let file_path = out_dir.join("sample.png");
+        fs::write(&file_path, b"tiny").unwrap();
+        store
+            .prepare(
+                crate::jobs::Receipt::new(json!({
+                    "request_id": "req-1",
+                    "model": "gpt-image-2",
+                    "connection": "oa",
+                    "cost_usd": 0.04,
+                    "cost_source": "stored",
+                })),
+                "req-1",
+                "req-1",
+            )
+            .unwrap();
+        let id1 = Uuid::new_v4().to_string();
+        let rec1 = json!({
+            "output_id": id1,
+            "request_id": "req-1",
+            "path": file_path.to_str().unwrap(),
+            "mime_type": "image/png",
+            "width": 1,
+            "height": 1,
+            "has_alpha": false,
+            "bytes": 4,
+            "sha256": crate::compat::hash::sha256(b"tiny"),
+        });
+        store.add_output(&rec1).unwrap();
+        let enriched = store.list_outputs_enriched(0, 10).unwrap();
+        assert_eq!(enriched.len(), 1);
+        assert_eq!(enriched[0]["model"].as_str(), Some("gpt-image-2"));
+        assert_eq!(enriched[0]["connection"].as_str(), Some("oa"));
+        assert_eq!(enriched[0]["cost_usd"].as_f64(), Some(0.04));
+        assert_eq!(enriched[0]["cost_source"].as_str(), Some("stored"));
+        let del1 = delete_owned_output(&cfg, &store, &id1).unwrap();
+        assert_eq!(del1["deleted"], true);
+        assert_eq!(del1["file_removed"], true);
+        assert!(!file_path.exists());
+
+        let id2 = Uuid::new_v4().to_string();
+        let rec2 = json!({
+            "output_id": id2,
+            "request_id": "req-2",
+            "path": out_dir.join("already-gone.png").to_str().unwrap(),
+            "mime_type": "image/png",
+            "width": 1,
+            "height": 1,
+            "has_alpha": false,
+            "bytes": 4,
+            "sha256": crate::compat::hash::sha256(b"tiny"),
+        });
+        store.add_output(&rec2).unwrap();
+        let del2 = delete_owned_output(&cfg, &store, &id2).unwrap();
+        assert_eq!(del2["deleted"], true);
+        assert_eq!(del2["file_removed"], false);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

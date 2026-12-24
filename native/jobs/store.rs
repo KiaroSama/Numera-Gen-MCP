@@ -480,6 +480,22 @@ impl Store {
     pub fn list_outputs(&self, offset: u32, limit: u32) -> Result<Vec<Value>> {
         let mut stmt = self
             .db
+            .prepare("SELECT metadata FROM outputs ORDER BY rowid DESC LIMIT ? OFFSET ?")
+            .map_err(|_| NumeraError::storage())?;
+        let rows: Vec<String> = stmt
+            .query_map(params![limit + 1, offset], |r| r.get(0))
+            .and_then(Iterator::collect)
+            .map_err(|_| NumeraError::storage())?;
+        rows.into_iter()
+            .map(|v| {
+                Value::parse_with_limit(&v, 128 * 1024 * 1024).map_err(|_| NumeraError::storage())
+            })
+            .collect()
+    }
+    /// Studio Library view: strips Windows `\\?\` prefixes and joins model/connection/cost metadata.
+    pub fn list_outputs_enriched(&self, offset: u32, limit: u32) -> Result<Vec<Value>> {
+        let mut stmt = self
+            .db
             .prepare(
                 "SELECT o.metadata, r.receipt FROM outputs o LEFT JOIN requests r ON r.id = o.request_id ORDER BY o.rowid DESC LIMIT ? OFFSET ?",
             )

@@ -426,16 +426,29 @@ mod tests {
 
     #[test]
     fn resolves_time_ranges_and_escapes_csv() {
-        let (r, f, t) = resolve_bounds(
-            &UsageFilter {
-                range: "24h".into(),
-                ..Default::default()
-            },
-            "2026-12-24",
-        );
-        assert_eq!(r, "24h");
-        assert_eq!(f.as_deref(), Some("2026-12-24"));
-        assert_eq!(t.as_deref(), Some("2026-12-24"));
+        for (input, expected) in [
+            ("24h", "24h"),
+            ("1d", "24h"),
+            ("7d", "7d"),
+            ("30d", "30d"),
+            ("90d", "90d"),
+            ("all", "all"),
+            ("other", "all"),
+        ] {
+            let (r, f, t) = resolve_bounds(
+                &UsageFilter {
+                    range: input.into(),
+                    ..Default::default()
+                },
+                "2026-12-24",
+            );
+            assert_eq!(r, expected);
+            if expected == "all" {
+                assert!(f.is_none() && t.is_none());
+            } else {
+                assert!(f.is_some() && t.as_deref() == Some("2026-12-24"));
+            }
+        }
         let (r2, f2, t2) = resolve_bounds(
             &UsageFilter {
                 range: "custom".into(),
@@ -448,6 +461,100 @@ mod tests {
         assert_eq!(r2, "custom");
         assert_eq!(f2.as_deref(), Some("2026-12-01"));
         assert_eq!(t2, None);
+        assert_eq!(round6(f64::NAN), 0.0);
+        assert_eq!(round6(-1.0), 0.0);
+        assert_eq!(round6(0.1234567), 0.123457);
+        assert_eq!(csv_escape("plain"), "plain");
         assert_eq!(csv_escape("a,b\"c"), "\"a,b\"\"c\"");
+    }
+
+    #[test]
+    fn summarize_filtered_groups_filters_and_exports_csv() {
+        let dir = std::env::temp_dir().join(format!("numera-urep-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = Store::open(&dir).unwrap();
+        let today = crate::time_utc::rfc3339_millis();
+        let cfg = crate::compat::value::json!({
+            "connections": {
+                "oa": {"provider": "openai", "adapter": "openai-images"},
+                "fal1": {"provider": "fal", "adapter": "fal-queue"},
+            }
+        });
+        let r1 = crate::compat::value::json!({
+            "request_id": "r1",
+            "status": "completed",
+            "connection": "oa",
+            "requested_model": "gpt-image-2",
+            "updated_at": today,
+            "cost_usd": 0.04,
+            "cost_source": "stored",
+            "outputs": [{"output_id": "o1"}],
+        });
+        let r2 = crate::compat::value::json!({
+            "request_id": "r2",
+            "status": "failed",
+            "connection": "fal1",
+            "model": "fal-ai/flux/dev",
+            "created_at": "2020-01-01T00:00:00.000Z",
+            "outputs": [],
+        });
+        let r3 = crate::compat::value::json!({
+            "request_id": "r3",
+            "status": "completed",
+            "connection": "fal1",
+            "requested_model": "fal-ai/flux/dev",
+            "updated_at": today,
+            "outputs": [{"output_id": "o3"}],
+            "usage": {"total_cost_usd": 0.02},
+        });
+        for (id, rec) in [("r1", r1), ("r2", r2), ("r3", r3)] {
+            store
+                .prepare(crate::jobs::Receipt::new(rec), id, id)
+                .unwrap();
+        }
+        let all = summarize_filtered(&store, &cfg, &UsageFilter::default()).unwrap();
+        assert_eq!(all.request_count, 3);
+        assert_eq!(all.by_provider.len(), 2);
+        assert_eq!(all.by_model.len(), 2);
+        let csv = export_csv(&all);
+        assert!(csv.contains("model,openai,gpt-image-2"));
+        assert!(csv.contains("provider,fal,"));
+
+        let filtered = summarize_filtered(
+            &store,
+            &cfg,
+            &UsageFilter {
+                range: "24h".into(),
+                provider: Some("openai".into()),
+                model: Some("gpt-image-2".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(filtered.request_count, 1);
+        assert_eq!(filtered.by_provider.len(), 1);
+        let custom_window = summarize_filtered(
+            &store,
+            &cfg,
+            &UsageFilter {
+                range: "custom".into(),
+                from_date: Some("2025-01-01".into()),
+                to_date: Some("2025-12-31".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(custom_window.request_count, 0);
+        let mismatch = summarize_filtered(
+            &store,
+            &cfg,
+            &UsageFilter {
+                provider: Some("nonexistent".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(mismatch.request_count, 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -274,9 +274,17 @@ impl Studio {
             return self.gif_maker(q).await;
         }
         let active_kind = q.opt("kind").unwrap_or("all");
-        let results = self
-            .call("list_outputs", json!({"limit":12,"offset":q.offset()?}))
-            .await?;
+        let offset = q.offset()?;
+        let enriched = self
+            .app
+            .store
+            .lock()
+            .map_err(|_| crate::error::NumeraError::storage())?
+            .list_outputs_enriched(offset as u32, 12)?;
+        let results = json!({
+            "outputs": enriched.iter().take(12).collect::<Vec<_>>(),
+            "next_offset": if enriched.len() > 12 { json!(offset + 12) } else { Value::Null },
+        });
         let all_rows = rows(&results, "outputs");
         let filtered: Vec<&Value> = all_rows
             .iter()

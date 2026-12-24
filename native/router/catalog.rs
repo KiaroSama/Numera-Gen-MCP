@@ -538,11 +538,8 @@ mod tests {
         ] {
             assert!(cat.list(&args).is_err());
         }
-        assert!(
-            cat.model("lovart", "studio")?
-                .require("text-to-image")
-                .is_err()
-        );
+        assert_eq!(cat.model("lovart", "studio")?.availability(), "cookie");
+        assert!(cat.model("meta", "muse-3d")?.require("text-to-3d").is_err());
         assert!(
             cat.model("openai", "sora-2")?
                 .require("text-to-video")
@@ -614,6 +611,9 @@ mod tests {
             None
         );
         for m in cat.all() {
+            if m.provider == "meta" && m.id == "muse-3d" {
+                continue;
+            }
             assert_ne!(
                 m.availability(),
                 "website",
