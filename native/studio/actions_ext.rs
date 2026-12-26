@@ -357,54 +357,121 @@ impl Studio {
         let snapshot = self.app.current()?;
         let root = &snapshot.runtime.root;
         let (msg, warn) = match mode {
-            "install" => match crate::services::gflow::install_or_update(root, false).await {
-                Ok(v) => (
-                    format!(
-                        "Installed gflow-cli {}. {}",
-                        v["version"].as_str().unwrap_or(""),
-                        v["next_step"].as_str().unwrap_or("")
-                    ),
-                    false,
-                ),
-                Err(e) => (e.message, true),
-            },
-            "update" => match crate::services::gflow::install_or_update(root, true).await {
-                Ok(v) => (
-                    format!(
-                        "Updated gflow-cli to {}.",
-                        v["version"].as_str().unwrap_or("latest")
-                    ),
-                    false,
-                ),
-                Err(e) => (e.message, true),
-            },
-            _ => {
-                let st = crate::services::gflow::status(root, true).await;
-                let latest = st.latest_version.as_deref().unwrap_or("unknown");
-                if st.installed {
-                    let note = if st.update_available {
-                        format!(
-                            "Update available ({} -> {latest}).",
-                            st.version.as_deref().unwrap_or("?")
-                        )
-                    } else {
-                        format!(
-                            "Up to date (installed {}, latest {latest}).",
-                            st.version.as_deref().unwrap_or("?")
-                        )
-                    };
-                    (note, st.update_available)
-                } else {
-                    (
-                        format!(
-                            "gflow-cli is not installed (latest release: v{latest}). Install is optional."
-                        ),
-                        true,
-                    )
-                }
-            }
+            "install" => format_gflow_install(
+                false,
+                crate::services::gflow::install_or_update(root, false).await,
+            ),
+            "update" => format_gflow_install(
+                true,
+                crate::services::gflow::install_or_update(root, true).await,
+            ),
+            _ => format_gflow_status(&crate::services::gflow::status(root, true).await),
         };
         self.provider_detail_with_alert("flow", None, None, Some(&msg), warn)
             .await
+    }
+}
+
+fn format_gflow_install(update: bool, res: Result<Value>) -> (String, bool) {
+    match res {
+        Ok(v) if update => (
+            format!(
+                "Updated gflow-cli to {}.",
+                v["version"].as_str().unwrap_or("latest")
+            ),
+            false,
+        ),
+        Ok(v) => (
+            format!(
+                "Installed gflow-cli {}. {}",
+                v["version"].as_str().unwrap_or(""),
+                v["next_step"].as_str().unwrap_or("")
+            ),
+            false,
+        ),
+        Err(e) => (e.message, true),
+    }
+}
+
+fn format_gflow_status(st: &crate::services::gflow::Status) -> (String, bool) {
+    let latest = st.latest_version.as_deref().unwrap_or("unknown");
+    if st.installed {
+        let note = if st.update_available {
+            format!(
+                "Update available ({} -> {latest}).",
+                st.version.as_deref().unwrap_or("?")
+            )
+        } else {
+            format!(
+                "Up to date (installed {}, latest {latest}).",
+                st.version.as_deref().unwrap_or("?")
+            )
+        };
+        (note, st.update_available)
+    } else {
+        (
+            format!("gflow-cli is not installed (latest release: v{latest}). Install is optional."),
+            true,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{error::NumeraError, services::gflow::Status};
+
+    #[test]
+    fn gflow_format_helpers_cover_all_branches() {
+        let (m, w) = format_gflow_install(
+            false,
+            Ok(json!({"version":"0.123.0","next_step":"Run login."})),
+        );
+        assert!(!w);
+        assert!(m.contains("Installed gflow-cli 0.123.0"));
+        let (m, w) = format_gflow_install(false, Err(NumeraError::new("setup_required", "no uv")));
+        assert!(w);
+        assert_eq!(m, "no uv");
+        let (m, w) = format_gflow_install(true, Ok(json!({"version":"0.124.0"})));
+        assert!(!w);
+        assert!(m.contains("Updated gflow-cli to 0.124.0"));
+        let (m, w) = format_gflow_install(true, Err(NumeraError::new("runtime_error", "fail")));
+        assert!(w);
+        assert_eq!(m, "fail");
+
+        let base = Status {
+            installed: true,
+            binary_path: Some("gflow".into()),
+            version: Some("0.120.0".into()),
+            latest_version: Some("0.123.0".into()),
+            update_available: true,
+            authenticated: true,
+            auth_detail: "ok".into(),
+            credits: None,
+            submodule_present: true,
+            uv_available: true,
+        };
+        let (m, w) = format_gflow_status(&base);
+        assert!(w);
+        assert!(m.contains("Update available"));
+
+        let up_to_date = Status {
+            update_available: false,
+            version: Some("0.123.0".into()),
+            ..base.clone()
+        };
+        let (m, w) = format_gflow_status(&up_to_date);
+        assert!(!w);
+        assert!(m.contains("Up to date"));
+
+        let absent = Status {
+            installed: false,
+            version: None,
+            update_available: false,
+            ..base
+        };
+        let (m, w) = format_gflow_status(&absent);
+        assert!(w);
+        assert!(m.contains("not installed"));
     }
 }

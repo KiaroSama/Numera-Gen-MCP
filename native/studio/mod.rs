@@ -593,5 +593,47 @@ mod branch_tests {
             StatusCode::OK
         );
         assert!(binary("image/png\r\nBad: 1", Bytes::new()).is_err());
+
+        let mut h = hyper::HeaderMap::new();
+        assert!(!Studio::is_prefetch(&h));
+        h.insert("sec-purpose", HeaderValue::from_static("navigate"));
+        assert!(!Studio::is_prefetch(&h));
+        h.insert("sec-purpose", HeaderValue::from_static("prefetch"));
+        assert!(Studio::is_prefetch(&h));
+        h.clear();
+        h.insert("purpose", HeaderValue::from_static("preview"));
+        assert!(Studio::is_prefetch(&h));
+        h.clear();
+        h.insert("x-purpose", HeaderValue::from_static("prerender"));
+        assert!(Studio::is_prefetch(&h));
+
+        let dir = std::env::temp_dir().join(format!("numera-studio-mod-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = crate::config::managed::initialize(&dir).unwrap();
+        let env = HashMap::new();
+        let cfg = crate::config::load_config(&[], &env, &dir).unwrap();
+        let reload = crate::config::ConfigReload::new(cfg.clone(), file, vec![], env.clone());
+        let rt = crate::runtime_paths::RuntimePaths::new(&dir).unwrap();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let app = Arc::new(
+            Application::new(
+                cfg,
+                Some(reload),
+                Arc::new(crate::logging::Logger::new(&dir.join("logs"), "INFO")),
+                rt,
+                env,
+                stop,
+            )
+            .unwrap(),
+        );
+        assert!(Studio::new(app.clone(), 0).is_err());
+        let st = Studio::new(app, 4321).unwrap();
+        assert!(st.host_matches("127.0.0.1:4321"));
+        assert!(st.host_matches("localhost:4321"));
+        assert!(!st.host_matches("evil.example:4321"));
+        assert!(st.origin_matches("http://127.0.0.1:4321"));
+        assert!(st.origin_matches("http://localhost:4321"));
+        assert!(!st.origin_matches("https://evil.example"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

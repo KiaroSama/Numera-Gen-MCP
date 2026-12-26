@@ -436,4 +436,44 @@ mod relay_tests {
             _ => panic!("expected complete raw audio"),
         }
     }
+
+    #[test]
+    fn relay_image_valid_url_and_string_error_and_video_error() {
+        let img = model(
+            "relay-fast",
+            "gpt-image-2.5",
+            "text-to-image",
+            "relay-image",
+        );
+        let ok = ApiResponse {
+            status: 200,
+            bytes: br#"  {"data":[{"url":"https://cdn.example/img.png"}]}"#.to_vec(),
+            mime: "application/json".into(),
+            request_id: None,
+        };
+        match parse(&img, "https://relay.fast/v1", ok, 4_000_000).unwrap() {
+            Outcome::Complete(items) => assert_eq!(items[0].url, "https://cdn.example/img.png"),
+            _ => panic!("expected complete relay image"),
+        }
+        let str_err = ApiResponse {
+            status: 200,
+            bytes: br#"{"error":"rate limit"}"#.to_vec(),
+            mime: "application/json".into(),
+            request_id: None,
+        };
+        let e1 = parse(&img, "https://relay.fast/v1", str_err, 4_000_000).unwrap_err();
+        assert_eq!(e1.code, "provider_rejection");
+        assert!(e1.message.contains("rate limit"));
+
+        let vid = model("relay-fast", "kling-3.0", "text-to-video", "relay-video");
+        let vid_err = ApiResponse {
+            status: 200,
+            bytes: br#"{"error":{"message":"video failed"}}"#.to_vec(),
+            mime: "application/json".into(),
+            request_id: None,
+        };
+        let e2 = parse(&vid, "https://relay.fast/v1", vid_err, 4_000_000).unwrap_err();
+        assert_eq!(e2.code, "provider_rejection");
+        assert!(e2.message.contains("video failed"));
+    }
 }

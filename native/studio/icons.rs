@@ -244,5 +244,32 @@ mod tests {
         assert!(runway_html.contains("runway-light.png"));
         let mj_html = badge("midjourney", "md", "Midjourney").into_string();
         assert!(mj_html.contains("data-mono=\"1\""));
+        for (alias, canon) in [
+            ("flux", "bfl"),
+            ("black-forest-labs", "bfl"),
+            ("cloudflare-relay", "cloudflare"),
+            ("fal-queue", "fal"),
+            ("gemini", "google"),
+            ("luma-dark", "luma"),
+            ("luma-light", "luma"),
+            ("hailuo", "minimax"),
+            ("openai-images", "openai"),
+            ("openrouter-images", "openrouter"),
+            ("wan", "qwen"),
+            ("dashscope", "qwen"),
+            ("relayfast", "relay-fast"),
+            ("runway-dark", "runway"),
+            ("runway-light", "runway"),
+            ("topazlabs", "topaz"),
+            ("grok", "xai"),
+        ] {
+            assert!(asset(alias).is_some(), "missing alias asset {alias}");
+            assert_eq!(canonical_id(alias), canon, "bad canonical id for {alias}");
+        }
+        assert_eq!(infer_provider_id("google", "", ""), "google");
+        assert_eq!(
+            infer_provider_id("", "openai-images", "gpt-image-2"),
+            "openai"
+        );
     }
 }

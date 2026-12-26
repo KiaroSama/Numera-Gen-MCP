@@ -171,11 +171,14 @@ pub fn install_args(update: bool, wheel_url: Option<&str>, submodule_dir: &Path)
     args
 }
 
-pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
+pub fn status_with_bin(
+    root: &Path,
+    bin: Option<String>,
+    uv_available: bool,
+    latest_version: Option<String>,
+) -> Status {
     let submodule_present = root.join("integrations/gflow-cli/pyproject.toml").is_file();
-    let uv_available = find_program(&["uv"]).is_some();
-    let binary = find_program(&["gflow"]);
-    let Some(bin) = binary else {
+    let Some(bin) = bin else {
         return Status {
             installed: false,
             binary_path: None,
@@ -226,6 +229,12 @@ pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
     }
 }
 
+pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
+    let uv_available = find_program(&["uv"]).is_some();
+    let binary = find_program(&["gflow"]);
+    status_with_bin(root, binary, uv_available, latest_version)
+}
+
 pub async fn status(root: &Path, check_latest: bool) -> Status {
     let latest = if check_latest {
         fetch_latest_release().await.map(|(tag, _)| tag)
@@ -235,19 +244,23 @@ pub async fn status(root: &Path, check_latest: bool) -> Status {
     status_local(root, latest)
 }
 
-pub async fn install_or_update(root: &Path, update: bool) -> Result<Value> {
-    let Some(uv) = find_program(&["uv"]) else {
+pub fn install_or_update_with(
+    root: &Path,
+    uv: Option<&str>,
+    latest: Option<(String, Option<String>)>,
+    update: bool,
+) -> Result<Value> {
+    let Some(uv) = uv else {
         return Err(NumeraError::new(
             "setup_required",
             "Install `uv` first (https://docs.astral.sh/uv/), then run `Numera-Gen gflow install`.",
         ));
     };
-    let latest = fetch_latest_release().await;
     let submodule = root.join("integrations/gflow-cli");
     let wheel_url = latest.as_ref().and_then(|(_, w)| w.as_deref());
     let args = install_args(update, wheel_url, &submodule);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let out = run_capture(&uv, &arg_refs)?;
+    let out = run_capture(uv, &arg_refs)?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let msg: String = stderr.trim().chars().take(240).collect();
@@ -268,18 +281,28 @@ pub async fn install_or_update(root: &Path, update: bool) -> Result<Value> {
     }))
 }
 
+pub async fn install_or_update(root: &Path, update: bool) -> Result<Value> {
+    let uv = find_program(&["uv"]);
+    let latest = if uv.is_some() {
+        fetch_latest_release().await
+    } else {
+        None
+    };
+    install_or_update_with(root, uv.as_deref(), latest, update)
+}
+
 pub fn login_command() -> &'static str {
     "gflow auth login --browser chrome"
 }
 
-pub fn run_login() -> Result<Value> {
-    let Some(bin) = find_program(&["gflow"]) else {
+pub fn run_login_with(bin: Option<&str>) -> Result<Value> {
+    let Some(bin) = bin else {
         return Err(NumeraError::new(
             "setup_required",
             "Optional gflow-cli is not installed. Run `Numera-Gen gflow install` first.",
         ));
     };
-    let status = Command::new(&bin)
+    let status = Command::new(bin)
         .args(["auth", "login", "--browser", "chrome"])
         .status()
         .map_err(|_| NumeraError::runtime())?;
@@ -288,6 +311,10 @@ pub fn run_login() -> Result<Value> {
         "ok": status.success(),
         "exit_code": status.code()
     }))
+}
+
+pub fn run_login() -> Result<Value> {
+    run_login_with(find_program(&["gflow"]).as_deref())
 }
 
 #[cfg(test)]
@@ -416,5 +443,97 @@ mod tests {
         );
         assert_eq!(fetch_latest_release_from(&url).await, None);
         srv.await.unwrap();
+    }
+
+    #[test]
+    fn missing_tools_and_find_program_cover_branches() {
+        let dir = std::env::temp_dir().join(format!("numera-gflow-none-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            install_or_update_with(&dir, None, None, false)
+                .unwrap_err()
+                .code,
+            "setup_required"
+        );
+        assert_eq!(run_login_with(None).unwrap_err().code, "setup_required");
+        let missing = status_with_bin(&dir, None, false, Some("1.0.0".to_owned()));
+        assert!(!missing.installed);
+        assert!(!missing.uv_available);
+        let bad_bin = status_with_bin(
+            &dir,
+            Some("numera-nonexistent-gflow-xyz".to_owned()),
+            true,
+            None,
+        );
+        assert!(bad_bin.installed);
+        assert!(!bad_bin.authenticated);
+        assert!(bad_bin.version.is_none());
+        assert!(!bad_bin.update_available);
+        assert!(bad_bin.credits.is_none());
+        assert!(find_program(&["numera-missing-a", "numera-missing-b"]).is_none());
+        assert!(find_program(&["cargo", "rustc"]).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_fake_gflow_and_uv_cover_runtime_branches() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("numera-gflow-unix-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write_script = |name: &str, body: &str| -> String {
+            let p = dir.join(name);
+            std::fs::write(&p, body).unwrap();
+            let mut perms = std::fs::metadata(&p).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&p, perms).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let gflow_ok = write_script(
+            "gflow-ok",
+            "#!/bin/sh\ncase \"$1 $2\" in\n  \"--version \") echo \"gflow 0.120.0\";;\n  \"auth status\") echo \"Signed in\";;\n  \"credits user\") echo \"420\";;\n  \"auth login\") exit 0;;\nesac\n",
+        );
+        let st_ok = status_with_bin(&dir, Some(gflow_ok.clone()), true, Some("0.123.0".into()));
+        assert!(st_ok.installed);
+        assert!(st_ok.authenticated);
+        assert!(st_ok.update_available);
+        assert_eq!(st_ok.credits.as_deref(), Some("420"));
+        assert_eq!(run_login_with(Some(&gflow_ok)).unwrap()["ok"], true);
+
+        let gflow_no_auth = write_script(
+            "gflow-noauth",
+            "#!/bin/sh\ncase \"$1 $2\" in\n  \"--version \") echo \"gflow 0.123.0\";;\n  \"auth status\") echo \"not logged in\"; exit 1;;\nesac\n",
+        );
+        let st_no = status_with_bin(&dir, Some(gflow_no_auth), false, Some("0.123.0".into()));
+        assert!(st_no.installed);
+        assert!(!st_no.authenticated);
+        assert!(!st_no.update_available);
+        assert!(st_no.credits.is_none());
+
+        let uv_ok = write_script("uv-ok", "#!/bin/sh\nexit 0\n");
+        let uv_err_msg = write_script("uv-errmsg", "#!/bin/sh\necho 'boom' >&2\nexit 1\n");
+        let uv_err_empty = write_script("uv-errempty", "#!/bin/sh\nexit 1\n");
+        assert_eq!(
+            install_or_update_with(&dir, Some(&uv_ok), Some(("0.123.0".into(), None)), false)
+                .unwrap()["action"],
+            "install"
+        );
+        assert_eq!(
+            install_or_update_with(&dir, Some(&uv_ok), None, true).unwrap()["action"],
+            "update"
+        );
+        assert!(
+            install_or_update_with(&dir, Some(&uv_err_msg), None, false)
+                .unwrap_err()
+                .message
+                .contains("boom")
+        );
+        assert_eq!(
+            install_or_update_with(&dir, Some(&uv_err_empty), None, false)
+                .unwrap_err()
+                .message,
+            "gflow-cli installation failed."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
