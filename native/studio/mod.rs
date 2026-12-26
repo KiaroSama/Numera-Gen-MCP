@@ -413,10 +413,12 @@ impl Studio {
             }
         };
         let h = response.headers_mut();
-        h.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("private, no-store"),
-        );
+        if !h.contains_key(header::CACHE_CONTROL) {
+            h.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+        }
         h.insert(
             header::REFERRER_POLICY,
             HeaderValue::from_static("same-origin"),

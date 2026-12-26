@@ -215,6 +215,58 @@ impl Submission<'_> {
         pinned: &PinnedConnection,
         cancel: &CancellationToken,
     ) -> Result<Receipt> {
+        if self.input.model.engine == "gflow" {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            let is_video = self.input.request.mode.ends_with("-video");
+            let (ext, mime, kind) = if is_video {
+                ("mp4", "video/mp4", Kind::Video)
+            } else {
+                ("png", "image/png", Kind::Image)
+            };
+            let model_id = self.input.model.id.clone();
+            let mode = self.input.request.mode.clone();
+            let prompt = self
+                .input
+                .request
+                .prompt
+                .clone()
+                .ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
+            let aspect = self.input.parameters["aspect_ratio"]
+                .as_str()
+                .map(str::to_owned);
+            let out_file =
+                std::env::temp_dir().join(format!("numera-gflow-{}.{ext}", uuid::Uuid::new_v4()));
+            let out_clone = out_file.clone();
+            let exec_res = tokio::task::spawn_blocking(move || {
+                super::gflow::execute_media(
+                    &model_id,
+                    &mode,
+                    &prompt,
+                    &out_clone,
+                    aspect.as_deref(),
+                    std::time::Duration::from_secs(240),
+                )
+            })
+            .await
+            .map_err(|_| NumeraError::runtime())?;
+            let _ = exec_res?;
+            let bytes = std::fs::read(&out_file).map_err(|_| {
+                let _ = std::fs::remove_file(&out_file);
+                NumeraError::new(
+                    "invalid_response",
+                    "Google Flow CLI finished without writing the expected output file.",
+                )
+            })?;
+            let _ = std::fs::remove_file(&out_file);
+            let artifact = crate::media::fal::Artifact {
+                kind,
+                role: kind.as_str().into(),
+                url: format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
+                reported_mime: Some(mime.to_owned()),
+                error: None,
+            };
+            return settle(g, receipt, Outcome::Complete(vec![artifact]), cancel, true).await;
+        }
         let outcome = wire::submit(
             &self.input,
             pinned,

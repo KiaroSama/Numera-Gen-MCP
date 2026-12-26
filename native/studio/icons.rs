@@ -110,10 +110,22 @@ pub fn extension(cid: &str) -> &'static str {
     }
 }
 
-/// Only the single-color vector sailboat mark adapts via CSS monochrome filter.
-/// Every official full-color brand asset preserves its exact original colors.
-pub fn is_monochrome(cid: &str) -> bool {
-    cid == "midjourney"
+/// Preserve exact original brand asset colors across all themes (no destructive invert filter).
+pub fn is_monochrome(_cid: &str) -> bool {
+    false
+}
+
+/// Transparent or dark-glyph icons that need a crisp white rounded tile in Dark mode.
+pub fn needs_light_backdrop(cid: &str) -> bool {
+    matches!(
+        cid,
+        "midjourney" | "pika" | "fal" | "qwen" | "deepinfra" | "udio"
+    )
+}
+
+/// Ultra-light icons that need a subtle dark slate tile in Light mode for contrast.
+pub fn needs_dark_backdrop_light_mode(cid: &str) -> bool {
+    matches!(cid, "pollinations" | "surplus")
 }
 
 fn has_theme_pair(cid: &str) -> bool {
@@ -198,8 +210,10 @@ pub fn badge(provider_id: &str, size_class: &str, alt: &str) -> Html {
     }
     let ext = extension(cid);
     let src = format!("{base}provider-icon/{cid}.{ext}");
+    let light_bg = needs_light_backdrop(cid).then_some("1");
+    let dark_light_bg = needs_dark_backdrop_light_mode(cid).then_some("1");
     html! {
-        span class=(cls) data-provider=(cid) data-mono=[mono] {
+        span class=(cls) data-provider=(cid) data-mono=[mono] data-light-bg=[light_bg] data-dark-light-bg=[dark_light_bg] {
             img src=(src) alt=(alt) loading="eager" decoding="async";
         }
     }
@@ -243,7 +257,22 @@ mod tests {
         assert!(runway_html.contains("runway-dark.png"));
         assert!(runway_html.contains("runway-light.png"));
         let mj_html = badge("midjourney", "md", "Midjourney").into_string();
-        assert!(mj_html.contains("data-mono=\"1\""));
+        assert!(mj_html.contains("data-light-bg=\"1\""));
+        assert!(!mj_html.contains("data-mono=\"1\""));
+        let pika_html = badge("pika", "md", "Pika").into_string();
+        assert!(pika_html.contains("data-light-bg=\"1\""));
+        let poll_html = badge("pollinations", "md", "Pollinations").into_string();
+        assert!(poll_html.contains("data-dark-light-bg=\"1\""));
+        assert!(
+            !badge("ideogram", "md", "Ideogram")
+                .into_string()
+                .contains("data-light-bg=\"1\"")
+        );
+        assert!(
+            !badge("xai", "md", "xAI")
+                .into_string()
+                .contains("data-light-bg=\"1\"")
+        );
         for (alias, canon) in [
             ("flux", "bfl"),
             ("black-forest-labs", "bfl"),

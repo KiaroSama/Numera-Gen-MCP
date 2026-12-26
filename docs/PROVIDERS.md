@@ -1,8 +1,14 @@
 # Provider Profiles and Limits
 
-Numera Gen `2.5.0` ships **45 connectable provider profiles** in `native/router/catalog/providers.json`.
+Numera Gen `2.6.0` ships **45 connectable provider profiles** and **1,664 unique packaged model routes** across `native/router/catalog/`.
 Every card in Studio has a working auth route (API key, browser Cookie session, OAuth, or local
 ComfyUI). There is no dead placeholder card and no chatbots catalog.
+
+New audio and music wire engines in `2.6.0`: `gemini-speech` (wraps 24 kHz 16-bit LE mono PCM in a
+44-byte RIFF `WAVE` header), `gemini-music` (Lyria on Gemini API and Vertex AI), `openai-audio`
+(Chat Completions `modalities: ["text","audio"]` for `gpt-audio-1.5` and companions; legacy `tts-1`,
+`tts-1-hd`, and `gpt-4o-mini-tts` are flagged for OpenAI shutdown on `2027-01-06`), `together-speech`,
+`qwen-speech`, `eleven-sfx`, `eleven-music`, and direct Google Developer API `veo` (`:predictLongRunning`).
 
 ## Auth and availability modes
 

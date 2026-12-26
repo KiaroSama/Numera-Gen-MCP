@@ -123,10 +123,21 @@ impl Studio {
         std::fs::canonicalize(root_str).ok()
     }
 
+    fn output_available_for(&self, root: Option<&Path>, item: &Value, id: &str) -> bool {
+        let Some(root) = root else {
+            return false;
+        };
+        if let Some(raw_str) = item["path"].as_str() {
+            return std::fs::canonicalize(raw_str)
+                .is_ok_and(|p| p.starts_with(root) && p.is_file());
+        }
+        self.output_available_in(Some(root), id)
+    }
+
     pub(super) fn output_tile_with_root(&self, item: &Value, root: Option<&Path>) -> Html {
         let id = string(item, "output_id");
         let k = kind(item);
-        let available = self.output_available_in(root, id);
+        let available = self.output_available_for(root, item, id);
         let model = string(item, "model");
         html! {
             a.tile href=(url("library", &[("id", id)])) {
@@ -537,10 +548,25 @@ impl Studio {
     }
 
     pub(super) fn receipt(&self, job: &Value) -> Html {
-        let id = string(job, "request_id");
-        let state = string(job, "status");
-        let pid =
-            icons::infer_provider_id("", string(job, "adapter"), string(job, "requested_model"));
+        fn strip_unc_paths(v: &mut Value) {
+            match v {
+                Value::String(s) if s.starts_with(r"\\?\") => {
+                    *s = crate::files::output::strip_windows_unc(s);
+                }
+                Value::Array(items) => items.iter_mut().for_each(strip_unc_paths),
+                Value::Object(map) => map.values_mut().for_each(strip_unc_paths),
+                _ => {}
+            }
+        }
+        let mut clean_job = job.clone();
+        strip_unc_paths(&mut clean_job);
+        let id = string(&clean_job, "request_id");
+        let state = string(&clean_job, "status");
+        let pid = icons::infer_provider_id(
+            "",
+            string(&clean_job, "adapter"),
+            string(&clean_job, "requested_model"),
+        );
         frame(
             "jobs",
             "Job receipt",
@@ -578,7 +604,7 @@ impl Studio {
                         }
                         a.btn href="jobs"{"All jobs"}
                     }
-                    details{summary{"Receipt details"}(raw(job))}
+                    details{summary{"Receipt details"}(raw(&clean_job))}
                 }
                 @for item in rows(job,"outputs"){(self.preview(item,false))}
             },

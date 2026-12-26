@@ -245,3 +245,223 @@ fn shape_audio_runway_and_firefly_cover_every_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn extended_audio_veo_and_gflow_prepare_cover_branches() {
+    let conn = cjson!({});
+    let vconn = cjson!({"projectId": "proj", "location": "us-central1"});
+
+    let gs = model(
+        "google",
+        "gemini-3.8-flash-tts",
+        "gemini-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let op = call(
+        &gs,
+        "text-to-audio",
+        Some("hello"),
+        json!({"voice":"Puck","language_code":"en-US"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op.path, "models/gemini-3.8-flash-tts:generateContent");
+    assert_eq!(
+        op.data["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
+        "Puck"
+    );
+
+    let vs = model(
+        "vertex",
+        "gemini-2.5-flash-preview-tts",
+        "gemini-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let vop = call(&vs, "text-to-audio", Some("hello"), json!({}), &[], &vconn).unwrap();
+    assert!(vop.path.contains("projects/proj/locations/us-central1/publishers/google/models/gemini-2.5-flash-preview-tts:generateContent"));
+
+    let gm = model(
+        "google",
+        "lyria-3-pro-preview",
+        "gemini-music",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert_eq!(
+        call(&gm, "text-to-audio", Some("jazz"), json!({}), &[], &conn)
+            .unwrap()
+            .path,
+        "models/lyria-3-pro-preview:generateContent"
+    );
+
+    let vm = model(
+        "vertex",
+        "lyria-002",
+        "gemini-music",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let vmop = call(
+        &vm,
+        "text-to-audio",
+        Some("jazz"),
+        json!({"negative_prompt":"noise","seed":7}),
+        &[],
+        &vconn,
+    )
+    .unwrap();
+    assert!(vmop.path.ends_with(":predict"));
+    assert_eq!(vmop.data["instances"][0]["negative_prompt"], "noise");
+
+    let oa = model(
+        "openai",
+        "gpt-audio-1.5",
+        "openai-audio",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let oop = call(
+        &oa,
+        "text-to-audio",
+        Some("hi"),
+        json!({"voice":"nova","response_format":"mp3","instructions":"warm"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(oop.path, "chat/completions");
+    assert_eq!(oop.data["audio"]["format"], "mp3");
+    assert_eq!(oop.data["messages"].as_array().unwrap().len(), 2);
+    assert!(
+        call(
+            &oa,
+            "text-to-audio",
+            Some("hi"),
+            json!({"response_format":"png"}),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+
+    let ts = model(
+        "together",
+        "hexgrad/Kokoro-82M",
+        "together-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert_eq!(
+        call(&ts, "text-to-audio", Some("hi"), json!({}), &[], &conn)
+            .unwrap()
+            .path,
+        "audio/speech"
+    );
+
+    let qs = model(
+        "qwen",
+        "qwen-tts",
+        "qwen-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert_eq!(
+        call(&qs, "text-to-audio", Some("hi"), json!({}), &[], &conn)
+            .unwrap()
+            .path,
+        "audio/speech"
+    );
+
+    let es = model(
+        "elevenlabs",
+        "eleven_text_to_sound_v3",
+        "eleven-sfx",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert_eq!(
+        call(
+            &es,
+            "text-to-audio",
+            Some("thunder"),
+            json!({"duration_seconds":4}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "sound-generation"
+    );
+
+    let em = model(
+        "elevenlabs",
+        "music_v2_5",
+        "eleven-music",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let emop = call(
+        &em,
+        "text-to-audio",
+        Some("ambient"),
+        json!({"duration_seconds":10}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(emop.path, "music");
+    assert_eq!(emop.data["music_length_ms"], 10_000);
+
+    let gv = model(
+        "google",
+        "veo-3.1-generate-preview",
+        "veo",
+        &["text-to-video"],
+        json!({}),
+    );
+    assert_eq!(
+        call(
+            &gv,
+            "text-to-video",
+            Some("waves"),
+            json!({"duration":6}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "models/veo-3.1-generate-preview:predictLongRunning"
+    );
+
+    let gf_i = model("flow", "imagen-4", "gflow", &["text-to-image"], json!({}));
+    assert_eq!(
+        call(
+            &gf_i,
+            "text-to-image",
+            Some("cat"),
+            json!({"aspect_ratio":"16:9"}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .path,
+        "gflow-cli"
+    );
+    let gf_v = model(
+        "flow",
+        "veo-3.1-fast",
+        "gflow",
+        &["text-to-video"],
+        json!({}),
+    );
+    assert_eq!(
+        call(&gf_v, "text-to-video", Some("cat"), json!({}), &[], &conn)
+            .unwrap()
+            .path,
+        "gflow-cli"
+    );
+    assert!(call(&gf_i, "text-to-image", None, json!({}), &[], &conn).is_err());
+}

@@ -1,4 +1,5 @@
 //! Build a single provider operation. Bind all user inputs before a billable request.
+mod audio_ext;
 mod image;
 mod media;
 mod novel;
@@ -153,6 +154,11 @@ fn allowed(model: &Model) -> &'static str {
         "bfl-video" => "duration resolution aspect_ratio seed",
         "runway" => "ratio duration seed",
         "openai-speech" | "relay-speech" => "voice response_format speed instructions",
+        "openai-audio" => "voice response_format format instructions",
+        "gemini-speech" => "voice language_code",
+        "gemini-music" => "negative_prompt seed",
+        "together-speech" | "qwen-speech" => "voice response_format speed",
+        "eleven-sfx" | "eleven-music" => "duration duration_seconds",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
         "grok-speech" => "voice_id language",
         "deep-speech" => "voice speed",
@@ -166,6 +172,7 @@ fn allowed(model: &Model) -> &'static str {
             "model req_type width height defry seed effort declared_blur_sigma human_confirmed"
         }
         "novel-image" => novel::FIELDS,
+        "gflow" => "aspect_ratio",
         _ => "",
     }
 }
@@ -396,6 +403,18 @@ impl Input<'_> {
             {
                 return Err(invalid("A parameter is outside the published model range."));
             }
+        }
+        if engine == "gflow" {
+            let prompt = self.prompt()?;
+            return Ok(Operation::new(
+                "gflow-cli",
+                json!({
+                    "model": self.model.id,
+                    "mode": self.request.mode,
+                    "prompt": prompt,
+                    "aspect_ratio": self.parameters.get("aspect_ratio"),
+                }),
+            ));
         }
         if self.request.mode.ends_with("-image") {
             image::prepare(self)

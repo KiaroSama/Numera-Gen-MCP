@@ -348,6 +348,10 @@ pub(super) fn parse(
             | "relay-speech"
             | "venice-speech"
             | "surplus-speech"
+            | "together-speech"
+            | "qwen-speech"
+            | "eleven-sfx"
+            | "eleven-music"
             | "stable-audio"
             | "eleven"
             | "novel-tool"
@@ -378,6 +382,9 @@ pub(super) fn parse(
         | "surplus-image" | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool"
         | "venice-image" | "venice-edit" | "venice-upscale" | "gemini-image" => {
             Ok(Outcome::Complete(image_response(row, &obj)?))
+        }
+        "gemini-speech" | "gemini-music" | "openai-audio" => {
+            Ok(Outcome::Complete(super::audio_ext::parse_audio(row, &obj)?))
         }
         "deep-video" => single(Kind::Video, &obj["video_url"]),
         _ => Ok(Outcome::Pending(job(row, base, &obj)?)),

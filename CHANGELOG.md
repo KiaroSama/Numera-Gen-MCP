@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.0 - 2026-12-27
+
+- Expanded the packaged model catalog from `1,167` to **`1,664` unique `(provider, id)` routes** across 20 providers (`studio_extended.jsonl` + `openrouter.jsonl`), keeping every catalog file below 800 lines with zero duplicates.
+- Added `native/router/wire/audio_ext.rs` with `gemini-speech` (44-byte RIFF `WAVE` header wrapping Gemini's 24 kHz 16-bit LE mono PCM), `gemini-music` (Lyria on Gemini API and Vertex AI), `openai-audio` (Chat Completions `modalities: ["text","audio"]` for `gpt-audio-1.5`, `gpt-audio`, `gpt-audio-mini`, `gpt-4o-audio-preview`, `gpt-4o-mini-audio-preview`), `together-speech`, `qwen-speech`, `eleven-sfx`, and `eleven-music`, plus direct Google Developer API `veo` (`:predictLongRunning`). Marked legacy OpenAI `tts-1`, `tts-1-hd`, and `gpt-4o-mini-tts` with their `2027-01-06` shutdown note.
+- Installed and verified `gflow-cli` `0.123.0` via `uv` and wired `engine == "gflow"` end-to-end (`wire/mod.rs`, `router/plan.rs`, `services/gflow.rs`, `services/provider.rs`) using explicit argv, bounded timeouts, temp-file cleanup, and `setup_required`/`auth_required` error mapping.
+- Updated the README hero with tightly cropped `docs/assets/logo-hero.png` above `<h1 align="center">Numera Gen MCP</h1>` (matching `Numera-Downloader` while leaving signed `docs/assets/logo.png` untouched).
+- Added crisp white rounded tiles in Dark mode for true transparent dark-glyph provider icons (`Midjourney`, `Pika`, `fal`, `Qwen`, `DeepInfra`, `Udio`), disabled the destructive `invert(1)` filter on Midjourney, and added dark slate tiles in Light mode for `Pollinations` and `Surplus`.
+- Fixed flexbox overflow on `.provider-card`, `.provider-card-head`, `.provider-card-id`, `.modelhead`, `.table-wrap td`, `.facts dd`, `.endpoint-row`, and `.tile-meta`.
+- Precomputed lowercase catalog search keys and reused `list_outputs_enriched` paths in Library rendering to avoid per-tile SQLite locks.
+- Closed all `v2.5.0` QA findings (`V25-001`–`V25-008`): preserved `/provider-icon/*` immutable `Cache-Control`, enforced `[hidden] { display: none !important; }`, removed duplicate sidebar CSS rules and tightened `1280×800` fit, shortened theme sweep from `520ms` to `220ms`, added nested `effective`/`route`/`requested_model` receipt metadata fallback and UNC prefix stripping in `/jobs`, mapped `unknown` route checks to `configured`, added clickable `/handoff` profile tabs, and rendered literal `Unlimited` on ComfyUI setup.
+
 ## 2.5.0 - 2026-12-26
 
 - Embedded authentic official icons for all 45 catalog providers plus Cloudflare Relay (203.5 KiB total), with theme-paired Dark/Light assets for Luma and Runway and zero destructive monochrome filtering on colored marks. (Midjourney keeps the MIT `@lobehub/icons` sailboat vector because `midjourney.com` returns HTTP 403 to automated downloads.)

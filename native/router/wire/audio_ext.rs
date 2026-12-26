@@ -1,0 +1,376 @@
+//! Extended audio/music generation helpers for Google Gemini TTS/Lyria, OpenAI Chat Audio,
+//! Together TTS, ElevenLabs SFX/Music, and Qwen/DashScope Speech.
+use super::{Input, Operation, field, image, invalid, replies, unexpected};
+use crate::{
+    error::Result,
+    media::{Kind, fal::Artifact},
+    router::catalog::Model,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+
+/// Extract sample rate from mime parameters like `audio/L16;codec=pcm;rate=24000`.
+pub fn parse_sample_rate(mime: &str) -> u32 {
+    mime.split(';')
+        .filter_map(|part| part.trim().strip_prefix("rate="))
+        .find_map(|r| r.trim().parse::<u32>().ok())
+        .filter(|&r| (8_000..=192_000).contains(&r))
+        .unwrap_or(24_000)
+}
+
+/// Wrap raw little-endian linear PCM bytes in a canonical 44-byte RIFF/WAVE header.
+pub fn wrap_pcm_wav(pcm: &[u8], sample_rate: u32, channels: u16, bits_per_sample: u16) -> Vec<u8> {
+    let byte_rate = sample_rate
+        .saturating_mul(u32::from(channels))
+        .saturating_mul(u32::from(bits_per_sample) / 8);
+    let block_align = channels.saturating_mul(bits_per_sample / 8);
+    let data_len = u32::try_from(pcm.len()).unwrap_or(u32::MAX);
+    let riff_len = 36u32.saturating_add(data_len);
+    let mut out = Vec::with_capacity(44 + pcm.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_len.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out.extend_from_slice(pcm);
+    out
+}
+
+pub(super) fn is_extended_audio(engine: &str) -> bool {
+    matches!(
+        engine,
+        "gemini-speech"
+            | "gemini-music"
+            | "openai-audio"
+            | "together-speech"
+            | "eleven-sfx"
+            | "eleven-music"
+            | "qwen-speech"
+    )
+}
+
+pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
+    let model = &input.model.id;
+    let engine = input.model.engine.as_str();
+    let prompt = input.prompt()?;
+    let obj = input.parameters;
+    match engine {
+        "gemini-speech" => {
+            let voice = obj["voice"].as_str().unwrap_or("Kore");
+            let mut speech_cfg = json!({
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {
+                        "voiceName": voice
+                    }
+                }
+            });
+            if let Some(lang) = obj.get("language_code") {
+                speech_cfg["languageCode"] = lang.clone();
+            }
+            let body = json!({
+                "contents": [{ "parts": [{ "text": prompt }] }],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": speech_cfg
+                }
+            });
+            let path = if input.model.provider == "vertex" {
+                format!("{}:generateContent", image::vertex(input)?)
+            } else {
+                format!("models/{model}:generateContent")
+            };
+            Ok(Operation::new(path, body))
+        }
+        "gemini-music" => {
+            if input.model.provider == "vertex" {
+                let mut instance = json!({ "prompt": prompt });
+                if let Some(neg) = obj.get("negative_prompt") {
+                    instance["negative_prompt"] = neg.clone();
+                }
+                let mut params = json!({});
+                if let Some(seed) = obj.get("seed") {
+                    params["seed"] = seed.clone();
+                }
+                let body = json!({ "instances": [instance], "parameters": params });
+                Ok(Operation::new(
+                    format!("{}:predict", image::vertex(input)?),
+                    body,
+                ))
+            } else {
+                let body = json!({
+                    "contents": [{ "parts": [{ "text": prompt }] }],
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"]
+                    }
+                });
+                Ok(Operation::new(
+                    format!("models/{model}:generateContent"),
+                    body,
+                ))
+            }
+        }
+        "openai-audio" => {
+            let voice = obj["voice"].as_str().unwrap_or("alloy");
+            let format = obj["response_format"]
+                .as_str()
+                .or_else(|| obj["format"].as_str())
+                .unwrap_or("wav");
+            if !matches!(format, "wav" | "mp3" | "flac") {
+                return Err(invalid("Choose a supported WAV, MP3 or FLAC output."));
+            }
+            let mut body = json!({
+                "model": model,
+                "modalities": ["text", "audio"],
+                "audio": { "voice": voice, "format": format },
+                "messages": [{ "role": "user", "content": prompt }]
+            });
+            if let Some(sys) = obj.get("instructions") {
+                body["messages"] = json!([
+                    { "role": "system", "content": sys },
+                    { "role": "user", "content": prompt }
+                ]);
+            }
+            Ok(Operation::new("chat/completions", body))
+        }
+        "together-speech" => {
+            let mut body = obj.clone();
+            body["model"] = json!(model);
+            body["input"] = json!(prompt);
+            if body.get("voice").is_none() {
+                body["voice"] = json!("af_alloy");
+            }
+            if body.get("response_format").is_none() {
+                body["response_format"] = json!("wav");
+            }
+            Ok(Operation::new("audio/speech", body))
+        }
+        "eleven-sfx" => {
+            let mut body = json!({ "text": prompt });
+            if let Some(dur) = obj.get("duration_seconds").or_else(|| obj.get("duration")) {
+                body["duration_seconds"] = dur.clone();
+            }
+            Ok(Operation::new("sound-generation", body))
+        }
+        "eleven-music" => {
+            let mut body = json!({ "prompt": prompt });
+            if let Some(dur) = obj.get("duration_seconds").or_else(|| obj.get("duration")) {
+                let ms = dur
+                    .as_u64()
+                    .map(|s| s.saturating_mul(1000))
+                    .unwrap_or(30_000);
+                body["music_length_ms"] = json!(ms);
+            }
+            Ok(Operation::new("music", body))
+        }
+        "qwen-speech" => {
+            let mut body = obj.clone();
+            body["model"] = json!(model);
+            body["input"] = json!(prompt);
+            if body.get("voice").is_none() {
+                body["voice"] = json!("Cherry");
+            }
+            if body.get("response_format").is_none() {
+                body["response_format"] = json!("wav");
+            }
+            Ok(Operation::new("audio/speech", body))
+        }
+        _ => {
+            let _ = field;
+            Err(invalid("No extended audio contract for this model."))
+        }
+    }
+}
+
+pub(super) fn parse_audio(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
+    match row.engine.as_str() {
+        "gemini-speech" | "gemini-music" => {
+            let mut out = Vec::new();
+            if let Some(preds) = obj["predictions"].as_array() {
+                for p in preds {
+                    if let Some(raw) = p["bytesBase64Encoded"].as_str() {
+                        let decoded = STANDARD.decode(raw).map_err(|_| unexpected())?;
+                        let mime = p["mimeType"].as_str().unwrap_or("audio/wav");
+                        let final_bytes = if mime.contains("pcm") || mime.contains("L16") {
+                            wrap_pcm_wav(&decoded, parse_sample_rate(mime), 1, 16)
+                        } else {
+                            decoded
+                        };
+                        out.push(replies::bytes(Kind::Audio, &final_bytes)?);
+                    }
+                }
+            }
+            if out.is_empty() {
+                for candidate in replies::values(&obj["candidates"])? {
+                    for part in replies::values(&candidate["content"]["parts"])? {
+                        if part["thought"] == true {
+                            continue;
+                        }
+                        if let Some(inline) =
+                            part.get("inlineData").or_else(|| part.get("inline_data"))
+                        {
+                            let raw = inline["data"].as_str().ok_or_else(unexpected)?;
+                            let mime = inline
+                                .get("mimeType")
+                                .or_else(|| inline.get("mime_type"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("audio/L16;codec=pcm;rate=24000");
+                            let decoded = STANDARD.decode(raw).map_err(|_| unexpected())?;
+                            let lower_mime = mime.to_ascii_lowercase();
+                            let looks_encoded = decoded.starts_with(b"RIFF")
+                                || decoded.starts_with(b"fLaC")
+                                || decoded.starts_with(b"ID3")
+                                || matches!(decoded.as_slice(), [0xff, b, ..] if b & 0xe0 == 0xe0);
+                            let final_bytes = if !looks_encoded
+                                && (lower_mime.contains("pcm")
+                                    || lower_mime.contains("l16")
+                                    || !decoded.is_empty())
+                            {
+                                wrap_pcm_wav(&decoded, parse_sample_rate(mime), 1, 16)
+                            } else {
+                                decoded
+                            };
+                            out.push(replies::bytes(Kind::Audio, &final_bytes)?);
+                        }
+                    }
+                }
+            }
+            if out.is_empty() {
+                return Err(unexpected());
+            }
+            Ok(out)
+        }
+        "openai-audio" => {
+            let b64 = obj["choices"][0]["message"]["audio"]["data"]
+                .as_str()
+                .ok_or_else(unexpected)?;
+            let decoded = STANDARD.decode(b64).map_err(|_| unexpected())?;
+            Ok(vec![replies::bytes(Kind::Audio, &decoded)?])
+        }
+        _ => Err(unexpected()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_wav_header_and_sample_rate_parser() {
+        assert_eq!(parse_sample_rate("audio/L16;codec=pcm;rate=24000"), 24_000);
+        assert_eq!(parse_sample_rate("audio/pcm;rate=16000"), 16_000);
+        assert_eq!(parse_sample_rate("audio/pcm"), 24_000);
+        let pcm = vec![0u8, 1, 2, 3];
+        let wav = wrap_pcm_wav(&pcm, 24_000, 1, 16);
+        assert_eq!(wav.len(), 48);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(&wav[12..16], b"fmt ");
+        assert_eq!(&wav[36..40], b"data");
+        assert_eq!(&wav[44..48], &pcm[..]);
+        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 24_000);
+        assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 4);
+    }
+
+    #[test]
+    fn parse_audio_wraps_gemini_pcm_and_decodes_openai_wav() {
+        let g = Model {
+            provider: "google".into(),
+            id: "gemini-3.8-flash-tts".into(),
+            name: "Gemini 3.8 Flash TTS".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "gemini-speech".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let body = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [{
+                        "inlineData": {
+                            "mimeType": "audio/L16;codec=pcm;rate=24000",
+                            "data": STANDARD.encode([10u8, 20, 30, 40])
+                        }
+                    }]
+                }
+            }]
+        });
+        let arts = parse_audio(&g, &body).unwrap();
+        assert_eq!(arts.len(), 1);
+        assert!(arts[0].url.starts_with("data:audio/wav;base64,"));
+
+        let o = Model {
+            provider: "openai".into(),
+            id: "gpt-audio-1.5".into(),
+            name: "GPT Audio 1.5".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "openai-audio".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let wav = wrap_pcm_wav(&[1, 2, 3, 4], 24_000, 1, 16);
+        let obody = json!({
+            "choices": [{ "message": { "audio": { "data": STANDARD.encode(&wav) } } }]
+        });
+        let oarts = parse_audio(&o, &obody).unwrap();
+        assert_eq!(oarts.len(), 1);
+        assert!(oarts[0].url.starts_with("data:audio/wav;base64,"));
+
+        // Vertex Lyria predictions (both PCM wrapped to WAV and raw WAV) + thought skipping + empty error
+        let v = Model {
+            provider: "vertex".into(),
+            id: "lyria-002".into(),
+            name: "Lyria 002".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "gemini-music".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let vbody = json!({
+            "predictions": [
+                { "mimeType": "audio/pcm;rate=24000", "bytesBase64Encoded": STANDARD.encode([1u8, 2, 3, 4]) },
+                { "mimeType": "audio/wav", "bytesBase64Encoded": STANDARD.encode(&wav) }
+            ]
+        });
+        let varts = parse_audio(&v, &vbody).unwrap();
+        assert_eq!(varts.len(), 2);
+        assert!(varts[0].url.starts_with("data:audio/wav;base64,"));
+
+        let thought_body = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        { "thought": true, "text": "thinking" },
+                        { "inline_data": { "mime_type": "audio/wav", "data": STANDARD.encode(&wav) } }
+                    ]
+                }
+            }]
+        });
+        assert_eq!(parse_audio(&g, &thought_body).unwrap().len(), 1);
+        assert!(
+            parse_audio(
+                &g,
+                &json!({"candidates":[{"content":{"parts":[{"thought":true}]}}]})
+            )
+            .is_err()
+        );
+        assert!(parse_audio(&o, &json!({"choices":[]})).is_err());
+        assert!(
+            parse_audio(
+                &Model {
+                    engine: "other".into(),
+                    ..o
+                },
+                &json!({})
+            )
+            .is_err()
+        );
+    }
+}

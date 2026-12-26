@@ -215,8 +215,13 @@ fn veo(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
         rename(&mut obj, from, to);
     }
     obj["sampleCount"] = json!(1);
+    let path = if input.model.provider == "google" {
+        format!("models/{}:predictLongRunning", input.model.id)
+    } else {
+        format!("{}:predictLongRunning", image::vertex(input)?)
+    };
     Ok(Operation::new(
-        format!("{}:predictLongRunning", image::vertex(input)?),
+        path,
         json!({"instances":[instance],"parameters":obj}),
     ))
 }
@@ -311,6 +316,9 @@ fn shape(input: &Input<'_>) -> Result<Operation> {
 fn audio(input: &Input<'_>) -> Result<Operation> {
     let model = &input.model.id;
     let engine = input.model.engine.as_str();
+    if super::audio_ext::is_extended_audio(engine) {
+        return super::audio_ext::prepare_audio(input);
+    }
     let prompt = input.prompt()?;
     let mut obj = input.parameters.clone();
     match engine {

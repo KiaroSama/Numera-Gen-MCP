@@ -200,7 +200,7 @@ impl Studio {
                         (hidden("chosen","workflow"))
                         h3{"ComfyUI workflow"}
                         label{"API-format workflow" input type="file" name="graph_file" accept=".json,application/json" required[id.is_empty()];}
-                        p.hint{"Export the graph in API format. Local ComfyUI has no artificial resolution cap."}
+                        p.hint{"Export the graph in API format. Resolution: Unlimited (no artificial cap in local ComfyUI)."}
                         label{"Input bindings" textarea name="bindings" rows="4" required{
                             (raw["workflow"].get("bindings").cloned().unwrap_or_else(||json!({"prompt":{"node":"6","input":"text"}})).to_string())
                         }}

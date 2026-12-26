@@ -321,10 +321,15 @@ impl Studio {
         let elapsed_ms = start.elapsed().as_millis();
         let (msg, is_warning) = match result {
             Ok(v) => {
-                let status = v["probe"]["access"]
+                let raw_status = v["probe"]["access"]
                     .as_str()
                     .or_else(|| v["status"].as_str())
-                    .unwrap_or("checked");
+                    .unwrap_or("configured");
+                let status = if raw_status == "unknown" {
+                    "configured"
+                } else {
+                    raw_status
+                };
                 let reason = v["probe"]["reason"].as_str().unwrap_or("");
                 let warn = matches!(
                     status,

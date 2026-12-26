@@ -269,6 +269,11 @@ fn handoff(studio: &Studio, q: &Form) -> Result<Html> {
         "Handoffs",
         html! {
             p.lead{"Check the receiving project’s limits before generating or editing media. These checks stay on your device."}
+            nav.pillbar aria-label="Handoff profiles" {
+                @for p in PROFILES {
+                    a.pill aria-current=[(*p == profile).then_some("true")] href=(url("handoff", &[("profile", p)])) { (label(p)) }
+                }
+            }
             div.studio{
                 div.compose{
                     form.pick action="handoff" method="get"{

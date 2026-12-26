@@ -107,7 +107,7 @@ pub fn parse_release_json(body: &Value) -> Option<(String, Option<String>)> {
 pub async fn fetch_latest_release_from(url: &str) -> Option<(String, Option<String>)> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
-        .user_agent("Numera-Gen-MCP/2.5.0")
+        .user_agent("Numera-Gen-MCP/2.6.0")
         .build()
         .ok()?;
     let resp = client.get(url).send().await.ok()?;
@@ -315,6 +315,153 @@ pub fn run_login_with(bin: Option<&str>) -> Result<Value> {
 
 pub fn run_login() -> Result<Value> {
     run_login_with(find_program(&["gflow"]).as_deref())
+}
+
+/// Build safe, shell-free argv for executing a Google Flow model through `gflow-cli`.
+pub fn build_media_args(
+    model_id: &str,
+    mode: &str,
+    prompt: &str,
+    out_file: &Path,
+    aspect: Option<&str>,
+) -> Result<Vec<String>> {
+    if prompt.trim().is_empty() || prompt.contains('\0') {
+        return Err(NumeraError::new(
+            "invalid_input",
+            "Provide a non-empty prompt for Google Flow.",
+        ));
+    }
+    let out_str = out_file.to_string_lossy().into_owned();
+    let lower = model_id.to_ascii_lowercase();
+    let is_video = mode.ends_with("-to-video")
+        || lower.contains("veo")
+        || lower.contains("omni_1_2")
+        || lower.contains("omni-1.2");
+    let mut args = if is_video {
+        let alias = if lower.contains("omni") {
+            "omni-1.2-flash"
+        } else if lower.contains("lower") || lower.ends_with("-lp") {
+            "veo-lite-lp"
+        } else {
+            "veo-lite"
+        };
+        vec![
+            "video".to_owned(),
+            "t2v".to_owned(),
+            prompt.to_owned(),
+            "--model".to_owned(),
+            alias.to_owned(),
+            "--out-file".to_owned(),
+            out_str,
+            "--json".to_owned(),
+        ]
+    } else {
+        let alias = if lower.contains("nano3") || lower.contains("beluga") {
+            "nano3"
+        } else if lower.contains("lite") || lower.contains("harbor") {
+            "nano2-lite"
+        } else if lower.contains("pro") || lower.contains("gem_pix") {
+            "nano-pro"
+        } else {
+            "nano2"
+        };
+        vec![
+            "image".to_owned(),
+            "t2i".to_owned(),
+            prompt.to_owned(),
+            "--model".to_owned(),
+            alias.to_owned(),
+            "--out-file".to_owned(),
+            out_str,
+            "--json".to_owned(),
+        ]
+    };
+    if let Some(ratio) = aspect
+        && !ratio.trim().is_empty()
+        && ratio.len() <= 16
+        && ratio.bytes().all(|b| b.is_ascii_digit() || b == b':')
+    {
+        args.push("--aspect".to_owned());
+        args.push(ratio.to_owned());
+    }
+    Ok(args)
+}
+
+/// Run `gflow` with explicit argv and a strict wall-clock timeout (no shell interpolation).
+pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> Result<Value> {
+    let Some(bin) = bin else {
+        return Err(NumeraError::new(
+            "setup_required",
+            "Optional gflow-cli is not installed. Run `Numera-Gen gflow install` first.",
+        ));
+    };
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| {
+            NumeraError::new(
+                "setup_required",
+                "Could not launch optional `gflow` CLI. Verify it is installed and on PATH.",
+            )
+        })?;
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|_| NumeraError::runtime())? {
+            Some(s) => break s,
+            None if start.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(NumeraError::new(
+                    "timeout",
+                    "Google Flow CLI timed out before finishing.",
+                ));
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    let output = child
+        .wait_with_output()
+        .map_err(|_| NumeraError::runtime())?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let combined_low = format!("{stdout} {stderr}").to_ascii_lowercase();
+    if !status.success() {
+        if combined_low.contains("not authenticated")
+            || combined_low.contains("not logged in")
+            || combined_low.contains("no profiles found")
+        {
+            return Err(NumeraError::new(
+                "auth_required",
+                "Sign in to Google Flow first with `Numera-Gen gflow login`.",
+            ));
+        }
+        let detail: String = if stderr.is_empty() {
+            stdout.chars().take(240).collect()
+        } else {
+            stderr.chars().take(240).collect()
+        };
+        return Err(NumeraError::new(
+            "upstream_error",
+            &format!("Google Flow CLI failed: {detail}"),
+        ));
+    }
+    Ok(serde_json::from_str::<Value>(&stdout)
+        .unwrap_or_else(|_| json!({"ok": true, "stdout": stdout})))
+}
+
+pub fn execute_media(
+    model_id: &str,
+    mode: &str,
+    prompt: &str,
+    out_file: &Path,
+    aspect: Option<&str>,
+    timeout: Duration,
+) -> Result<Value> {
+    let args = build_media_args(model_id, mode, prompt, out_file, aspect)?;
+    run_media_with(find_program(&["gflow"]).as_deref(), &args, timeout)
 }
 
 #[cfg(test)]
@@ -535,5 +682,78 @@ mod tests {
             "gflow-cli installation failed."
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_media_args_and_missing_run_media_cover_branches() {
+        let out = Path::new("out.png");
+        let i1 =
+            build_media_args("nano-banana-2", "text-to-image", "cat", out, Some("16:9")).unwrap();
+        assert_eq!(i1[0..2], ["image", "t2i"]);
+        assert!(i1.contains(&"nano2".to_owned()));
+        assert!(i1.contains(&"16:9".to_owned()));
+        assert!(
+            build_media_args("nano3", "text-to-image", "cat", out, None)
+                .unwrap()
+                .contains(&"nano3".to_owned())
+        );
+        assert!(
+            build_media_args("harbor-lite", "text-to-image", "cat", out, None)
+                .unwrap()
+                .contains(&"nano2-lite".to_owned())
+        );
+        assert!(
+            build_media_args("nano-pro", "text-to-image", "cat", out, None)
+                .unwrap()
+                .contains(&"nano-pro".to_owned())
+        );
+        let v1 = build_media_args(
+            "veo-3.1-fast",
+            "text-to-video",
+            "wave",
+            Path::new("v.mp4"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(v1[0..2], ["video", "t2v"]);
+        assert!(v1.contains(&"veo-lite".to_owned()));
+        assert!(
+            build_media_args("veo-lp", "text-to-video", "wave", out, None)
+                .unwrap()
+                .contains(&"veo-lite-lp".to_owned())
+        );
+        assert!(
+            build_media_args("omni-1.2-flash", "text-to-video", "wave", out, None)
+                .unwrap()
+                .contains(&"omni-1.2-flash".to_owned())
+        );
+        assert_eq!(
+            build_media_args("nano2", "text-to-image", "  ", out, None)
+                .unwrap_err()
+                .code,
+            "invalid_input"
+        );
+        assert_eq!(
+            build_media_args("nano2", "text-to-image", "a\0b", out, None)
+                .unwrap_err()
+                .code,
+            "invalid_input"
+        );
+        assert_eq!(
+            run_media_with(None, &i1, Duration::from_secs(1))
+                .unwrap_err()
+                .code,
+            "setup_required"
+        );
+        assert_eq!(
+            run_media_with(
+                Some("numera-nonexistent-gflow-xyz"),
+                &i1,
+                Duration::from_secs(1)
+            )
+            .unwrap_err()
+            .code,
+            "setup_required"
+        );
     }
 }

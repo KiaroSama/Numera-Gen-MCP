@@ -106,6 +106,15 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 .await;
         }
         "veo" => {
+            let operation = detail["operation"].as_str().ok_or_else(unexpected)?;
+            if s.model.provider == "google" {
+                if !operation.starts_with(&format!("models/{}/operations/", s.model.id))
+                    || operation.contains("..")
+                {
+                    return Err(unexpected());
+                }
+                return s.get(operation).await;
+            }
             let conn = s.pinned.value();
             let project = conn["projectId"].as_str().ok_or_else(unexpected)?;
             let region = conn["location"].as_str().ok_or_else(unexpected)?;
@@ -113,7 +122,6 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 "projects/{project}/locations/{region}/publishers/google/models/{}",
                 s.model.id
             );
-            let operation = detail["operation"].as_str().ok_or_else(unexpected)?;
             if operation != format!("{prefix}/operations/{id}") {
                 return Err(unexpected());
             }

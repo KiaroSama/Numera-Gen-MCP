@@ -403,16 +403,40 @@ impl Store {
             .optional()
             .ok()??;
         let v = Value::parse_with_limit(&raw, 128 * 1024 * 1024).ok()?;
-        let model = v["model"].as_str().unwrap_or("").to_owned();
-        let connection = v["connection"].as_str().unwrap_or("").to_owned();
-        let cost = v["cost"]["cost_usd"]
+        let model = v["model"]
+            .as_str()
+            .or_else(|| v["requested_model"].as_str())
+            .or_else(|| v["effective"]["model"].as_str())
+            .or_else(|| v["route"]["model"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        let connection = v["connection"]
+            .as_str()
+            .or_else(|| v["effective"]["connection"].as_str())
+            .or_else(|| v["route"]["connection"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        let mut cost = v["cost"]["cost_usd"]
             .as_f64()
             .or_else(|| v["cost_usd"].as_f64());
-        let cost_source = v["cost"]["source"]
+        let mut cost_source = v["cost"]["source"]
             .as_str()
             .or_else(|| v["cost_source"].as_str())
             .unwrap_or("")
             .to_owned();
+        if cost.is_none() && !model.is_empty() {
+            let est = crate::router::usage::estimate_cost(
+                crate::router::usage::lookup_catalog_model(&model),
+                &model,
+                &serde_json::json!({}),
+            );
+            if let Some(usd) = est.estimated_usd {
+                cost = Some(usd);
+                if cost_source.is_empty() {
+                    cost_source = est.source.to_owned();
+                }
+            }
+        }
         Some((model, connection, cost, cost_source))
     }
 
@@ -515,12 +539,19 @@ impl Store {
                     && let Ok(r) = Value::parse_with_limit(&raw_r, 128 * 1024 * 1024)
                 {
                     if out.get("model").is_none()
-                        && let Some(m) = r["model"].as_str()
+                        && let Some(m) = r["model"]
+                            .as_str()
+                            .or_else(|| r["requested_model"].as_str())
+                            .or_else(|| r["effective"]["model"].as_str())
+                            .or_else(|| r["route"]["model"].as_str())
                     {
                         out["model"] = json!(m);
                     }
                     if out.get("connection").is_none()
-                        && let Some(c) = r["connection"].as_str()
+                        && let Some(c) = r["connection"]
+                            .as_str()
+                            .or_else(|| r["effective"]["connection"].as_str())
+                            .or_else(|| r["route"]["connection"].as_str())
                     {
                         out["connection"] = json!(c);
                     }
@@ -537,6 +568,21 @@ impl Store {
                             .or_else(|| r["cost_source"].as_str())
                     {
                         out["cost_source"] = json!(src);
+                    }
+                    if out.get("cost_usd").is_none()
+                        && let Some(m) = out["model"].as_str()
+                    {
+                        let est = crate::router::usage::estimate_cost(
+                            crate::router::usage::lookup_catalog_model(m),
+                            m,
+                            &serde_json::json!({}),
+                        );
+                        if let Some(usd) = est.estimated_usd {
+                            out["cost_usd"] = json!(usd);
+                            if out.get("cost_source").is_none() {
+                                out["cost_source"] = json!(est.source);
+                            }
+                        }
                     }
                 }
                 Ok(out)
@@ -595,5 +641,65 @@ impl Store {
                 "Continuation scope does not match the selected connection/account/model.",
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_meta {
+    use super::*;
+
+    #[test]
+    fn receipt_meta_resolves_nested_model_and_fallback_cost() {
+        let dir = std::env::temp_dir().join(format!("numera-store-meta-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir).unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO requests(id,fingerprint,identity,receipt,owner,lease,cancel,generation,reservation) VALUES(?,?,?,?,?,?,?,?,?)",
+                params![
+                    "r1",
+                    "h1",
+                    "id1",
+                    serde_json::json!({
+                        "request_id": "r1",
+                        "requested_model": "gpt-image-2",
+                        "effective": { "connection": "openai-main" }
+                    })
+                    .to_string(),
+                    Option::<String>::None,
+                    Option::<i64>::None,
+                    0i64,
+                    1i64,
+                    0i64
+                ],
+            )
+            .unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO outputs(id,request_id,metadata) VALUES(?,?,?)",
+                params![
+                    "o1",
+                    "r1",
+                    serde_json::json!({
+                        "output_id": "o1",
+                        "request_id": "r1",
+                        "path": r"\\?\G:\out\test.png"
+                    })
+                    .to_string()
+                ],
+            )
+            .unwrap();
+        let (model, conn, _cost, _src) = store.receipt_meta_for_request("r1").unwrap();
+        assert_eq!(model, "gpt-image-2");
+        assert_eq!(conn, "openai-main");
+        assert!(store.receipt_meta_for_request("missing").is_none());
+        let enriched = store.list_outputs_enriched(0, 10).unwrap();
+        assert_eq!(enriched.len(), 1);
+        assert_eq!(enriched[0]["model"], "gpt-image-2");
+        assert_eq!(enriched[0]["connection"], "openai-main");
+        assert!(!enriched[0]["path"].as_str().unwrap().starts_with(r"\\?\"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

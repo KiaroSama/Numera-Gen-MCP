@@ -150,7 +150,7 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
         .filter(|m| {
             provider.is_none_or(|p| p == m.provider)
                 && m.modes.contains(&mode)
-                && matches!(m.availability(), "api" | "local_workflow")
+                && matches!(m.availability(), "api" | "local_workflow" | "gflow")
         })
         .filter(|m| {
             conn.is_none_or(|v| {
@@ -165,7 +165,7 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
     if row.is_some_and(|m| !m.modes.contains(&mode)) {
         warnings.push("This model does not accept the proposed mode. Choose a matching route.");
     }
-    if row.is_some_and(|m| !matches!(m.availability(), "api" | "local_workflow")) {
+    if row.is_some_and(|m| !matches!(m.availability(), "api" | "local_workflow" | "gflow")) {
         warnings.push("Open the provider page. This entry cannot submit a job.");
     }
     if let (Some(c), Some(name)) = (conn, selected)

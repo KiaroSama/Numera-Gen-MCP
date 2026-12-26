@@ -7,7 +7,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CHECKED: &str = "2026-12-26";
+pub const CHECKED: &str = "2026-12-27";
 
 #[derive(Debug, Clone)]
 pub struct ProviderSummary {
@@ -182,6 +182,7 @@ pub struct Catalog {
     summaries: HashMap<String, ProviderSummary>,
     by_exact_id: HashMap<String, (String, String)>,
     by_tail_lower: HashMap<String, (String, String)>,
+    search_keys: Vec<(String, String, String)>,
 }
 
 impl Catalog {
@@ -212,6 +213,7 @@ impl Catalog {
         }
         for (prefix, source) in [
             ("", include_str!("catalog/studio.jsonl")),
+            ("", include_str!("catalog/studio_extended.jsonl")),
             ("fal", include_str!("catalog/fal.jsonl")),
             ("venice", include_str!("catalog/venice.jsonl")),
             ("openrouter", include_str!("catalog/openrouter.jsonl")),
@@ -235,8 +237,9 @@ impl Catalog {
         }
         // Precompute O(1) lookup indices and true max-resolution ProviderSummaries once at startup.
         let mut summaries = HashMap::with_capacity(providers.len());
-        let mut by_exact_id = HashMap::with_capacity(1200);
-        let mut by_tail_lower = HashMap::with_capacity(1200);
+        let mut by_exact_id = HashMap::with_capacity(1600);
+        let mut by_tail_lower = HashMap::with_capacity(1600);
+        let mut search_keys = Vec::with_capacity(1600);
         for provider in &providers {
             let mut outputs = BTreeSet::new();
             let mut best_tier: Option<(u32, String)> = None;
@@ -247,6 +250,16 @@ impl Catalog {
             if let Some(group) = models.get(&provider.id) {
                 for model in group.values() {
                     count += 1;
+                    search_keys.push((
+                        provider.id.clone(),
+                        model.id.clone(),
+                        format!(
+                            "{} {} {}",
+                            provider.id,
+                            model.id.to_ascii_lowercase(),
+                            model.name.to_ascii_lowercase()
+                        ),
+                    ));
                     for out in model.outputs() {
                         outputs.insert(out.to_owned());
                     }
@@ -295,6 +308,7 @@ impl Catalog {
             summaries,
             by_exact_id,
             by_tail_lower,
+            search_keys,
         })
     }
 
@@ -364,20 +378,21 @@ impl Catalog {
             self.provider(id)?;
         }
         let mut matched: Vec<&Model> = self
-            .all()
+            .search_keys
+            .iter()
+            .filter(|(p, id, key)| {
+                provider.is_none_or(|want| want == p)
+                    && model.is_none_or(|want| want == id)
+                    && (query.is_empty() || key.contains(&query))
+            })
+            .filter_map(|(p, id, _)| self.models.get(p).and_then(|g| g.get(id)))
             .filter(|m| {
-                provider.is_none_or(|id| id == m.provider)
-                    && model.is_none_or(|id| id == m.id)
-                    && mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
+                mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
                     && (!available_only
                         || matches!(
                             m.availability(),
                             "api" | "cookie" | "local_workflow" | "gflow"
                         ))
-                    && (query.is_empty()
-                        || m.id.to_lowercase().contains(&query)
-                        || m.name.to_lowercase().contains(&query)
-                        || m.provider.contains(&query))
             })
             .collect();
         match sort {
