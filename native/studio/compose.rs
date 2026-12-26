@@ -262,7 +262,7 @@ impl Studio {
                                     }
                                 }
                             }
-                            label{"Prompt" textarea name="prompt" rows="5" dir="auto" placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
+                            label{"Prompt" textarea name="prompt" rows="5" dir="auto" required placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
                             (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
                             (full_controls(row, active_tab, q))
                             (form_sources(row,q))

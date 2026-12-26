@@ -162,14 +162,21 @@ async fn studio(
     let logger = app.logger.clone();
     let studio = numera_gen_mcp::studio::Studio::new(app, port)?;
     let entry = studio.entry();
-    // The one-use URL goes to the initiating terminal. It never enters file logs.
-    writeln!(std::io::stdout().lock(), "{entry}").map_err(|_| NumeraError::runtime())?;
-    if std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
+    // Print a real OSC-8 Ctrl+Click hyperlink in interactive terminals without exposing a bare root URL trap.
+    let is_tty = std::io::stdout().is_terminal();
+    let use_color = is_tty && std::env::var_os("NO_COLOR").is_none();
+    if use_color {
         let _ = writeln!(
             std::io::stdout().lock(),
-            "\x1b[38;2;229;172;130m\x1b[1mNumera Gen {}\x1b[0m \x1b[32mStudio ready\x1b[0m on \x1b[36mhttp://127.0.0.1:{port}\x1b[0m \x1b[2m— Press Ctrl+C to stop\x1b[0m",
+            "\x1b]8;;{entry}\x1b\\{entry}\x1b]8;;\x1b\\"
+        );
+        let _ = writeln!(
+            std::io::stdout().lock(),
+            "\x1b[38;2;229;172;130m\x1b[1mNumera Gen {}\x1b[0m \x1b[32mStudio ready\x1b[0m — Ctrl+Click to open: \x1b]8;;{entry}\x1b\\\x1b[36mOpen Studio (127.0.0.1:{port})\x1b[0m\x1b]8;;\x1b\\ \x1b[2m— Press Ctrl+C to stop\x1b[0m",
             env!("CARGO_PKG_VERSION")
         );
+    } else {
+        writeln!(std::io::stdout().lock(), "{entry}").map_err(|_| NumeraError::runtime())?;
     }
     std::io::stdout()
         .flush()
@@ -310,10 +317,15 @@ fn main() {
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "help")) {
         println!(
-            "Numera Gen 2.3\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open, --no-browser)\n  usage            Inspect costs, balances, and budget caps (--balance, --set-daily N, --set-monthly N, --enforce true|false)\n  gif              Build an animated GIF from Library images (--outputs id1,id2 | --spritesheet id --cols N --rows N, --fps N, --loop N, --width N)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file."
+            "Numera Gen {}\nUsage: Numera-Gen COMMAND [OPTIONS]\n  studio           Open the local browser workspace (default port 22500; --port N, --open, --no-open, --no-browser)\n  usage            Inspect costs, balances, and budget caps (--balance, --set-daily N, --set-monthly N, --enforce true|false)\n  gif              Build an animated GIF from Library images (--outputs id1,id2 | --spritesheet id --cols N --rows N, --fps N, --loop N, --width N)\n  gflow            Manage optional Google Flow CLI (status | install | update | login | models)\n  bridge           Serve MCP over stdio\n  http             Serve MCP on 127.0.0.1 at /mcp\n  call TOOL        Read a JSON object from stdin\n  readiness        Check configuration and MCP startup\n  cloudflare-relay Deploy or check a Cloudflare Worker relay (deploy | check)\n  menu             Manage local HTTP settings\n  register         Update a selected client's MCP entry\n  setup ACTION --root ABSOLUTE_ROOT [--dry-run] [OPTIONS]\n  protect-secret --path ABSOLUTE_FILE [--dry-run]\n  identity inspect|create|check --root ABSOLUTE_ROOT [OPTIONS]\n  bounded WALL_MS IDLE_MS --exec PROGRAM [ARGS...]\n  --version | --logo | --help\nUse --config ABSOLUTE_PATH or NUMERA_CONFIG to select a router file.",
+            env!("CARGO_PKG_VERSION")
         );
         return;
     }
+    let is_subcommand = matches!(
+        args.first().map(String::as_str),
+        Some("call" | "gif" | "usage" | "gflow" | "cloudflare-relay" | "register")
+    );
     let outcome = (|| {
         let executable = std::env::current_exe().map_err(|_| NumeraError::runtime())?;
         let root = installation_root(&executable)?;
@@ -359,6 +371,11 @@ fn main() {
                 &env,
                 &runtime,
             ))?;
+            println!("{output}");
+            return Ok(());
+        }
+        if args.first().is_some_and(|s| s == "gflow") {
+            let output = executor.block_on(numera_gen_mcp::cli::gflow::run(&args[1..], &root))?;
             println!("{output}");
             return Ok(());
         }
@@ -418,9 +435,14 @@ fn main() {
         executor.block_on(bridge(args, root, env, runtime))
     })();
     if let Err(error) = outcome {
+        let msg = if is_subcommand {
+            "Command failed."
+        } else {
+            "Server cannot start."
+        };
         eprintln!(
             "{}",
-            json!({"level":"ERROR","component":"startup","message":"Server cannot start.","error":error})
+            json!({"level":"ERROR","component":"startup","message":msg,"error":error})
         );
         std::process::exit(if error.code == "readiness_blocked" {
             2

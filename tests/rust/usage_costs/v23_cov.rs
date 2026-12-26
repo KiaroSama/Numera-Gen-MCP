@@ -254,7 +254,12 @@ async fn v23_studio_gif_compatible_providers_and_import_models_flow() {
         .to_str()
         .unwrap()
         .to_owned();
-    let prefix = format!("http://127.0.0.1:{port}{}", loc.trim_end_matches("create"));
+    let prefix = format!(
+        "http://127.0.0.1:{port}{}",
+        loc.rsplit_once('/')
+            .map(|(base, _)| format!("{base}/"))
+            .unwrap()
+    );
     let origin = format!("http://127.0.0.1:{port}");
 
     // Check GET routes: providers, providers/gw, providers/google, providers/missing, library?id=, library?tab=gif

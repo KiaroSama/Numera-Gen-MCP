@@ -3,7 +3,7 @@
 Signed native Windows archives (`x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`) ship the
 single binary `bin/Numera-Gen.exe` plus `Install-NumeraGenCommand.ps1` and `Run.ps1`. Download the
 matching archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.4.0), verify the checksum,
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.5.0), verify the checksum,
 and extract into a writable folder.
 
 ## Installing the `numeragen` command (PowerShell 7+)

@@ -7,7 +7,7 @@ use std::{
     sync::OnceLock,
 };
 
-pub const CHECKED: &str = "2026-12-24";
+pub const CHECKED: &str = "2026-12-26";
 
 #[derive(Debug, Clone)]
 pub struct ProviderSummary {
@@ -128,6 +128,7 @@ impl Model {
             "catalog" => "needs_contract",
             "offline" => "unavailable",
             "cookie" => "cookie",
+            "gflow" => "gflow",
             "manual" => "website",
             "comfy" => "local_workflow",
             _ => "api",
@@ -135,7 +136,10 @@ impl Model {
     }
 
     pub fn require(&self, mode: &str) -> Result<()> {
-        if !matches!(self.availability(), "api" | "cookie" | "local_workflow") {
+        if !matches!(
+            self.availability(),
+            "api" | "cookie" | "local_workflow" | "gflow"
+        ) {
             return Err(NumeraError::new(
                 "manual_step",
                 "Open the provider instructions. This route has no active submission contract.",
@@ -366,7 +370,10 @@ impl Catalog {
                     && model.is_none_or(|id| id == m.id)
                     && mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
                     && (!available_only
-                        || matches!(m.availability(), "api" | "cookie" | "local_workflow"))
+                        || matches!(
+                            m.availability(),
+                            "api" | "cookie" | "local_workflow" | "gflow"
+                        ))
                     && (query.is_empty()
                         || m.id.to_lowercase().contains(&query)
                         || m.name.to_lowercase().contains(&query)
@@ -604,7 +611,7 @@ mod tests {
         assert!(cat.find_any("openai/gpt-image-2").is_some());
         assert!(cat.find_any("gpt-image-2").is_some());
         assert!(cat.find_any("nonexistent-model-xyz").is_none());
-        assert_eq!(cat.providers.len(), 44);
+        assert_eq!(cat.providers.len(), 45);
         assert!(cat.provider("custom").is_err());
         assert_eq!(
             cat.summary("comfyui").and_then(|s| s.max_tier.as_deref()),

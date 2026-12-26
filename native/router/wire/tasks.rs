@@ -127,7 +127,9 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 .await;
         }
         "pixai-image" | "pixai-video" => format!("task/{id}"),
-        "meta-video" | "openrouter-video" | "grok-edit" | "grok-video" => format!("videos/{id}"),
+        "meta-video" | "relay-video" | "openrouter-video" | "grok-edit" | "grok-video" => {
+            format!("videos/{id}")
+        }
         "meshy" | "tripo" | "runway" => format!("tasks/{id}"),
         "replicate" => format!("predictions/{id}"),
         "civitai" => format!("consumer/workflows/{id}"),
@@ -185,7 +187,7 @@ fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> 
 async fn authenticated(s: &Session<'_>, id: &str, obj: &Value) -> Result<Outcome> {
     let kind = output(s.model)?;
     let mut artifacts = vec![];
-    if s.model.engine == "meta-video" {
+    if matches!(s.model.engine.as_str(), "meta-video" | "relay-video") {
         let response = s.get(&format!("videos/{id}/content")).await?;
         artifacts.push(bytes(kind, &response.bytes)?);
     } else if s.model.engine == "openrouter-video" {
@@ -344,7 +346,7 @@ pub async fn poll(
     }
     if matches!(
         row.engine.as_str(),
-        "meta-video" | "openrouter-video" | "surplus-video" | "surplus-music"
+        "meta-video" | "relay-video" | "openrouter-video" | "surplus-video" | "surplus-music"
     ) {
         return authenticated(&session, id, obj).await;
     }

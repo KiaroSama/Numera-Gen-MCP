@@ -2,7 +2,7 @@
 
 Signed native Linux archives (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`) ship the
 single binary `bin/Numera-Gen` plus the POSIX launcher `run.sh`. Download the matching archive and
-`.sha256` sidecar from [Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.4.0),
+`.sha256` sidecar from [Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.5.0),
 verify the checksum, and extract into a writable folder.
 
 No Node, Python, or Rust installation is required to run `bin/Numera-Gen` (only the optional

@@ -1,9 +1,8 @@
 # Provider Brand Icons
 
-Standalone vector marks bundled for Numera Gen Studio (`GET /provider-icon/<id>.svg`).
+Embedded authentic brand icons for all 45 Numera Gen MCP catalog providers plus Cloudflare Relay (`GET /provider-icon/<id>.<ext>`).
 
-- Vector marks for `adobe`, `bfl`, `civitai`, `civitai-red`, `flow`, `ideogram`, `kling`, `lovart`, `meshy`, `midjourney`, `novelai`, `stability`, `tripo`, `venice`, and `vertex` are extracted from `@lobehub/icons` (MIT License) with contrast-safe tints for dark icon tiles.
-- Vector marks for `cloudflare`, `comfyui`, `deepinfra`, `elevenlabs`, `fal`, `google`, `huggingface`, `meta`, `openai`, `openrouter`, `replicate`, `runway`, and `xai` are copied from OmniRoute's `public/providers/` icon set (MIT License), normalized without fixed width/height attributes.
-- Geometric marks for `custom`, `higgsfield`, `pixai`, `surplus`, and `uncensored` are original Numera Gen Studio SVGs.
-
-All files are static XML SVGs with zero scripts or external references. Trademarks belong to their respective owners and are used solely to identify supported provider connections.
+- Official favicons, PNG marks, and SVGs for 44 of 45 providers were fetched from the providers' own sites or official source repositories (including `civitai/civitai` for `civitai-red.png`, `Comfy-Org/ComfyUI_frontend` for `comfyui.png`, `relay-fast.svg`, `vidu.svg`, `fireworks.svg`, `huggingface.svg`, `openai.svg`, and theme-paired `luma-{dark,light}.png` / `runway-{dark,light}.png`).
+- `midjourney.svg` retains the authentic sailboat mark from `@lobehub/icons` (MIT License) because automated download from `midjourney.com` returns HTTP `403`.
+- `cloudflare.svg` is copied from OmniRoute's `public/providers/` icon set (MIT License).
+- All raster icons are optimized PNGs (max `128×128` RGBA) preserving original brand colors with zero destructive monochrome inversion; all SVGs contain zero scripts or external references. Trademarks belong to their respective owners.

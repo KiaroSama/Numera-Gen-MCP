@@ -1,4 +1,4 @@
-# Numera Gen
+<h1 align="center">Numera Gen MCP</h1>
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.4.0](https://img.shields.io/badge/release-v2.4.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.4.0)
+[![Release v2.5.0](https://img.shields.io/badge/release-v2.5.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.5.0)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -18,7 +18,7 @@
 [![Media formats: PNG, JPEG, WebP and GIF images, MP4 video, WAV audio and GLB 3D](https://img.shields.io/badge/media%20formats-PNG%20JPEG%20WebP%20GIF%20%C2%B7%20MP4%20%C2%B7%20WAV%20%C2%B7%20GLB-65a30d?style=flat-square)](#media-formats-and-modes)
 [![Image and video modes: text to image, image to image edit and mask, text to video, image to video, video to video and video to audio](https://img.shields.io/badge/image%20%26%20video%20modes-text%E2%86%92image%20%C2%B7%20image%E2%86%92image%20%28edit%2C%20mask%29%20%C2%B7%20text%E2%86%92video%20%C2%B7%20image%E2%86%92video%20%C2%B7%20video%E2%86%92video%20%C2%B7%20video%E2%86%92audio-3068b7?style=flat-square)](#media-formats-and-modes)
 [![Audio and 3D modes: text to audio, audio to audio, video to audio, text to 3D, image to 3D and 3D to 3D](https://img.shields.io/badge/audio%20%26%203D%20modes-text%E2%86%92audio%20%C2%B7%20audio%E2%86%92audio%20%C2%B7%20video%E2%86%92audio%20%C2%B7%20text%E2%86%923D%20%C2%B7%20image%E2%86%923D%20%C2%B7%203D%E2%86%923D-475569?style=flat-square)](#media-formats-and-modes)
-[![44 providers and 20 MCP tools](https://img.shields.io/badge/catalog-44%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
+[![45 providers and 20 MCP tools](https://img.shields.io/badge/catalog-45%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
@@ -29,12 +29,13 @@ server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on W
 and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
 files, or falling back to a different model.
 
-## What changed in 2.4.0
+## What changed in 2.5.0
 
-- **Full OmniRoute-parity Studio UI:** bottom-left `v2.4.0` sidebar footer, theme-aware brand icon containers across all 44 providers (no black boxes; monochrome marks invert cleanly in dark mode), button-based theme toggle with zero hover link previews, and no cryptic `API ready` labels.
-- **100% connectable providers (44 total):** removed the dead `Custom provider` card (keeping OpenAI/Anthropic-Compatible gateways in their own modal), removed ComfyUI’s fake resolution cap (`Unlimited`), wired encrypted browser `Cookie` session auth for `Google Flow`, `Civitai.red`, `Lovart`, `Midjourney · Niji`, and `Udio`, and added 13 media providers (`Recraft`, `Luma`, `MiniMax · Hailuo`, `Suno`, `Udio`, `Topaz Labs`, `Together AI`, `Fireworks AI`, `Nebius`, `Pollinations`, `Qwen · Wan`, `Pika`, `Vidu`).
-- **Catalog sorting, model testing, Usage & Costs, Library:** 7-option Model Catalog sort dropdown, inline search/copy/non-billing **Test** button on every model row, Usage & Costs time-range pills (`24h`/`7d`/`30d`/`90d`/`All`/`Custom`), daily spend bar chart, per-model/per-provider breakdowns with `CSV`/`JSON` export, UNC-stripped copyable Library paths with model/cost metadata, and confirmed file deletion.
-- **Zero tracked `.js`:** `build.rs` compiles `native/studio/client/studio.ts` directly into `$OUT_DIR/studio.js` at build time; Spec Kit’s Markdown section engine now runs in pure Rust inside `tooling/`.
+- **Official provider icons (45 + Cloudflare):** replaced monochrome-washed and placeholder marks with authentic official assets from each provider's site or source repo, including theme-paired marks for `Luma` and `Runway`. (`Midjourney` keeps the MIT `@lobehub/icons` sailboat vector because `midjourney.com` returns `403` to automated downloads.)
+- **Relay Fast (`relay-fast`, provider #45):** added 45 verified media models (`16` image, `22` video, `7` speech) with keepalive-whitespace / HTTP-200 JSON error handling and raw audio output support.
+- **Official Civitai.red + `civitai-gen` skill:** switched `civitai-red` from web cookies to official `CIVITAI_API_KEY` (`Authorization: Bearer`) and `CIVITAI_BASE_URL=https://civitai.red`, plus added `skills/civitai-gen/` (pure Markdown, zero `.mjs`/`.js`).
+- **Optional Google Flow (`ffroliva/gflow-cli`):** added as a Git submodule at `integrations/gflow-cli` with opt-in `Numera-Gen gflow status|install|update|login|models` and Studio controls (never required unless you use Google Flow).
+- **Studio entry link, Help & Donate, and live polish:** fixed `/open/<token>` prefetch burn and `localhost` handling, added OSC-8 Ctrl+Click links in interactive terminals, enlarged the sidebar logo to `54×54`, added **Help & Support** (`/help`) with clickable GitHub link and 8 Donate wallet copy buttons, added `>= 2` character live **Search providers** filtering, fixed `1:1` lightbox zoom, and resolved 36 findings from our 60-minute `v2.4.0` QA audit.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -90,7 +91,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.4.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.5.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -165,7 +166,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.4.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.5.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,
@@ -179,7 +180,7 @@ Every paid request binds a caller-supplied `request_id`, persists intent to SQLi
 and never retries ambiguous upstream submissions. Read-only `check_route` probes never trigger
 billing.
 
-## 44 provider profiles & creative handoffs
+## 45 provider profiles & creative handoffs
 
 The packaged catalog (`native/router/catalog/providers.json`) covers image, video, audio,
 soundtrack, and 3D routes without a chatbot catalog, preserving provider-specific limits (such as

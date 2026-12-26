@@ -27,8 +27,8 @@
     "name": "Civitai.red",
     "docs": "https://developer.civitai.com/orchestration/guide/",
     "base": "https://orchestration.civitai.com/v2",
-    "credential": "cookie",
-    "note": "Connect with a Civitai.red browser Cookie header (for mature browsing) or a Civitai API token."
+    "credential": "bearer",
+    "note": "Official Civitai API key (CIVITAI_API_KEY) with CIVITAI_BASE_URL=https://civitai.red. No browser cookies needed."
   },
   {
     "id": "comfyui",
@@ -72,14 +72,6 @@
     "probe": "models"
   },
   {
-    "id": "google",
-    "name": "Google Gemini",
-    "docs": "https://ai.google.dev/gemini-api/docs/image-generation",
-    "base": "https://generativelanguage.googleapis.com/v1beta",
-    "credential": "x-goog-api-key",
-    "probe": "models"
-  },
-  {
     "id": "vertex",
     "name": "Google Cloud Vertex AI",
     "docs": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/generate-videos-from-text",
@@ -90,10 +82,18 @@
   {
     "id": "flow",
     "name": "Google Flow",
-    "docs": "https://labs.google/fx/tools/flow",
+    "docs": "https://github.com/ffroliva/gflow-cli",
     "base": "https://labs.google/fx/api",
-    "credential": "cookie",
-    "note": "Paste your signed-in Flow browser Cookie header. Official Veo API requests use Vertex AI."
+    "credential": "gflow",
+    "note": "Optional ffroliva/gflow-cli integration (install only if you use Google Flow). Uses gflow auth login --browser chrome and supports one-click updates."
+  },
+  {
+    "id": "google",
+    "name": "Google Gemini",
+    "docs": "https://ai.google.dev/gemini-api/docs/image-generation",
+    "base": "https://generativelanguage.googleapis.com/v1beta",
+    "credential": "x-goog-api-key",
+    "probe": "models"
   },
   {
     "id": "higgsfield",
@@ -246,6 +246,15 @@
     "base": "https://external.api.recraft.ai/v1",
     "credential": "bearer",
     "note": "OpenAI-compatible raster and SVG vector image generation."
+  },
+  {
+    "id": "relay-fast",
+    "name": "Relay Fast",
+    "docs": "https://relay.fast/docs",
+    "base": "https://relay.fast/v1",
+    "credential": "bearer",
+    "probe": "models",
+    "note": "OpenAI-compatible image, video, and speech API. Reserve base: https://direct.relay-fast.com/v1 · Russia base: https://ru.relay-fast.com/v1"
   },
   {
     "id": "replicate",

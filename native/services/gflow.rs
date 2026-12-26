@@ -1,0 +1,420 @@
+//! Optional bridge to `ffroliva/gflow-cli` (`https://github.com/ffroliva/gflow-cli`).
+//! Users who do not need Google Flow never have to install or run it.
+use crate::error::{NumeraError, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+pub const REPO_URL: &str = "https://github.com/ffroliva/gflow-cli";
+pub const LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/ffroliva/gflow-cli/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Status {
+    pub installed: bool,
+    pub binary_path: Option<String>,
+    pub version: Option<String>,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub authenticated: bool,
+    pub auth_detail: String,
+    pub credits: Option<String>,
+    pub submodule_present: bool,
+    pub uv_available: bool,
+}
+
+fn find_program(names: &[&str]) -> Option<String> {
+    for name in names {
+        let mut cmd = Command::new(name);
+        cmd.arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if cmd.output().is_ok_and(|o| o.status.success()) {
+            return Some((*name).to_owned());
+        }
+    }
+    None
+}
+
+fn run_capture(program: &str, args: &[&str]) -> Result<std::process::Output> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd.output().map_err(|_| {
+        NumeraError::new(
+            "setup_required",
+            &format!(
+                "Could not run optional tool `{program}`. Install it only if you need Google Flow."
+            ),
+        )
+    })
+}
+
+fn parse_version(raw: &str) -> Option<String> {
+    raw.split_whitespace().find_map(|tok| {
+        let trimmed = tok
+            .trim_start_matches('v')
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+        (trimmed.contains('.') && trimmed.bytes().next().is_some_and(|b| b.is_ascii_digit()))
+            .then(|| trimmed.to_owned())
+    })
+}
+
+pub fn is_newer_semver(current: &str, latest: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.trim()
+            .trim_start_matches('v')
+            .split(['.', '-', '+'])
+            .take(3)
+            .filter_map(|p| p.parse::<u64>().ok())
+            .collect()
+    };
+    let a = parse(current);
+    let b = parse(latest);
+    for i in 0..3 {
+        let av = a.get(i).copied().unwrap_or(0);
+        let bv = b.get(i).copied().unwrap_or(0);
+        if bv != av {
+            return bv > av;
+        }
+    }
+    false
+}
+
+pub fn parse_release_json(body: &Value) -> Option<(String, Option<String>)> {
+    let tag = body["tag_name"]
+        .as_str()?
+        .trim_start_matches('v')
+        .to_owned();
+    let wheel = body["assets"].as_array().and_then(|assets| {
+        assets.iter().find_map(|a| {
+            let name = a["name"].as_str()?;
+            let url = a["browser_download_url"].as_str()?;
+            (name.ends_with(".whl") && url.starts_with("https://github.com/ffroliva/gflow-cli/"))
+                .then(|| url.to_owned())
+        })
+    });
+    Some((tag, wheel))
+}
+
+pub async fn fetch_latest_release_from(url: &str) -> Option<(String, Option<String>)> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent("Numera-Gen-MCP/2.5.0")
+        .build()
+        .ok()?;
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    parse_release_json(&body)
+}
+
+pub async fn fetch_latest_release() -> Option<(String, Option<String>)> {
+    fetch_latest_release_from(LATEST_RELEASE_API).await
+}
+
+pub fn interpret_auth_output(success: bool, stdout: &str, stderr: &str) -> (bool, String) {
+    let txt = format!("{} {}", stdout.trim(), stderr.trim())
+        .trim()
+        .to_owned();
+    let lower = txt.to_ascii_lowercase();
+    let ok = success && !lower.contains("not authenticated") && !lower.contains("not logged in");
+    let summary = if txt.is_empty() {
+        if ok {
+            "Authenticated".to_owned()
+        } else {
+            "Not signed in".to_owned()
+        }
+    } else {
+        txt.chars().take(240).collect()
+    };
+    (ok, summary)
+}
+
+pub fn install_args(update: bool, wheel_url: Option<&str>, submodule_dir: &Path) -> Vec<String> {
+    let args: Vec<String> = if update {
+        if let Some(url) = wheel_url {
+            vec!["tool", "install", "--force", url]
+        } else {
+            vec!["tool", "upgrade", "gflow-cli"]
+        }
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    } else if let Some(url) = wheel_url {
+        ["tool", "install", "--force", url]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    } else if submodule_dir.join("pyproject.toml").is_file() {
+        vec![
+            "tool".to_owned(),
+            "install".to_owned(),
+            "--force".to_owned(),
+            submodule_dir.to_string_lossy().into_owned(),
+        ]
+    } else {
+        ["tool", "install", "gflow-cli"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    args
+}
+
+pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
+    let submodule_present = root.join("integrations/gflow-cli/pyproject.toml").is_file();
+    let uv_available = find_program(&["uv"]).is_some();
+    let binary = find_program(&["gflow"]);
+    let Some(bin) = binary else {
+        return Status {
+            installed: false,
+            binary_path: None,
+            version: None,
+            latest_version,
+            update_available: false,
+            authenticated: false,
+            auth_detail: "Optional gflow-cli is not installed.".to_owned(),
+            credits: None,
+            submodule_present,
+            uv_available,
+        };
+    };
+    let version = run_capture(&bin, &["--version"])
+        .ok()
+        .and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)));
+    let update_available = match (&version, &latest_version) {
+        (Some(cur), Some(lat)) => is_newer_semver(cur, lat),
+        _ => false,
+    };
+    let (authenticated, auth_detail) = match run_capture(&bin, &["auth", "status"]) {
+        Ok(o) => interpret_auth_output(
+            o.status.success(),
+            &String::from_utf8_lossy(&o.stdout),
+            &String::from_utf8_lossy(&o.stderr),
+        ),
+        Err(_) => (false, "Could not read gflow auth status.".to_owned()),
+    };
+    let credits = if authenticated {
+        run_capture(&bin, &["credits", "user"]).ok().and_then(|o| {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+            (!s.is_empty() && o.status.success()).then(|| s.chars().take(120).collect())
+        })
+    } else {
+        None
+    };
+    Status {
+        installed: true,
+        binary_path: Some(bin),
+        version,
+        latest_version,
+        update_available,
+        authenticated,
+        auth_detail,
+        credits,
+        submodule_present,
+        uv_available,
+    }
+}
+
+pub async fn status(root: &Path, check_latest: bool) -> Status {
+    let latest = if check_latest {
+        fetch_latest_release().await.map(|(tag, _)| tag)
+    } else {
+        None
+    };
+    status_local(root, latest)
+}
+
+pub async fn install_or_update(root: &Path, update: bool) -> Result<Value> {
+    let Some(uv) = find_program(&["uv"]) else {
+        return Err(NumeraError::new(
+            "setup_required",
+            "Install `uv` first (https://docs.astral.sh/uv/), then run `Numera-Gen gflow install`.",
+        ));
+    };
+    let latest = fetch_latest_release().await;
+    let submodule = root.join("integrations/gflow-cli");
+    let wheel_url = latest.as_ref().and_then(|(_, w)| w.as_deref());
+    let args = install_args(update, wheel_url, &submodule);
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run_capture(&uv, &arg_refs)?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let msg: String = stderr.trim().chars().take(240).collect();
+        let text = if msg.is_empty() {
+            "gflow-cli installation failed.".to_owned()
+        } else {
+            format!("gflow-cli installation failed: {msg}")
+        };
+        return Err(NumeraError::new("runtime_error", &text));
+    }
+    let st = status_local(root, latest.map(|(t, _)| t));
+    Ok(json!({
+        "action": if update { "update" } else { "install" },
+        "installed": st.installed,
+        "version": st.version,
+        "latest_version": st.latest_version,
+        "next_step": "Run `Numera-Gen gflow login` (runs `gflow auth login --browser chrome`) to sign in to Google Flow."
+    }))
+}
+
+pub fn login_command() -> &'static str {
+    "gflow auth login --browser chrome"
+}
+
+pub fn run_login() -> Result<Value> {
+    let Some(bin) = find_program(&["gflow"]) else {
+        return Err(NumeraError::new(
+            "setup_required",
+            "Optional gflow-cli is not installed. Run `Numera-Gen gflow install` first.",
+        ));
+    };
+    let status = Command::new(&bin)
+        .args(["auth", "login", "--browser", "chrome"])
+        .status()
+        .map_err(|_| NumeraError::runtime())?;
+    Ok(json!({
+        "command": login_command(),
+        "ok": status.success(),
+        "exit_code": status.code()
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_and_version_parser_work() {
+        assert_eq!(parse_version("gflow 0.123.0"), Some("0.123.0".to_owned()));
+        assert_eq!(parse_version("v0.122.4\n"), Some("0.122.4".to_owned()));
+        assert_eq!(parse_version("no version"), None);
+        assert!(is_newer_semver("0.122.0", "0.123.0"));
+        assert!(is_newer_semver("0.123.0", "v0.124.1"));
+        assert!(!is_newer_semver("0.123.0", "0.123.0"));
+        assert!(!is_newer_semver("0.124.0", "0.123.9"));
+        assert_eq!(login_command(), "gflow auth login --browser chrome");
+    }
+
+    #[test]
+    fn release_auth_and_install_helpers_cover_branches() {
+        let valid = json!({
+            "tag_name": "v0.123.0",
+            "assets": [
+                {"name": "checksums.txt", "browser_download_url": "https://github.com/ffroliva/gflow-cli/releases/download/v0.123.0/checksums.txt"},
+                {"name": "gflow.whl", "browser_download_url": "https://evil.example/gflow.whl"},
+                {"name": "gflow-0.123.0-py3-none-any.whl", "browser_download_url": "https://github.com/ffroliva/gflow-cli/releases/download/v0.123.0/gflow-0.123.0-py3-none-any.whl"}
+            ]
+        });
+        assert_eq!(
+            parse_release_json(&valid),
+            Some((
+                "0.123.0".to_owned(),
+                Some("https://github.com/ffroliva/gflow-cli/releases/download/v0.123.0/gflow-0.123.0-py3-none-any.whl".to_owned())
+            ))
+        );
+        assert_eq!(
+            parse_release_json(&json!({"tag_name": "v1.0.0"})),
+            Some(("1.0.0".to_owned(), None))
+        );
+        assert_eq!(parse_release_json(&json!({"assets": []})), None);
+
+        assert_eq!(
+            interpret_auth_output(true, "", ""),
+            (true, "Authenticated".to_owned())
+        );
+        assert_eq!(
+            interpret_auth_output(false, "", ""),
+            (false, "Not signed in".to_owned())
+        );
+        assert_eq!(
+            interpret_auth_output(true, "User not authenticated", ""),
+            (false, "User not authenticated".to_owned())
+        );
+        assert_eq!(
+            interpret_auth_output(true, "", "not logged in"),
+            (false, "not logged in".to_owned())
+        );
+        assert_eq!(
+            interpret_auth_output(true, "Signed in as user", ""),
+            (true, "Signed in as user".to_owned())
+        );
+
+        let wheel = "https://github.com/ffroliva/gflow-cli/releases/download/v1/g.whl";
+        let empty =
+            std::env::temp_dir().join(format!("numera-gflow-empty-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(
+            install_args(true, Some(wheel), &empty),
+            vec!["tool", "install", "--force", wheel]
+        );
+        assert_eq!(
+            install_args(true, None, &empty),
+            vec!["tool", "upgrade", "gflow-cli"]
+        );
+        assert_eq!(
+            install_args(false, Some(wheel), &empty),
+            vec!["tool", "install", "--force", wheel]
+        );
+        assert_eq!(
+            install_args(false, None, &empty),
+            vec!["tool", "install", "gflow-cli"]
+        );
+        let sub = empty.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("pyproject.toml"), "[project]\nname='gflow'\n").unwrap();
+        assert_eq!(
+            install_args(false, None, &sub),
+            vec![
+                "tool".to_owned(),
+                "install".to_owned(),
+                "--force".to_owned(),
+                sub.to_string_lossy().into_owned(),
+            ]
+        );
+        let st = status_local(&empty, Some("9.9.9".to_owned()));
+        assert!(!st.submodule_present);
+        assert_eq!(st.latest_version.as_deref(), Some("9.9.9"));
+        assert!(run_capture("numera-nonexistent-binary-xyz", &[]).is_err());
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    #[tokio::test]
+    async fn fetch_latest_release_from_handles_200_and_500() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            for (code, body) in [
+                ("200 OK", r#"{"tag_name":"v0.123.0","assets":[]}"#),
+                ("500 Internal Server Error", "{}"),
+            ] {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let url = format!("http://{addr}/releases/latest");
+        assert_eq!(
+            fetch_latest_release_from(&url).await,
+            Some(("0.123.0".to_owned(), None))
+        );
+        assert_eq!(fetch_latest_release_from(&url).await, None);
+        srv.await.unwrap();
+    }
+}

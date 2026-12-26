@@ -7,6 +7,7 @@ mod compose_controls;
 mod dashboard;
 mod forms;
 mod gallery;
+mod help;
 mod icons;
 mod pages;
 mod providers;
@@ -17,15 +18,15 @@ mod usage;
 
 tokio::task_local! {
     pub(super) static THEME: &'static str;
-    pub(super) static BASE_PREFIX: &'static str;
+    pub(super) static BASE_PREFIX: String;
 }
 
 pub(super) fn current_theme() -> &'static str {
     THEME.try_with(|t| *t).unwrap_or("dark")
 }
 
-pub(super) fn current_base() -> &'static str {
-    BASE_PREFIX.try_with(|b| *b).unwrap_or("")
+pub(super) fn current_base() -> String {
+    BASE_PREFIX.try_with(Clone::clone).unwrap_or_default()
 }
 
 use crate::{
@@ -74,6 +75,7 @@ fn same(left: &str, right: &str) -> bool {
 pub struct Studio {
     app: Arc<Application>,
     host: String,
+    localhost: String,
     prefix: String,
     open: String,
     entered: AtomicBool,
@@ -90,6 +92,7 @@ impl Studio {
         Ok(Self {
             app,
             host: format!("127.0.0.1:{port}"),
+            localhost: format!("localhost:{port}"),
             prefix: format!("/desk/{}/", Uuid::new_v4().simple()),
             open: format!("/open/{}", token()),
             entered: AtomicBool::new(false),
@@ -98,6 +101,28 @@ impl Studio {
             review: Mutex::new(HashMap::new()),
             uploads: tokio::sync::Semaphore::new(3),
         })
+    }
+
+    fn host_matches(&self, value: &str) -> bool {
+        value == self.host || value == self.localhost
+    }
+
+    fn origin_matches(&self, value: &str) -> bool {
+        value == format!("http://{}", self.host) || value == format!("http://{}", self.localhost)
+    }
+
+    fn is_prefetch(headers: &hyper::HeaderMap) -> bool {
+        headers
+            .get("sec-purpose")
+            .or_else(|| headers.get("purpose"))
+            .or_else(|| headers.get("x-purpose"))
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| {
+                let lower = v.to_ascii_lowercase();
+                lower.contains("prefetch")
+                    || lower.contains("preview")
+                    || lower.contains("prerender")
+            })
     }
 
     pub fn entry(&self) -> String {
@@ -188,18 +213,22 @@ impl Studio {
             items.next().is_none().then_some(first)
         };
         let path = req.uri().path();
-        if single(header::HOST) != Some(&self.host) || req.uri().authority().is_some() {
+        if !single(header::HOST).is_some_and(|h| self.host_matches(h))
+            || req.uri().authority().is_some()
+        {
             return Ok(forbidden());
         }
+        // Ignore speculative browser prefetch/HEAD so the session link is never disrupted.
+        if same(path, &self.open) && (req.method() == Method::HEAD || Self::is_prefetch(headers)) {
+            return Ok(empty(StatusCode::NO_CONTENT));
+        }
         if req.method() == Method::GET && same(path, &self.open) && req.uri().query().is_none() {
-            if self.entered.swap(true, Ordering::AcqRel) {
-                return Ok(forbidden());
-            }
+            self.entered.store(true, Ordering::Release);
             let mut reply = empty(StatusCode::SEE_OTHER);
             insert(
                 &mut reply,
                 header::LOCATION,
-                &format!("{}create", self.prefix),
+                &format!("{}home", self.prefix),
             )?;
             insert(
                 &mut reply,
@@ -211,11 +240,24 @@ impl Studio {
             )?;
             return Ok(reply);
         }
+        // If already signed in, redirect bare root or prefix without trailing slash to Overview.
+        if req.method() == Method::GET
+            && self.authorized(&req)
+            && (path == "/" || path == self.prefix.trim_end_matches('/'))
+        {
+            let mut reply = empty(StatusCode::SEE_OTHER);
+            insert(
+                &mut reply,
+                header::LOCATION,
+                &format!("{}home", self.prefix),
+            )?;
+            return Ok(reply);
+        }
         let Some(route) = path.strip_prefix(&self.prefix) else {
-            return Ok(forbidden());
+            return Ok(forbidden_html(req.method() == Method::GET));
         };
         if !self.authorized(&req) {
-            return Ok(forbidden());
+            return Ok(forbidden_html(req.method() == Method::GET));
         }
         let query = Form::query(req.uri().query().unwrap_or_default())?;
         let cookie_theme = req
@@ -260,8 +302,14 @@ impl Studio {
                     Bytes::from_static(b"{\"ok\":true}"),
                 ),
                 "logo.png" => binary("image/png", Bytes::from_static(crate::build_identity::LOGO)),
-                r if r.starts_with("provider-icon/") && r.ends_with(".svg") => {
-                    let id = &r["provider-icon/".len()..r.len() - ".svg".len()];
+                r if r.starts_with("provider-icon/")
+                    && (r.ends_with(".svg") || r.ends_with(".png")) =>
+                {
+                    let stem = &r["provider-icon/".len()..];
+                    let id = stem
+                        .strip_suffix(".svg")
+                        .or_else(|| stem.strip_suffix(".png"))
+                        .unwrap_or("");
                     if id.is_empty()
                         || !id
                             .bytes()
@@ -269,11 +317,17 @@ impl Studio {
                     {
                         return Ok(empty(StatusCode::NOT_FOUND));
                     }
-                    match icons::svg_bytes(id) {
-                        Some(svg) => binary(
-                            "image/svg+xml; charset=utf-8",
-                            Bytes::from_static(svg.as_bytes()),
-                        ),
+                    match icons::asset(id) {
+                        Some(asset) => {
+                            let mut resp =
+                                binary(asset.content_type, Bytes::from_static(asset.bytes))?;
+                            insert(
+                                &mut resp,
+                                header::CACHE_CONTROL,
+                                "public, max-age=3600, immutable",
+                            )?;
+                            Ok(resp)
+                        }
                         None => Ok(empty(StatusCode::NOT_FOUND)),
                     }
                 }
@@ -296,23 +350,18 @@ impl Studio {
                     self.usage_export(&query)
                 }
                 _ => {
-                    let base = if route.starts_with("providers/") {
-                        "../"
-                    } else {
-                        ""
-                    };
                     let rendered = THEME
                         .scope(
                             active_theme,
-                            BASE_PREFIX.scope(base, Box::pin(self.screen(route, &query))),
+                            BASE_PREFIX
+                                .scope(self.prefix.clone(), Box::pin(self.screen(route, &query))),
                         )
                         .await?;
                     with_theme_cookie(page(rendered))
                 }
             },
             Method::POST if route == "action" || route == "providers/action" => {
-                let is_provider_route = route.starts_with("providers/");
-                if single(header::ORIGIN) != Some(&format!("http://{}", self.host))
+                if !single(header::ORIGIN).is_some_and(|o| self.origin_matches(o))
                     || headers
                         .get("sec-fetch-site")
                         .is_some_and(|v| v != "same-origin")
@@ -333,11 +382,10 @@ impl Studio {
                 if !same(form.get("csrf"), &self.csrf) {
                     return Ok(forbidden());
                 }
-                let base = if is_provider_route { "../" } else { "" };
                 let rendered = THEME
                     .scope(
                         active_theme,
-                        BASE_PREFIX.scope(base, Box::pin(self.handle_form(form))),
+                        BASE_PREFIX.scope(self.prefix.clone(), Box::pin(self.handle_form(form))),
                     )
                     .await?;
                 Ok(page(rendered))
@@ -474,8 +522,27 @@ fn empty(code: StatusCode) -> Reply {
     reply
 }
 fn forbidden() -> Reply {
-    let mut reply=Response::new(Full::new(Bytes::from_static(b"Open the one-time link printed by Numera-Gen studio. Restart Studio if you need a new link.")));
+    let mut reply = Response::new(Full::new(Bytes::from_static(
+        b"Open the session link printed by Numera-Gen studio. Restart Studio if you need a new link.",
+    )));
     *reply.status_mut() = StatusCode::FORBIDDEN;
+    reply.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    reply
+}
+fn forbidden_html(wants_html: bool) -> Reply {
+    if !wants_html {
+        return forbidden();
+    }
+    let body = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Open Studio Link · Numera Gen</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e121b;color:#eef2fb;font-family:system-ui,-apple-system,Segoe UI,sans-serif;padding:24px}.card{max-width:480px;background:#161c29;border:1px solid #2b354d;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.4)}h1{font-size:20px;margin:0 0 10px}p{margin:0 0 14px;color:#b4bfd6;line-height:1.55;font-size:15px}code{display:block;background:#0b0e16;border:1px solid #2b354d;border-radius:10px;padding:10px 12px;color:#7dd3fc;font-size:13px;overflow-x:auto}</style></head><body><main class=\"card\"><h1>Open your Studio session link</h1><p>For security, bare root URLs and expired tabs cannot access Studio directly. Ctrl+Click the full link printed in the terminal where you started Studio.</p><code>Numera-Gen studio</code><p style=\"margin-top:14px;margin-bottom:0;font-size:13px;color:#8fa0bf\">You can reopen the link from the same running Studio process anytime. Restart Studio only if you closed that terminal.</p></main></body></html>";
+    let mut reply = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
+    *reply.status_mut() = StatusCode::FORBIDDEN;
+    reply.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
     reply
 }
 fn page(html: Html) -> Reply {

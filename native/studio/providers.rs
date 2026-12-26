@@ -222,12 +222,13 @@ impl Studio {
                 form.filters action="providers" method="get" {
                     label.grow {
                         "Search providers"
-                        input type="search" name="query" placeholder="BFL, Google, Kling, NovelAI, OpenAI, Venice..." value=(q.get("query")) maxlength="120";
+                        input type="search" id="provider-search-input" name="query" placeholder="Type 2+ characters (e.g. openai, relay, flow)…" value=(q.get("query")) maxlength="120" autocomplete="off";
                     }
                     input type="hidden" name="cat" value=(active_filter);
                     button.primary type="submit" { "Filter" }
                     a.btn href="relay" { (icons::badge("cloudflare", "sm", "Cloudflare")) "Cloudflare Relay" }
                 }
+                p.hint id="provider-search-count" aria-live="polite" hidden {}
 
                 nav.pillbar aria-label="Provider categories" {
                     @for (key, lbl) in &pills {
@@ -248,7 +249,13 @@ impl Studio {
                         a.btn href="providers" { "Show all providers" }
                     }
                 } @else {
-                    section.provider-grid aria-label="Provider directory (A–Z)" {
+                    section.blank id="provider-search-empty" hidden {
+                        (icon("providers"))
+                        h2 { "No matching providers" }
+                        p { "Try a shorter search or switch category." }
+                        button.btn type="button" id="provider-search-clear" { "Clear search" }
+                    }
+                    section.provider-grid id="provider-directory-grid" aria-label="Provider directory (A–Z)" {
                         @for (p, mcount, outputs, max_tier, has_api, has_local, is_connected) in cards {
                             @let dot_class = if is_connected {
                                 "status-dot ok"
@@ -258,13 +265,15 @@ impl Studio {
                             @let n_conns = conn_counts.get(&p.id).copied().unwrap_or(0);
                             @let auth_label = match p.credential.as_deref() {
                                 Some("cookie") => "Cookie",
+                                Some("gflow") => "gflow CLI",
                                 Some("none") => "Local",
                                 _ if p.id == "vertex" || p.id == "adobe" => "OAuth",
                                 _ if has_local => "Local",
                                 _ if has_api || p.base.is_some() => "API Key",
                                 _ => "Cookie",
                             };
-                            a.provider-card.card-link href=(format!("providers/{}", p.id)) {
+                            @let search_hay = format!("{} {} {} {}", p.name, p.id, p.base.as_deref().unwrap_or(""), auth_label).to_ascii_lowercase();
+                            a.provider-card.card-link href=(format!("providers/{}", p.id)) data-provider-search=(search_hay) {
                                 div.provider-card-head {
                                     div.provider-card-id {
                                         (icons::badge(&p.id, "md", &p.name))
@@ -282,7 +291,7 @@ impl Studio {
                                     @if p.id == "comfyui" {
                                         span.tier-badge { "Unlimited" }
                                     } @else if let Some(tier) = &max_tier {
-                                        span.tier-badge { (tier) }
+                                        span.tier-badge { (tier.to_ascii_uppercase()) }
                                     }
                                 }
                                 div.provider-card-meta {
@@ -292,7 +301,7 @@ impl Studio {
                                         span.muted-status { "No connections" }
                                     }
                                     span.auth-chip { (auth_label) }
-                                    span { (mcount) " models" }
+                                    span { (mcount) (if mcount == 1 { " model" } else { " models" }) }
                                 }
                             }
                         }
@@ -383,6 +392,18 @@ impl Studio {
         import_conn: Option<&str>,
         notice: Option<&str>,
     ) -> Result<Html> {
+        self.provider_detail_with_alert(id, imported, import_conn, notice, false)
+            .await
+    }
+
+    pub(super) async fn provider_detail_with_alert(
+        &self,
+        id: &str,
+        imported: Option<&[import_models::DiscoveredModel]>,
+        import_conn: Option<&str>,
+        notice: Option<&str>,
+        is_warning: bool,
+    ) -> Result<Html> {
         let cat = catalog::get()?;
         let snapshot = self.app.current()?;
         let conns = snapshot.config.value["connections"].as_object();
@@ -404,11 +425,30 @@ impl Studio {
                     m.iter()
                         .filter_map(|(k, v)| {
                             let name = k.checked_str().ok()?;
-                            (v["provider"].as_str() == Some(&p.id)).then_some((name, v))
+                            let inferred = icons::infer_provider_id(
+                                v["provider"].as_str().unwrap_or(""),
+                                v["adapter"].as_str().unwrap_or(""),
+                                v["defaultModel"].as_str().unwrap_or(""),
+                            );
+                            (v["provider"].as_str() == Some(&p.id) || inferred == p.id)
+                                .then_some((name, v))
                         })
                         .collect()
                 })
                 .unwrap_or_default();
+            let gflow_panel = if p.id == "flow" {
+                let root = &snapshot.runtime.root;
+                let st = crate::services::gflow::status_local(root, None);
+                Some(super::help::gflow_panel(
+                    &self.security("gflow_check"),
+                    &self.security("gflow_install"),
+                    &self.security("gflow_update"),
+                    &action_url,
+                    &st,
+                ))
+            } else {
+                None
+            };
             return Ok(frame(
                 "providers",
                 &p.name,
@@ -418,8 +458,13 @@ impl Studio {
                         (external(&p.docs, "Official Docs"))
                     }
                     @if let Some(msg) = notice {
-                        p.okbox role="status" { (msg) }
+                        @if is_warning {
+                            p.warnbox role="alert" { (msg) }
+                        } @else {
+                            p.okbox role="status" { (msg) }
+                        }
                     }
+                    @if let Some(panel) = gflow_panel { (panel) }
                     section.sheet {
                         div.provider-hero {
                             (icons::badge(&p.id, "lg", &p.name))
@@ -452,7 +497,8 @@ impl Studio {
                                     div.conn-row {
                                         div {
                                             strong { (*cname) " " (tag(if enabled { "enabled" } else { "disabled" })) }
-                                            small { (c["baseUrl"].as_str().unwrap_or("")) " · " (crate::error::array(&c["configuredModels"]).len()) " configured model(s)" }
+                                            @let cfg_n = crate::error::array(&c["configuredModels"]).len();
+                                            small { (c["baseUrl"].as_str().unwrap_or("")) " · " (cfg_n) (if cfg_n == 1 { " configured model" } else { " configured models" }) }
                                         }
                                         div.actions {
                                             form method="post" action=(action_url) {
@@ -663,6 +709,6 @@ mod tests {
         .into_string();
         assert!(fallback_html.contains("provider-icon/openai.svg"));
         let none_html = provider_icon_or_custom("google", None, "G", "sm").into_string();
-        assert!(none_html.contains("provider-icon/google.svg"));
+        assert!(none_html.contains("provider-icon/google.png"));
     }
 }

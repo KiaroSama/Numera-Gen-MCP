@@ -1,0 +1,3 @@
+[submodule "integrations/gflow-cli"]
+	path = integrations/gflow-cli
+	url = https://github.com/ffroliva/gflow-cli

@@ -16,7 +16,7 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         obj["prompt"] = json!(input.prompt()?);
     }
     match engine {
-        "openai-image" | "ideogram" => {
+        "openai-image" | "relay-image" | "ideogram" => {
             let ideogram = engine == "ideogram";
             if !ideogram {
                 obj["model"] = json!(id);
@@ -239,7 +239,14 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(op)
         }
         "civitai" => {
-            let mut settings = json!({"engine":"flux2","model":"klein","operation":"createImage","modelVersion":"4b","width":1024,"height":1024,"cfgScale":5,"steps":20});
+            let (default_engine, default_model) = match id.split_once('/') {
+                Some(("flux1", _)) => ("flux1", "dev"),
+                Some(("sdxl", _)) => ("sdxl", "base"),
+                Some(("pony", _)) => ("sdxl", "pony"),
+                Some(("illustrious", _)) => ("sdxl", "illustrious"),
+                _ => ("flux2", "klein"),
+            };
+            let mut settings = json!({"engine":default_engine,"model":default_model,"operation":"createImage","modelVersion":"4b","width":1024,"height":1024,"cfgScale":5,"steps":20});
             for (k, v) in obj
                 .as_object()
                 .ok_or_else(|| invalid("Expected parameters."))?

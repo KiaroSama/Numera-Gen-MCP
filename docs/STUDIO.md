@@ -41,11 +41,11 @@ system browser window.
   logs, receipts, and tool responses.
 - Downloads verify SHA-256 against the saved job receipt before serving bytes.
 
-## `2.4.0` OmniRoute-parity workspace
+## `2.5.0` OmniRoute-parity workspace
 
 - **Sidebar & bottom-left version footer:** collapsible navigation groups, live search, pinned
-  routes, and a pinned bottom-left footer showing `Numera Gen` and the `v2.4.0` version pill.
-- **Providers Hub (`/providers` & `/providers/<id>`):** all 44 connectable providers sorted A–Z
+  routes, and a pinned bottom-left footer showing `Numera Gen` and the `v2.5.0` version pill.
+- **Providers Hub (`/providers` & `/providers/<id>`):** all 45 connectable providers sorted A–Z
   with authentic brand SVGs on soft theme-aware containers (no black boxes; monochrome marks invert
   automatically in dark mode), `N Connected` / `No connections` pills, auth-mode chips (`API Key`,
   `Cookie`, `OAuth`, `Local`), and a `Cookie` category filter. ComfyUI displays `Unlimited`.

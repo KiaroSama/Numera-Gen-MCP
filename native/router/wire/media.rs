@@ -314,7 +314,7 @@ fn audio(input: &Input<'_>) -> Result<Operation> {
     let prompt = input.prompt()?;
     let mut obj = input.parameters.clone();
     match engine {
-        "openai-speech" | "venice-speech" | "surplus-speech" => {
+        "openai-speech" | "relay-speech" | "venice-speech" | "surplus-speech" => {
             let formats = &input.model.limits["formats"];
             let available = |fmt: &str| {
                 matches!(fmt, "wav" | "mp3" | "flac")
@@ -486,7 +486,7 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             }
             Ok(Operation::new("video/queue", obj))
         }
-        "meta-video" => {
+        "meta-video" | "relay-video" => {
             obj["model"] = json!(id);
             for r in input.refs {
                 let (group, key) = match (r.kind, r.role.as_str()) {

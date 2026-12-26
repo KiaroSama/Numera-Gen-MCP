@@ -126,7 +126,12 @@ fn execute() -> io::Result<i32> {
             &executable,
             &std::env::vars().collect(),
         )
-        .map_err(|_| io::Error::other("Native setup failed; inspect the redacted log."))?;
+        .map_err(|err| {
+            io::Error::other(format!(
+                "Native setup failed ({}): {}",
+                err.code, err.message
+            ))
+        })?;
         println!("{}", report.value);
         return Ok(0);
     }

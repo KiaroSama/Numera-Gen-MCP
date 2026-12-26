@@ -311,7 +311,7 @@ impl Studio {
                     }
                     a.pill href="library?tab=gif" { (icon("image")) "GIF Maker" }
                 }
-                @if filtered.is_empty(){section.blank{(icon("library")) h2{"No files on this page"}p{"Completed jobs save their original files here."}a.btn href="jobs"{"View jobs"}}}
+                @if filtered.is_empty(){section.blank{(icon("library")) h2{(if q.offset().unwrap_or(0) == 0 && active_kind == "all" { "Your library is empty" } else { "No files match this view" })}p{"Completed jobs save their original files here."}a.btn href="jobs"{"View jobs"}}}
                 @else{
                     p.lead{"Open a file to inspect its path, verify bytes, zoom fullscreen, or build an animated GIF."}
                     div.gallery{
@@ -524,7 +524,8 @@ impl Studio {
                             }
                             (cost_badge(&cost_val))
                             span{(tag(string(item,"status")))}
-                            span{(item["output_count"].as_u64().unwrap_or(0)) " files"}
+                            @let out_n = item["output_count"].as_u64().unwrap_or(0);
+                            span{(out_n) (if out_n == 1 { " file" } else { " files" })}
                             time{(string(item,"updated_at").get(..19).unwrap_or(string(item,"updated_at")))}
                             (icon("next"))
                         }

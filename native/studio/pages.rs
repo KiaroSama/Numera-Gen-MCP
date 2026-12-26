@@ -63,6 +63,7 @@ impl Studio {
             "jobs" => self.jobs(q).await,
             "storage" => self.storage().await,
             "tools" => self.explorer(q),
+            "help" => self.help_page().await,
             "handoff" => handoff(self, q),
             _ => Err(invalid("Choose a page from the workspace.")),
         }
@@ -141,6 +142,12 @@ impl Studio {
                                 }
                                 div.actions{
                                     (tag(availability))
+                                    form method="post" action="action" {
+                                        (self.security("test_model"))
+                                        (hidden("provider", &p.id))
+                                        (hidden("model", &row.id))
+                                        button.btn.small.ghost type="submit" { "Test" }
+                                    }
                                     @if let Some(name)=ready{
                                         a.btn.small.primary href=(url("create",&[("connection",name),("model",&row.id)])){"Use model"}
                                     }@else{
@@ -151,7 +158,7 @@ impl Studio {
                             div.modes{@for mode in &row.modes{span{(label(mode))}}}
                             @if let Some(note)=&row.note{p{(note)}}
                             details{
-                                summary{"Limits and controls"}
+                                summary{"Limits & controls"}
                                 (limits(row))
                                 (external(&p.docs,"Provider documentation"))
                                 (raw(&row.limits))
@@ -218,6 +225,28 @@ impl Studio {
                         }
                     }
                     div.schema{h2{"Input schema"}(raw(&Value::Object((*tool.input_schema).clone())))}
+                }
+                section.sheet {
+                    h2 { "Connect an MCP client" }
+                    p.hint { "Paste this entry into Claude Desktop, Claude Code (.mcp.json), Cursor, or Codex." }
+                    @let mcp_json = r#"{"mcpServers":{"numera-gen":{"command":"Numera-Gen","args":["bridge"]}}}"#;
+                    @let codex_toml = "[mcp_servers.numera-gen]\ncommand = \"Numera-Gen\"\nargs = [\"bridge\"]";
+                    div.ctrl-grid-2 {
+                        div {
+                            div.between {
+                                strong { "JSON (Claude / Cursor / .mcp.json)" }
+                                button.btn.small.ghost.copy-btn type="button" data-copy=(mcp_json) { "Copy" }
+                            }
+                            pre tabindex="0" { code { (mcp_json) } }
+                        }
+                        div {
+                            div.between {
+                                strong { "TOML (Codex)" }
+                                button.btn.small.ghost.copy-btn type="button" data-copy=(codex_toml) { "Copy" }
+                            }
+                            pre tabindex="0" { code { (codex_toml) } }
+                        }
+                    }
                 }
             },
         ))

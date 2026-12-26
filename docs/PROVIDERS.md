@@ -1,6 +1,6 @@
 # Provider Profiles and Limits
 
-Numera Gen `2.4.0` ships **44 connectable provider profiles** in `native/router/catalog/providers.json`.
+Numera Gen `2.5.0` ships **45 connectable provider profiles** in `native/router/catalog/providers.json`.
 Every card in Studio has a working auth route (API key, browser Cookie session, OAuth, or local
 ComfyUI). There is no dead placeholder card and no chatbots catalog.
 
@@ -9,19 +9,22 @@ ComfyUI). There is no dead placeholder card and no chatbots catalog.
 - **API Key (`api`):** documented HTTP endpoint using a Bearer token, `Key` token, or provider
   header (`x-goog-api-key`, `xi-api-key`, `x-key`, `Api-Key`, `X-API-Key`).
 - **Cookie (`cookie`):** browser session `Cookie` header stored encrypted locally and redacted
-  from all logs and receipts. Used for web-session workspaces (`Google Flow`, `Civitai.red`,
-  `Lovart`, `Midjourney · Niji`, `Udio`).
+  from all logs and receipts. Used for web-session workspaces (`Lovart`, `Midjourney · Niji`, `Udio`).
+- **Official `civitai-red` API Key:** uses `CIVITAI_API_KEY` (`Authorization: Bearer`) and
+  `$env:CIVITAI_BASE_URL = "https://civitai.red"` (no browser cookies).
+- **Optional `gflow-cli` (`gflow`):** Google Flow connects via the optional `ffroliva/gflow-cli`
+  submodule (`integrations/gflow-cli`) with `Numera-Gen gflow install|update|login|status`.
 - **Local (`local_workflow`):** local ComfyUI API-format workflow server (`http://127.0.0.1:8188`)
   with **no artificial resolution cap** (limits come strictly from your GPU and workflow).
 - **Keyless (`none`):** public free-tier routes such as Pollinations (`https://image.pollinations.ai`).
 
-## Included providers (44)
+## Included providers (45)
 
 | Group | Providers |
 | --- | --- |
 | Core & image studios | OpenAI, NovelAI, Black Forest Labs, Adobe Firefly, Ideogram, Recraft, PixAI, Meta Muse, xAI · Grok |
 | Video studios | Kling AI, Runway, Luma Dream Machine, MiniMax · Hailuo, Pika, Vidu, Higgsfield, Google Flow |
-| Gateways & open weights | fal, OpenRouter, Surplus Intelligence, DeepInfra, Hugging Face, Replicate, Together AI, Fireworks AI, Nebius AI Studio, Pollinations, Venice, Uncensored.com |
+| Gateways & open weights | fal, OpenRouter, **Relay Fast**, Surplus Intelligence, DeepInfra, Hugging Face, Replicate, Together AI, Fireworks AI, Nebius AI Studio, Pollinations, Venice, Uncensored.com |
 | Google & Alibaba | Google Gemini, Google Cloud Vertex AI, Qwen · Wan (DashScope) |
 | Community & local | Civitai, Civitai.red, Lovart, Midjourney · Niji, ComfyUI (unlimited local workflow) |
 | Audio, music, upscale & 3D | ElevenLabs, Stability AI, Suno, Udio, Topaz Labs, Meshy, Tripo |

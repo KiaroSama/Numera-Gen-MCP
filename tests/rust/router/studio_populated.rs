@@ -87,9 +87,9 @@ async fn studio_populated_connections_models_and_settings_branches() {
         .unwrap()
         .to_owned();
     let prefix = loc
-        .trim_end_matches("create")
-        .trim_end_matches("setup")
-        .to_owned();
+        .rsplit_once('/')
+        .map(|(base, _)| format!("{base}/"))
+        .unwrap();
 
     let get_page = |path: &str| {
         let http = &http;

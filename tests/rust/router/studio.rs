@@ -71,16 +71,51 @@ impl Browser {
                 .status(),
             StatusCode::FORBIDDEN
         );
+        // Prefetch must return 204 without disturbing the session link.
+        assert_eq!(
+            http.get(&entry)
+                .header("Sec-Purpose", "prefetch")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        // localhost alias must be accepted cleanly.
+        let local_entry = entry.replace("127.0.0.1", "localhost");
+        assert_eq!(
+            http.get(&local_entry).send().await.unwrap().status(),
+            StatusCode::SEE_OTHER
+        );
         let reply = http.get(&entry).send().await.unwrap();
         assert_eq!(reply.status(), StatusCode::SEE_OTHER);
         let location = reply.headers()[header::LOCATION].to_str().unwrap();
-        let prefix = format!("{origin}{}", location.strip_suffix("create").unwrap());
+        let prefix = format!("{origin}{}", location.strip_suffix("home").unwrap());
         let cookie = reply.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
         let cookie = cookie.split(';').next().unwrap().to_owned();
+        // Reopening the valid session link in the same running Studio process succeeds.
         assert_eq!(
             http.get(&entry).send().await.unwrap().status(),
+            StatusCode::SEE_OTHER
+        );
+        // Invalid token still returns 403.
+        assert_eq!(
+            http.get(format!("{origin}/open/invalid-token"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
             StatusCode::FORBIDDEN
+        );
+        // Unauthenticated root returns styled HTML 403 recovery page.
+        let root_403 = http.get(format!("{origin}/")).send().await.unwrap();
+        assert_eq!(root_403.status(), StatusCode::FORBIDDEN);
+        assert!(
+            root_403.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .contains("text/html")
         );
         assert_eq!(
             http.get(format!("{prefix}jobs"))
@@ -171,7 +206,16 @@ async fn local_studio_session_and_all_read_only_pages() {
     let b = Browser::start(&f).await;
     for (route, match_text) in [
         ("home", "Connected providers"),
-        ("providers", "All (44)"),
+        ("providers", "All (45)"),
+        ("help", "Help &amp; Support"),
+        ("help", "https://github.com/KiaroSama/Numera-Gen-MCP"),
+        ("help", "bc1qmth5m03pu5hujw5xw5jmywam3jj3sqwqupesdt"),
+        ("providers/relay-fast", "Relay Fast"),
+        ("providers/flow", "gflow-cli"),
+        (
+            "providers/civitai-red",
+            "CIVITAI_BASE_URL=https://civitai.red",
+        ),
         ("providers?cat=cookie", "Cookie"),
         ("providers?cat=connected", "Connected"),
         ("providers?cat=image", "OpenAI"),
@@ -196,17 +240,14 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("models?available_only=yes&query=veo", "routes"),
         ("jobs", "No matching jobs"),
         ("jobs?tab=logs", "Latest runtime log"),
-        ("library", "No files"),
+        ("library", "Your library is empty"),
         ("library?kind=image", "No files"),
         ("storage", "Automatic cleanup"),
         ("connections", "Choose your first service"),
         ("setup", "Choose a service"),
         ("setup?provider=comfyui", "Input bindings"),
-        ("setup?provider=flow", "How to get the session Cookie"),
-        (
-            "setup?provider=civitai-red",
-            "How to get the session Cookie",
-        ),
+        ("setup?provider=flow", "gflow-cli"),
+        ("setup?provider=civitai-red", "CIVITAI_API_KEY"),
         ("setup?provider=vertex", "Google Cloud project"),
         ("setup?provider=adobe", "Client ID"),
         ("tools", "Tool explorer"),
@@ -219,14 +260,17 @@ async fn local_studio_session_and_all_read_only_pages() {
         ("studio.css", "Instrument Sans"),
         ("studio.js", "initThemeSweep"),
         ("ping", "\"ok\":true"),
-        ("providers/google", "../provider-icon/google.svg"),
+        ("providers/google", "provider-icon/google.png"),
         ("library?tab=gif", "Build an animated GIF"),
     ] {
         let page = b.get(route).await;
         assert!(page.contains(match_text), "{route}: expected {match_text}");
+        let base_path = b.prefix.strip_prefix(&b.origin).unwrap_or("");
+        let script_tag = format!("<script src=\"{base_path}studio.js\" defer></script>");
         let stripped = page
             .replace("<script src=\"studio.js\" defer></script>", "")
-            .replace("<script src=\"../studio.js\" defer></script>", "");
+            .replace("<script src=\"../studio.js\" defer></script>", "")
+            .replace(&script_tag, "");
         assert!(
             !stripped.contains("<script"),
             "unexpected inline script in {route}"
@@ -249,8 +293,8 @@ async fn local_studio_session_and_all_read_only_pages() {
         "bottom-left version footer missing"
     );
     assert!(
-        providers_html.contains("v2.4.0"),
-        "v2.4.0 version pill missing"
+        providers_html.contains("v2.5.0"),
+        "v2.5.0 version pill missing"
     );
     assert!(providers_html.contains(
         "<button class=\"btn small ghost theme-toggle\" type=\"button\" id=\"theme-toggle\""

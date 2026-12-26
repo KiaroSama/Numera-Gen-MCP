@@ -45,7 +45,7 @@ impl Studio {
         let jobs_resp = self.call("list_jobs", json!({"limit": 6})).await?;
         let recent_outputs = rows(&outputs_resp, "outputs");
         let recent_jobs = rows(&jobs_resp, "jobs");
-        let total_providers = catalog::get().map_or(32, |c| c.providers.len());
+        let total_providers = catalog::get().map_or(45, |c| c.providers.len());
 
         let today_spend = summary.as_ref().map_or(0.0, |s| s.daily_cost_usd);
         let month_spend = summary.as_ref().map_or(0.0, |s| s.monthly_cost_usd);
@@ -92,7 +92,7 @@ impl Studio {
                             div.blank {
                                 (icon("connections"))
                                 h2 { "Connect your first provider" }
-                                p { "Pick any of the 44 catalog providers or attach a local ComfyUI workflow." }
+                                p { "Pick any of the " (total_providers) " catalog providers or attach a local ComfyUI workflow." }
                                 a.btn.primary href="providers" { "Browse providers" }
                             }
                         } @else {
@@ -103,12 +103,13 @@ impl Studio {
                                         c["adapter"].as_str().unwrap_or(""),
                                         c["defaultModel"].as_str().unwrap_or(""),
                                     );
-                                    @let count = crate::error::array(&c["configuredModels"]).len();
+                                    @let cfg_count = crate::error::array(&c["configuredModels"]).len();
+                                    @let count = if cfg_count > 0 { cfg_count } else if c["defaultModel"].as_str().is_some_and(|s| !s.is_empty()) { 1 } else { 0 };
                                     a.prov-chip href=(url("create", &[("connection", name)])) {
                                         (icons::badge(&pid, "md", &pid))
                                         div {
                                             strong { (*name) }
-                                            small { (pid) " · " (count) " models" }
+                                            small { (pid) " · " (count) (if count == 1 { " model" } else { " models" }) }
                                         }
                                     }
                                 }
@@ -135,7 +136,8 @@ impl Studio {
                                             }
                                         }
                                         (tag(string(item, "status")))
-                                        span.hint { (item["output_count"].as_u64().unwrap_or(0)) " files" }
+                                        @let n_files = item["output_count"].as_u64().unwrap_or(0);
+                                        span.hint { (n_files) (if n_files == 1 { " file" } else { " files" }) }
                                     }
                                 }
                             }

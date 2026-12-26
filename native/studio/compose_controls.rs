@@ -268,7 +268,7 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
                     select name="p.quality" {
                         option value="" { "Provider default" }
                         @for qv in ["low", "medium", "high", "standard", "hd"] {
-                            option value=(qv) selected[q.get("p.quality") == qv] { (shell::label(qv)) }
+                            option value=(qv) selected[q.get("p.quality") == qv] { (if qv == "hd" { "HD".to_owned() } else { shell::label(qv) }) }
                         }
                     }
                 }

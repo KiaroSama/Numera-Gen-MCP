@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.0 - 2026-12-26
+
+- Embedded authentic official icons for all 45 catalog providers plus Cloudflare Relay (203.5 KiB total), with theme-paired Dark/Light assets for Luma and Runway and zero destructive monochrome filtering on colored marks. (Midjourney keeps the MIT `@lobehub/icons` sailboat vector because `midjourney.com` returns HTTP 403 to automated downloads.)
+- Added **Relay Fast (`relay-fast`)** as provider #45 with 45 verified media models (16 image, 22 video, 7 speech), keepalive whitespace and HTTP-200 JSON error handling, and raw audio response parsing.
+- Switched `civitai-red` from web cookies to official `CIVITAI_API_KEY` (`Authorization: Bearer`) and `CIVITAI_BASE_URL=https://civitai.red` with 5 real ecosystem models (`flux2/klein`, `flux1/dev`, `sdxl/base`, `pony/v6`, `illustrious/v1`), plus added pure-Markdown `skills/civitai-gen/`.
+- Added `ffroliva/gflow-cli` as an optional Git submodule at `integrations/gflow-cli` with `Numera-Gen gflow status|install|update|login|models` and Studio controls on `/providers/flow`.
+- Fixed Studio entry-link lockout (`Sec-Purpose: prefetch`/`HEAD` guard, `localhost` support, same-session link reuse, styled HTML 403 recovery page, and OSC-8 Ctrl+Click links in TTY output without bare root URL trap).
+- Enlarged sidebar logo to `54×54`, added **Help & Support** (`/help`) with clickable GitHub repository link and 8 Donate wallet Copy buttons, added `>= 2` char live **Search providers** filtering, fixed `1:1` lightbox zoom, added MCP snippets on `/tools` and **Test** on `/models`, fixed sidebar clipping at `1280×800`, preserved redacted setup error details, and fixed all 36 findings from the 60-minute `v2.4.0` QA audit.
+- Merged Dependabot PR #45 (`actions/setup-node` `6.5.0 -> 7.2.0`) and removed its remote branch.
+
 ## 2.4.0 - 2026-12-24
 
 - Redesigned Studio for full OmniRoute v3.8.56 parity: bottom-left `v2.4.0` sidebar footer,

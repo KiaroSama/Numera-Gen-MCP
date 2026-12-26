@@ -29,7 +29,7 @@ impl Studio {
                         }
                     }
                 }
-                @if !managed{p.warnbox{"This session uses an external profile. Start Studio with the managed router to edit connections."}}
+                @if !managed{p.warnbox{"This session uses an external profile. Start Studio with the managed router (run Numera-Gen studio without --config) to edit connections."}}
                 @if configured.is_empty(){
                     section.blank{(icon("connections"))h2{"Choose your first service"}
                         p{"Add a provider key or connect a local ComfyUI workflow. You can browse the catalog first."}
@@ -51,7 +51,9 @@ impl Studio {
                         div.between{
                             div.modelhead{
                                 (super::icons::badge(&pid, "md", &pid))
-                                div{h2{(id)}p{(if provider.is_empty(){string(row,"adapter")}else{provider}) " · " (crate::error::array(&c["configuredModels"]).len()) " models"}}
+                                @let cfg_n = crate::error::array(&c["configuredModels"]).len();
+                                @let display_n = if cfg_n > 0 { cfg_n } else if c["defaultModel"].as_str().is_some_and(|s| !s.is_empty()) { 1 } else { 0 };
+                                div{h2{(id)}p{(if provider.is_empty(){string(row,"adapter")}else{provider}) " · " (display_n) (if display_n == 1 { " model" } else { " models" })}}
                             }
                             div.actions{
                                 @if settings["defaultConnection"]==id{(tag("default"))}
@@ -60,15 +62,24 @@ impl Studio {
                             }
                         }
                         @if enabled{
+                            @let model_list = crate::error::array(&c["configuredModels"]);
+                            @let default_m = c["defaultModel"].as_str().unwrap_or("");
                             form.checkroute method="post" action="action"{
                                 (self.security("check"))(hidden("connection",id))
                                 label{"Model" select name="model" required{
-                                    @for model in crate::error::array(&c["configuredModels"]){
+                                    @if model_list.is_empty() && !default_m.is_empty() {
+                                        option value=(default_m) selected {(default_m)}
+                                    }
+                                    @for model in model_list{
                                         @let key=model["id"].as_str().unwrap_or("");
                                         option value=(key) selected[c["defaultModel"]==key]{(key)}
                                     }
                                 }}
-                                button type="submit"{"Check access"}
+                                @if model_list.is_empty() && default_m.is_empty() {
+                                    button type="button" disabled title="Add a model to this connection before checking access." {"Check access"}
+                                } @else {
+                                    button type="submit"{"Check access"}
+                                }
                                 a.btn.primary href=(url("create",&[("connection",id)])){"Create"}
                             }
                             p.hint{"Access checks don’t start a generation. A paid sample requires your approval."}
@@ -199,7 +210,7 @@ impl Studio {
                         fieldset{legend{"Enabled models"}
                             p.hint{"Select up to 100 models. The first selected model is used as the default unless overridden below."}
                             div.choices.choices-grid tabindex="0" aria-label="Available models"{
-                                @for row in cat.group(provider).filter(|m|matches!(m.availability(),"api"|"cookie"|"local_workflow")){
+                                @for row in cat.group(provider).filter(|m|matches!(m.availability(),"api"|"cookie"|"local_workflow"|"gflow")){
                                     label.choice-card{
                                         input type="checkbox" name="chosen" value=(row.id) checked[defaults==row.id||current_models.contains(&row.id.as_str())];
                                         div.choice-text{

@@ -22,6 +22,9 @@ pub fn icon(key: &str) -> Html {
         }
         "storage" => "M5 4h14l3 11H2L5 4zM2 15v5h20v-5m-4 2.5h.1m-4 0h.1",
         "tools" => "m4 6 6 6-6 6m9 0h7",
+        "help" => {
+            "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm-2.1-13a2.5 2.5 0 0 1 4.6 1.4c0 1.6-2.5 2-2.5 3.6m0 3.2h.01"
+        }
         "image" => "M3 19V5h18v14H3z M3 16l5-5 4 4 4-5 5 5 M14 8h.2",
         "video" => "M3 5h12v14H3zM15 10l6-4v12l-6-4z",
         "audio" => "M2 10v4m4-8v12m4-16v20m4-16v12m4-10v8m4-6v4",
@@ -51,7 +54,7 @@ pub fn icon(key: &str) -> Html {
     html! {svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"{path d=(d){}}}
 }
 
-const NAV: [(&str, &str); 12] = [
+const NAV: [(&str, &str); 13] = [
     ("home", "Overview"),
     ("create", "Create"),
     ("library", "Library"),
@@ -64,6 +67,7 @@ const NAV: [(&str, &str); 12] = [
     ("handoff", "Handoffs"),
     ("storage", "Storage"),
     ("tools", "Tools"),
+    ("help", "Help & Support"),
 ];
 
 pub fn frame(current: &str, title: &str, content: Html) -> Html {
@@ -88,7 +92,7 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                 div.layout{
                     aside.rail aria-label="Primary navigation"{
                         a.wordmark href=(format!("{base_prefix}home")){
-                            img src=(format!("{base_prefix}logo.png")) alt="" width="36" height="36";
+                            img src=(format!("{base_prefix}logo.png")) alt="Numera Gen MCP logo" width="54" height="54";
                             div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Media Router Studio"}}
                         }
                         div.rail-search {
@@ -102,7 +106,7 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                             @let sections = [
                                 ("Studio", 0usize, 3usize),
                                 ("Providers & Models", 3usize, 7usize),
-                                ("Usage & Ops", 7usize, 12usize),
+                                ("Usage & Ops", 7usize, 13usize),
                             ];
                             @for (heading, start, end) in sections {
                                 details.nav-group open data-group=(heading) {
@@ -200,8 +204,8 @@ pub fn raw(value: &Value) -> Html {
 
 pub fn tag(state: &str) -> Html {
     let style = match state {
-        "completed" | "api" | "local_workflow" | "enabled" | "responded" | "ok" | "key ready"
-        | "provider_reported" | "verified" => "ok",
+        "completed" | "api" | "local_workflow" | "gflow" | "enabled" | "responded" | "ok"
+        | "key ready" | "provider_reported" | "verified" => "ok",
         "failed" | "cancelled" | "unavailable" | "blocked" | "ERROR" | "exceeded" => "bad",
         "running" | "outcome_unknown" | "partial" | "needs_contract" | "setup_required"
         | "WARNING" | "WARN" | "token_pricing" | "warning" => "warn",
@@ -211,6 +215,7 @@ pub fn tag(state: &str) -> Html {
     let label = match state {
         "api" => "API Key".into(),
         "cookie" => "Cookie".into(),
+        "gflow" => "gflow CLI".into(),
         "local_workflow" => "Local".into(),
         "website" => "Cookie".into(),
         "needs_contract" => "Details only".into(),

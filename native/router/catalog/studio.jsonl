@@ -63,7 +63,6 @@
 {"provider": "vertex", "id": "gemini-2.5-flash-image", "name": "Nano Banana", "modes": ["text-to-image", "image-to-image"], "engine": "gemini-image", "limits": {"resolutions": ["1K"], "max_references": 3}}
 {"provider": "vertex", "id": "veo-3.1-generate-001", "name": "Veo 3.1", "modes": ["text-to-video", "image-to-video"], "engine": "veo", "limits": {"durations": [4, 6, 8], "resolutions": ["720p", "1080p"], "aspect_ratios": ["16:9", "9:16"], "max_references": 3}}
 {"provider": "vertex", "id": "veo-3.1-fast-generate-001", "name": "Veo 3.1 Fast", "modes": ["text-to-video", "image-to-video"], "engine": "veo", "limits": {"durations": [4, 6, 8], "resolutions": ["720p", "1080p"], "aspect_ratios": ["16:9", "9:16"], "max_references": 3}}
-{"provider": "flow", "id": "flow", "name": "Google Flow", "modes": ["text-to-video", "image-to-video"], "engine": "cookie", "limits": {}, "note": "Connect with a signed-in Google Flow browser Cookie header. Official Veo API requests use Vertex AI."}
 {"provider": "huggingface", "id": "black-forest-labs/FLUX.1-schnell", "name": "black-forest-labs/FLUX.1-schnell", "modes": ["text-to-image"], "engine": "hf-image", "limits": {}}
 {"provider": "huggingface", "id": "stabilityai/stable-diffusion-xl-base-1.0", "name": "stabilityai/stable-diffusion-xl-base-1.0", "modes": ["text-to-image"], "engine": "hf-image", "limits": {}}
 {"provider": "pixai", "id": "2024383379556065549", "name": "Tsubaki.3", "modes": ["text-to-image"], "engine": "pixai-image", "limits": {"step": 16, "min_side": 512, "max_side": 2496, "max_pixels": 4194304, "max_references": 3, "resolutions": ["1K", "2K"]}, "note": "Use existing context media IDs for character references."}
@@ -73,7 +72,6 @@
 {"provider": "pixai", "id": "2050048243034896798", "name": "Tsubaki.3 Flash", "modes": ["text-to-image"], "engine": "pixai-image", "limits": {"step": 16, "min_side": 512, "max_side": 2496, "max_pixels": 4194304, "max_references": 3, "resolutions": ["1K", "2K"]}}
 {"provider": "uncensored", "id": "model-pro", "name": "Model Pro", "modes": ["text-to-image"], "engine": "uncensored-image", "limits": {"max_prompt": 2000, "min_side": 256, "max_side": 2048}}
 {"provider": "civitai", "id": "flux2/klein", "name": "FLUX.2 Klein", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}}
-{"provider": "civitai-red", "id": "web", "name": "Civitai.red", "modes": ["text-to-image", "image-to-image"], "engine": "cookie", "limits": {}, "note": "Connect with a Civitai.red browser Cookie header or a Civitai API token."}
 {"provider": "lovart", "id": "studio", "name": "Lovart design workspace", "modes": ["text-to-video", "image-to-video", "video-to-video", "audio-to-video", "text-to-image", "image-to-image"], "engine": "cookie", "limits": {}, "note": "Connect with a signed-in Lovart browser Cookie header to access your workspace."}
 {"provider": "adobe", "id": "firefly_image", "name": "Firefly Image 5", "modes": ["text-to-image", "image-to-image"], "engine": "firefly-image", "limits": {"resolutions": ["1MP", "2.4MP", "4MP"], "max_prompt": 1500, "max_references": 1, "public_urls": true}}
 {"provider": "adobe", "id": "video1_standard", "name": "Firefly Video", "modes": ["text-to-video", "image-to-video"], "engine": "firefly-video", "limits": {"durations": [5], "public_urls": true, "max_references": 2}}
@@ -129,3 +127,57 @@
 {"provider": "pika", "id": "pika-2.2", "name": "Pika 2.2", "modes": ["text-to-video", "image-to-video"], "engine": "pika", "limits": {"resolutions": ["720p", "1080p"], "durations": [5, 10], "unit_usd": 0.25}, "note": "Async Pika video generation and effects."}
 {"provider": "vidu", "id": "vidu-q1", "name": "Vidu Q1", "modes": ["text-to-video", "image-to-video"], "engine": "vidu", "limits": {"resolutions": ["1080p"], "durations": [5], "unit_usd": 0.2}, "note": "Character-consistent video and start/end frame interpolation."}
 {"provider": "vidu", "id": "vidu-2.0", "name": "Vidu 2.0", "modes": ["text-to-video", "image-to-video"], "engine": "vidu", "limits": {"resolutions": ["720p", "1080p"], "durations": [4, 8], "unit_usd": 0.15}, "note": "Fast general-purpose Vidu video generation."}
+{"provider": "civitai-red", "id": "flux2/klein", "name": "FLUX.2 Klein (Civitai.red)", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}, "note": "Uses official CIVITAI_API_KEY with CIVITAI_BASE_URL=https://civitai.red."}
+{"provider": "civitai-red", "id": "flux1/dev", "name": "FLUX.1 Dev (Civitai.red)", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}}
+{"provider": "civitai-red", "id": "sdxl/base", "name": "SDXL 1.0 (Civitai.red)", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}}
+{"provider": "civitai-red", "id": "pony/v6", "name": "Pony V6 XL (Civitai.red)", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}}
+{"provider": "civitai-red", "id": "illustrious/v1", "name": "Illustrious XL (Civitai.red)", "modes": ["text-to-image"], "engine": "civitai", "limits": {"billing_unit": "Buzz"}}
+{"provider": "flow", "id": "veo-3.1-fast", "name": "Veo 3.1 Fast (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "gflow", "limits": {}, "note": "Runs via optional ffroliva/gflow-cli after gflow auth login --browser chrome."}
+{"provider": "flow", "id": "veo-3.1-quality", "name": "Veo 3.1 Quality (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "gflow", "limits": {}}
+{"provider": "flow", "id": "imagen-4", "name": "Imagen 4 (gflow)", "modes": ["text-to-image"], "engine": "gflow", "limits": {}}
+{"provider": "flow", "id": "nano-banana-2", "name": "Nano Banana 2 (gflow)", "modes": ["text-to-image"], "engine": "gflow", "limits": {}}
+{"provider": "relay-fast", "id": "gpt-image-2", "name": "GPT Image 2", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.5", "name": "GPT Image 2.5", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-flare", "name": "GPT Image 2.5 Flare", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-flare-2k", "name": "GPT Image 2.5 Flare 2K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["2K"]}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-flare-4k", "name": "GPT Image 2.5 Flare 4K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["4K"]}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-sunburst", "name": "GPT Image 2.5 Sunburst", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-sunburst-2k", "name": "GPT Image 2.5 Sunburst 2K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["2K"]}}
+{"provider": "relay-fast", "id": "gpt-image-2.5-sunburst-4k", "name": "GPT Image 2.5 Sunburst 4K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["4K"]}}
+{"provider": "relay-fast", "id": "gpt-image-2.6", "name": "GPT Image 2.6", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.5}}
+{"provider": "relay-fast", "id": "gpt-image-2.6-flare", "name": "GPT Image 2.6 Flare", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.6-flare-4k", "name": "GPT Image 2.6 Flare 4K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["4K"]}}
+{"provider": "relay-fast", "id": "gpt-image-2.6-sunburst", "name": "GPT Image 2.6 Sunburst", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
+{"provider": "relay-fast", "id": "gpt-image-2.6-sunburst-4k", "name": "GPT Image 2.6 Sunburst 4K", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 3.75, "resolutions": ["4K"]}}
+{"provider": "relay-fast", "id": "gemini-nano-banana-2.1", "name": "Gemini Nano Banana 2.1", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.32}}
+{"provider": "relay-fast", "id": "gemini-nano-banana-3", "name": "Gemini Nano Banana 3", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.96}}
+{"provider": "relay-fast", "id": "grok-imagine-image-2.0", "name": "Grok Imagine Image 2.0", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 1.2}}
+{"provider": "relay-fast", "id": "veo-3.1-lite", "name": "Veo 3.1 Lite", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.12}}
+{"provider": "relay-fast", "id": "kling-3.0", "name": "Kling 3.0", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.175}}
+{"provider": "relay-fast", "id": "kling-4.5-preview", "name": "Kling 4.5 Preview", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.37}}
+{"provider": "relay-fast", "id": "kling-motion-control", "name": "Kling Motion Control", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.21}}
+{"provider": "relay-fast", "id": "kling-lipsync", "name": "Kling LipSync", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.048}}
+{"provider": "relay-fast", "id": "kling-video-audio", "name": "Kling Video Audio", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.1}}
+{"provider": "relay-fast", "id": "kling-sfx", "name": "Kling SFX", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.1}}
+{"provider": "relay-fast", "id": "wan-2.6-i2v", "name": "Wan 2.6 I2V", "modes": ["image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.14}}
+{"provider": "relay-fast", "id": "wan-3.0", "name": "Wan 3.0", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.125}}
+{"provider": "relay-fast", "id": "happywan", "name": "HappyWan", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.013}}
+{"provider": "relay-fast", "id": "viduq3-turbo", "name": "Vidu Q3 Turbo", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.165}}
+{"provider": "relay-fast", "id": "minimax-h3-768p", "name": "MiniMax H3 768p", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.1}}
+{"provider": "relay-fast", "id": "grok-imagine-video-1.5", "name": "Grok Imagine Video 1.5", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.036}}
+{"provider": "relay-fast", "id": "muse-video-2.0", "name": "Muse Video 2.0", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.024}}
+{"provider": "relay-fast", "id": "pixverse-v7", "name": "PixVerse V7", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.11}}
+{"provider": "relay-fast", "id": "gemini-omni-1.2-flash", "name": "Gemini Omni 1.2 Flash", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.32}}
+{"provider": "relay-fast", "id": "gemini-omni-fast", "name": "Gemini Omni Fast", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.255}}
+{"provider": "relay-fast", "id": "gemini-omni-edit", "name": "Gemini Omni Edit", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.32}}
+{"provider": "relay-fast", "id": "seedance-2.0-fast", "name": "Seedance 2.0 Fast", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.15}}
+{"provider": "relay-fast", "id": "seedance-2.0-mini", "name": "Seedance 2.0 Mini", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.072}}
+{"provider": "relay-fast", "id": "seedance-2.5", "name": "Seedance 2.5", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.27}}
+{"provider": "relay-fast", "id": "seedance-2.6", "name": "Seedance 2.6", "modes": ["text-to-video", "image-to-video"], "engine": "relay-video", "limits": {"unit_usd": 0.12}}
+{"provider": "relay-fast", "id": "grok-voice", "name": "Grok Voice", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {"unit_usd": 0.032}}
+{"provider": "relay-fast", "id": "grok-voice-tts-1.0", "name": "Grok Voice TTS 1.0", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
+{"provider": "relay-fast", "id": "gemini-3.8-flash-tts", "name": "Gemini 3.8 Flash TTS", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
+{"provider": "relay-fast", "id": "inworld-tts-2-flash", "name": "Inworld TTS 2 Flash", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
+{"provider": "relay-fast", "id": "chirp-3-hd", "name": "Chirp 3 HD", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {"unit_usd": 0.0096}}
+{"provider": "relay-fast", "id": "eleven_flash_v2_5", "name": "Eleven Flash v2.5", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
+{"provider": "relay-fast", "id": "eleven_v4_turbo", "name": "Eleven v4 Turbo", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}

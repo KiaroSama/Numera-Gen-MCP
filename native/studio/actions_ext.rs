@@ -292,8 +292,14 @@ impl Studio {
             .and_then(|map| {
                 map.iter()
                     .find(|(_, c)| {
+                        let inferred = super::icons::infer_provider_id(
+                            c["provider"].as_str().unwrap_or(""),
+                            c["adapter"].as_str().unwrap_or(""),
+                            c["defaultModel"].as_str().unwrap_or(""),
+                        );
                         c["enabled"] == true
                             && (c["provider"].as_str() == Some(provider_id)
+                                || inferred == provider_id
                                 || (provider_id == "fal" && c["adapter"] == "fal-queue"))
                     })
                     .map(|(k, _)| k.to_string())
@@ -303,7 +309,7 @@ impl Studio {
                 "No enabled connection found for {provider_id}. Add a connection first to test {model_id}."
             );
             return self
-                .provider_detail_with_notice(provider_id, None, None, Some(&msg))
+                .provider_detail_with_alert(provider_id, None, None, Some(&msg), true)
                 .await;
         };
         let result = self
@@ -313,14 +319,18 @@ impl Studio {
             )
             .await;
         let elapsed_ms = start.elapsed().as_millis();
-        let msg = match result {
+        let (msg, is_warning) = match result {
             Ok(v) => {
                 let status = v["probe"]["access"]
                     .as_str()
                     .or_else(|| v["status"].as_str())
                     .unwrap_or("checked");
                 let reason = v["probe"]["reason"].as_str().unwrap_or("");
-                if reason.is_empty() {
+                let warn = matches!(
+                    status,
+                    "failed" | "setup_required" | "blocked" | "unavailable"
+                );
+                let text = if reason.is_empty() {
                     format!(
                         "Route test for {model_id} via {conn}: {status} ({elapsed_ms} ms, no credits spent)."
                     )
@@ -328,14 +338,73 @@ impl Studio {
                     format!(
                         "Route test for {model_id} via {conn}: {status} — {reason} ({elapsed_ms} ms, no credits spent)."
                     )
-                }
+                };
+                (text, warn)
             }
-            Err(e) => format!(
-                "Route test for {model_id} via {conn} failed ({elapsed_ms} ms): {}",
-                e.message
+            Err(e) => (
+                format!(
+                    "Route test for {model_id} via {conn} failed ({elapsed_ms} ms): {}",
+                    e.message
+                ),
+                true,
             ),
         };
-        self.provider_detail_with_notice(provider_id, None, None, Some(&msg))
+        self.provider_detail_with_alert(provider_id, None, None, Some(&msg), is_warning)
+            .await
+    }
+
+    pub(super) async fn gflow_action(&self, mode: &str) -> Result<Html> {
+        let snapshot = self.app.current()?;
+        let root = &snapshot.runtime.root;
+        let (msg, warn) = match mode {
+            "install" => match crate::services::gflow::install_or_update(root, false).await {
+                Ok(v) => (
+                    format!(
+                        "Installed gflow-cli {}. {}",
+                        v["version"].as_str().unwrap_or(""),
+                        v["next_step"].as_str().unwrap_or("")
+                    ),
+                    false,
+                ),
+                Err(e) => (e.message, true),
+            },
+            "update" => match crate::services::gflow::install_or_update(root, true).await {
+                Ok(v) => (
+                    format!(
+                        "Updated gflow-cli to {}.",
+                        v["version"].as_str().unwrap_or("latest")
+                    ),
+                    false,
+                ),
+                Err(e) => (e.message, true),
+            },
+            _ => {
+                let st = crate::services::gflow::status(root, true).await;
+                let latest = st.latest_version.as_deref().unwrap_or("unknown");
+                if st.installed {
+                    let note = if st.update_available {
+                        format!(
+                            "Update available ({} -> {latest}).",
+                            st.version.as_deref().unwrap_or("?")
+                        )
+                    } else {
+                        format!(
+                            "Up to date (installed {}, latest {latest}).",
+                            st.version.as_deref().unwrap_or("?")
+                        )
+                    };
+                    (note, st.update_available)
+                } else {
+                    (
+                        format!(
+                            "gflow-cli is not installed (latest release: v{latest}). Install is optional."
+                        ),
+                        true,
+                    )
+                }
+            }
+        };
+        self.provider_detail_with_alert("flow", None, None, Some(&msg), warn)
             .await
     }
 }

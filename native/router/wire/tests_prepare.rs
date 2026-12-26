@@ -719,3 +719,78 @@ fn novel_and_image_error_and_variant_branches() {
         "images"
     );
 }
+
+#[test]
+fn relay_fast_and_civitai_red_ecosystems_prepare_correctly() {
+    let conn = cjson!({});
+    let ri = model(
+        "relay-fast",
+        "gpt-image-2.5",
+        "relay-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    let op_i = prep(
+        &ri,
+        &req("text-to-image", Some("lighthouse"), json!({}), vec![]),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op_i.path, "images/generations");
+    assert_eq!(op_i.data["model"], "gpt-image-2.5");
+
+    let rv = model(
+        "relay-fast",
+        "kling-3.0",
+        "relay-video",
+        &["text-to-video"],
+        json!({}),
+    );
+    let op_v = prep(
+        &rv,
+        &req("text-to-video", Some("waves"), json!({}), vec![]),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op_v.path, "videos");
+    assert_eq!(op_v.data["model"], "kling-3.0");
+
+    let rs = model(
+        "relay-fast",
+        "grok-voice",
+        "relay-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let op_s = prep(
+        &rs,
+        &req("text-to-audio", Some("hello"), json!({}), vec![]),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op_s.path, "audio/speech");
+    assert_eq!(op_s.data["model"], "grok-voice");
+
+    for (id, engine, eco) in [
+        ("flux1/dev", "flux1", "dev"),
+        ("sdxl/base", "sdxl", "base"),
+        ("pony/v6", "sdxl", "pony"),
+        ("illustrious/v1", "sdxl", "illustrious"),
+        ("flux2/klein", "flux2", "klein"),
+    ] {
+        let cv = model("civitai-red", id, "civitai", &["text-to-image"], json!({}));
+        let op = prep(
+            &cv,
+            &req("text-to-image", Some("portrait"), json!({}), vec![]),
+            &[],
+            &conn,
+        )
+        .unwrap();
+        assert_eq!(op.path, "consumer/workflows");
+        assert_eq!(op.data["steps"][0]["input"]["engine"], engine);
+        assert_eq!(op.data["steps"][0]["input"]["model"], eco);
+    }
+}

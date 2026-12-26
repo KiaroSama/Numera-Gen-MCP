@@ -1,6 +1,6 @@
 {
   "name": "numera-gen",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Workflow skill for Numera Gen 2.4 media router, local web studio, CLI, and MCP server: 44 connectable providers (API Key, Cookie, OAuth, Local), Usage & Costs analytics, ComfyUI, and five creative handoff profiles.",
   "author": {
     "name": "KiaroSama",

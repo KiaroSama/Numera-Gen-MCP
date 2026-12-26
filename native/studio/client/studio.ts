@@ -123,8 +123,10 @@ function renderPinnedSection(pinned: Array<string>): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-pin-key]")) {
     const key = btn.dataset.pinKey ?? "";
     const active = set.has(key);
+    const parentLabel = btn.closest<HTMLElement>(".nav-row")?.dataset.navLabel ?? key;
     btn.classList.toggle("is-pinned", active);
     btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.setAttribute("aria-label", active ? `Unpin ${parentLabel}` : `Pin ${parentLabel}`);
     btn.title = active ? "Unpin from top" : "Pin to top";
   }
 
@@ -250,12 +252,13 @@ async function copyText(btn: HTMLButtonElement, value: string, original: string)
   if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
     return;
   }
+  const labelTarget = btn.querySelector("span") ?? btn;
   try {
     await navigator.clipboard.writeText(value);
-    btn.textContent = "Copied!";
+    labelTarget.textContent = "Copied!";
     btn.dataset.copied = "1";
     window.setTimeout(() => {
-      btn.textContent = original;
+      labelTarget.textContent = original;
       delete btn.dataset.copied;
     }, 1600);
   } catch {
@@ -270,9 +273,69 @@ function initCopyButtons(): void {
       if (!value) {
         return;
       }
-      const original = btn.textContent ?? "Copy";
+      const labelTarget = btn.querySelector("span") ?? btn;
+      const original = (labelTarget.textContent ?? "Copy").trim() || "Copy";
       void copyText(btn, value, original);
     });
+  }
+}
+
+function initProviderSearch(): void {
+  const input = document.querySelector<HTMLInputElement>("#provider-search-input");
+  const grid = document.getElementById("provider-directory-grid");
+  const empty = document.getElementById("provider-search-empty");
+  const count = document.getElementById("provider-search-count");
+  const clearBtn = document.getElementById("provider-search-clear");
+  if (!input || !grid) {
+    return;
+  }
+  const cards = Array.from(
+    grid.querySelectorAll<HTMLElement>(".provider-card[data-provider-search]"),
+  );
+  const apply = (): void => {
+    const q = input.value.trim().toLowerCase();
+    // Per user spec: live filtering activates once at least 2 characters are typed.
+    if (q.length < 2) {
+      for (const card of cards) {
+        card.hidden = false;
+      }
+      grid.hidden = false;
+      if (empty) {
+        empty.hidden = true;
+      }
+      if (count) {
+        count.hidden = true;
+      }
+      return;
+    }
+    let shown = 0;
+    for (const card of cards) {
+      const hay = card.dataset.providerSearch ?? "";
+      const match = hay.includes(q);
+      card.hidden = !match;
+      if (match) {
+        shown += 1;
+      }
+    }
+    grid.hidden = shown === 0;
+    if (empty) {
+      empty.hidden = shown > 0;
+    }
+    if (count) {
+      count.hidden = false;
+      count.textContent = shown === 1 ? "1 matching provider" : `${shown} matching providers`;
+    }
+  };
+  input.addEventListener("input", apply);
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      input.value = "";
+      apply();
+      input.focus();
+    });
+  }
+  if (input.value.trim().length >= 2) {
+    apply();
   }
 }
 
@@ -281,9 +344,40 @@ function initModals(): void {
     trigger.addEventListener("click", () => {
       const dialog = document.querySelector<HTMLDialogElement>("#compatible-modal");
       const select = document.querySelector<HTMLSelectElement>("#compat-type-select");
+      const connInput = dialog?.querySelector<HTMLInputElement>('input[name="connection"]');
+      const baseInput = dialog?.querySelector<HTMLInputElement>('input[name="base_url"]');
+      const modelInput = dialog?.querySelector<HTMLInputElement>('input[name="models"]');
+      const adapterSelect = dialog?.querySelector<HTMLSelectElement>('select[name="adapter"]');
       const kind = trigger.dataset.openCompatible;
       if (select && (kind === "openai-compatible" || kind === "anthropic-compatible")) {
         select.value = kind;
+      }
+      if (kind === "anthropic-compatible") {
+        if (connInput) {
+          connInput.placeholder = "my-anthropic-relay";
+        }
+        if (baseInput) {
+          baseInput.placeholder = "https://gateway.example.com";
+        }
+        if (modelInput) {
+          modelInput.placeholder = "claude-image-model";
+        }
+        if (adapterSelect) {
+          adapterSelect.value = "openai-responses";
+        }
+      } else {
+        if (connInput) {
+          connInput.placeholder = "my-openai-relay";
+        }
+        if (baseInput) {
+          baseInput.placeholder = "https://gateway.example.com/v1";
+        }
+        if (modelInput) {
+          modelInput.placeholder = "gpt-image-2";
+        }
+        if (adapterSelect) {
+          adapterSelect.value = "openai-images";
+        }
       }
       if (dialog) {
         dialog.showModal();
@@ -394,7 +488,9 @@ function initLightbox(): void {
       } else if (op === "out") {
         setZoom(scale / 1.35);
       } else if (op === "actual") {
-        setZoom(2);
+        const rendered = Math.max(1, img.clientWidth);
+        const nativeScale = img.naturalWidth > 0 ? img.naturalWidth / rendered : 2;
+        setZoom(Math.max(1, nativeScale));
       } else {
         resetFit();
       }
@@ -474,6 +570,7 @@ initThemeSweep();
 initSidebar();
 initConnectionMonitor();
 initCopyButtons();
+initProviderSearch();
 initModals();
 initImportFilter();
 initDetailModelFilter();

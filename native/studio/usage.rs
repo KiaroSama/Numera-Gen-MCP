@@ -13,14 +13,12 @@ use hyper::{body::Bytes, header};
 use maud::html;
 
 fn money(v: f64) -> String {
-    if v >= 10.0 {
+    if v >= 100.0 {
         format!("${v:.2}")
-    } else if v >= 0.01 {
+    } else if v == 0.0 || v >= 0.001 {
         format!("${v:.4}")
-    } else if v > 0.0 {
-        format!("${v:.6}")
     } else {
-        "$0.00".to_owned()
+        format!("${v:.6}")
     }
 }
 
@@ -165,9 +163,11 @@ impl Studio {
                         }
                     }
                     form.filters.filters-grid action="usage" method="get" {
-                        input type="hidden" name="range" value="custom";
-                        label { "From (UTC)" input type="date" name="from" value=(summary.from_date.as_deref().unwrap_or("")); }
-                        label { "To (UTC)" input type="date" name="to" value=(summary.to_date.as_deref().unwrap_or("")); }
+                        input type="hidden" name="range" value=(summary.range);
+                        @if summary.range == "custom" {
+                            label { "From (UTC)" input type="date" name="from" value=(summary.from_date.as_deref().unwrap_or("")); }
+                            label { "To (UTC)" input type="date" name="to" value=(summary.to_date.as_deref().unwrap_or("")); }
+                        }
                         label { "Provider"
                             select name="provider" {
                                 option value="" { "All providers" }
@@ -191,12 +191,13 @@ impl Studio {
                         small { (summary.costed_requests) " / " (summary.request_count) " jobs in window" }
                     }
                     article.kpi {
-                        div.kpi-top { span{"Today (UTC " (summary.utc_date) ")"} (icon("usage")) }
+                        div.kpi-top { span{"Today (UTC)"} (icon("usage")) }
                         strong { (money(summary.daily_cost_usd)) }
                         small {
+                            (summary.utc_date)
                             @if let Some(lim) = b.daily_limit_usd {
-                                "Cap " (money(lim)) " · " (b.daily_pct.unwrap_or(0.0).round()) "%"
-                            } @else { "No daily cap set" }
+                                " · Cap " (money(lim)) " (" (b.daily_pct.unwrap_or(0.0).round()) "%)"
+                            } @else { " · No daily cap set" }
                         }
                     }
                     article.kpi {
@@ -215,9 +216,12 @@ impl Studio {
                     }
                 }
 
-                @if !summary.daily_series.is_empty() {
+                    @if !summary.daily_series.is_empty() {
                     section.sheet {
-                        h2 { "Daily spend trend" }
+                        div.between {
+                            h2 { "Daily spend trend" }
+                            span.hint.mono { "Peak " (money(max_day)) }
+                        }
                         div.chart-bars role="img" aria-label="Daily spend bar chart" {
                             @for day in &summary.daily_series {
                                 @let h = (day.cost_usd / max_day * 100.0).clamp(4.0, 100.0);
@@ -397,10 +401,10 @@ mod branch_tests {
 
     #[test]
     fn usage_formatters_cover_every_tier() {
-        assert_eq!(money(0.0), "$0.00");
+        assert_eq!(money(0.0), "$0.0000");
         assert_eq!(money(0.0005), "$0.000500");
         assert_eq!(money(0.25), "$0.2500");
-        assert_eq!(money(12.5), "$12.50");
+        assert_eq!(money(12.5), "$12.5000");
         assert_eq!(bar_class(50.0), "budget-fill");
         assert_eq!(bar_class(85.0), "budget-fill warn");
         assert_eq!(bar_class(100.0), "budget-fill bad");

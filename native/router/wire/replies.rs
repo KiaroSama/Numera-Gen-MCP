@@ -117,7 +117,13 @@ pub(super) fn values(v: &Value) -> Result<&[Value]> {
 }
 
 pub(super) fn json_body(response: &ApiResponse) -> Result<Value> {
-    serde_json::from_slice(&response.bytes).map_err(|_| unexpected())
+    // Some providers (e.g. relay.fast) emit leading keepalive newlines before JSON.
+    let trimmed = response
+        .bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .map_or(&[][..], |i| &response.bytes[i..]);
+    serde_json::from_slice(trimmed).map_err(|_| unexpected())
 }
 
 pub(super) fn single(kind: Kind, raw: &Value) -> Result<Outcome> {
@@ -339,6 +345,7 @@ pub(super) fn parse(
             | "deep-speech"
             | "grok-speech"
             | "openai-speech"
+            | "relay-speech"
             | "venice-speech"
             | "surplus-speech"
             | "stable-audio"
@@ -352,13 +359,81 @@ pub(super) fn parse(
     if obj["is_fallback"] == true {
         return Err(unexpected());
     }
+    // relay.fast may return HTTP 200 with a JSON `error` payload after keepalive whitespace.
+    if matches!(engine, "relay-image" | "relay-video" | "relay-speech")
+        && let Some(err) = obj.get("error").filter(|v| !v.is_null())
+    {
+        let msg = err
+            .get("message")
+            .and_then(Value::as_str)
+            .or_else(|| err.as_str())
+            .unwrap_or("The provider returned an error in a 200 response.");
+        return Err(NumeraError::new(
+            "provider_rejection",
+            &msg.chars().take(240).collect::<String>(),
+        ));
+    }
     match engine {
-        "openai-image" | "deep-image" | "meta-image" | "grok-image" | "surplus-image"
-        | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool" | "venice-image"
-        | "venice-edit" | "venice-upscale" | "gemini-image" => {
+        "openai-image" | "relay-image" | "deep-image" | "meta-image" | "grok-image"
+        | "surplus-image" | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool"
+        | "venice-image" | "venice-edit" | "venice-upscale" | "gemini-image" => {
             Ok(Outcome::Complete(image_response(row, &obj)?))
         }
         "deep-video" => single(Kind::Video, &obj["video_url"]),
         _ => Ok(Outcome::Pending(job(row, base, &obj)?)),
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    fn model(provider: &str, id: &str, mode: &str, engine: &str) -> Model {
+        Model {
+            provider: provider.into(),
+            id: id.into(),
+            name: id.into(),
+            modes: vec![mode.into()],
+            engine: engine.into(),
+            limits: json!({}),
+            note: None,
+        }
+    }
+
+    #[test]
+    fn relay_image_handles_keepalive_whitespace_and_200_error() {
+        let m = model(
+            "relay-fast",
+            "gpt-image-2.5",
+            "text-to-image",
+            "relay-image",
+        );
+        let resp = ApiResponse {
+            status: 200,
+            bytes: b"\n\n  {\"error\":{\"message\":\"quota exceeded\"}}\n".to_vec(),
+            mime: "application/json".into(),
+            request_id: None,
+        };
+        let err = parse(&m, "https://relay.fast/v1", resp, 4_000_000).unwrap_err();
+        assert_eq!(err.code, "provider_rejection");
+        assert!(err.message.contains("quota exceeded"));
+    }
+
+    #[test]
+    fn relay_speech_accepts_raw_mp3_bytes() {
+        let m = model("relay-fast", "grok-voice", "text-to-audio", "relay-speech");
+        let resp = ApiResponse {
+            status: 200,
+            bytes: b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec(),
+            mime: "audio/mpeg".into(),
+            request_id: None,
+        };
+        match parse(&m, "https://relay.fast/v1", resp, 4_000_000).unwrap() {
+            Outcome::Complete(items) => {
+                assert_eq!(items.len(), 1);
+                assert!(items[0].url.starts_with("data:audio/mpeg;base64,"));
+            }
+            _ => panic!("expected complete raw audio"),
+        }
     }
 }

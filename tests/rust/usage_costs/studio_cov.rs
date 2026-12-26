@@ -246,7 +246,7 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
         open.headers()[reqwest::header::LOCATION]
             .to_str()
             .unwrap()
-            .strip_suffix("create")
+            .strip_suffix("home")
             .unwrap()
     );
     let cookie = open.headers()[reqwest::header::SET_COOKIE]
@@ -259,7 +259,7 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
 
     let routes = [
         ("home", "Connected providers"),
-        ("providers", "All (44)"),
+        ("providers", "All (45)"),
         ("providers?cat=connected", "Connected"),
         ("usage", "Spending cap reached"),
         ("usage?refresh_balance=1", "Provider balances"),
@@ -295,9 +295,16 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
             .unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK, "route={route}");
         let body = resp.text().await.unwrap();
+        let base_path = open.headers()[reqwest::header::LOCATION]
+            .to_str()
+            .unwrap()
+            .strip_suffix("home")
+            .unwrap();
+        let script_tag = format!("<script src=\"{base_path}studio.js\" defer></script>");
         let stripped = body
             .replace("<script src=\"studio.js\" defer></script>", "")
-            .replace("<script src=\"../studio.js\" defer></script>", "");
+            .replace("<script src=\"../studio.js\" defer></script>", "")
+            .replace(&script_tag, "");
         assert!(
             !stripped.contains("<script"),
             "unexpected inline script tag in {route}"
@@ -626,7 +633,7 @@ async fn empty_studio_usage_logs_and_composer_branches() {
         open.headers()[reqwest::header::LOCATION]
             .to_str()
             .unwrap()
-            .strip_suffix("create")
+            .strip_suffix("home")
             .unwrap()
     );
     let cookie = open.headers()[reqwest::header::SET_COOKIE]

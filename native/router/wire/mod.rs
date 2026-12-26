@@ -90,7 +90,7 @@ pub struct Input<'a> {
 
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
-        "openai-image" => {
+        "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
         }
         "surplus-image" => "size n quality response_format",
@@ -123,7 +123,9 @@ fn allowed(model: &Model) -> &'static str {
         "pixai-video" => "firstFrameMediaId lastFrameMediaId duration",
         "firefly-image" => "resolution aspect_ratio seed",
         "firefly-video" => "size seed",
-        "civitai" => "width height modelVersion cfgScale steps seed negativePrompt",
+        "civitai" => {
+            "width height modelVersion cfgScale steps seed negativePrompt engine model operation"
+        }
         "hf-image" => "width height num_inference_steps guidance_scale negative_prompt seed",
         "replicate" => {
             "aspect_ratio num_outputs num_inference_steps output_format output_quality seed"
@@ -141,7 +143,7 @@ fn allowed(model: &Model) -> &'static str {
         "venice-music" => "duration_seconds lyrics_prompt force_instrumental loop",
         "grok-video" => "aspect_ratio duration resolution",
         "grok-edit" => "operation duration resolution",
-        "meta-video" => "duration ratio",
+        "meta-video" | "relay-video" => "duration ratio size aspect_ratio",
         "veo" => "aspect_ratio duration resolution generate_audio negative_prompt seed",
         "surplus-video" => "duration_seconds aspect_ratio resolution",
         "surplus-music" => "duration_seconds lyrics",
@@ -150,7 +152,7 @@ fn allowed(model: &Model) -> &'static str {
         }
         "bfl-video" => "duration resolution aspect_ratio seed",
         "runway" => "ratio duration seed",
-        "openai-speech" => "voice response_format speed instructions",
+        "openai-speech" | "relay-speech" => "voice response_format speed instructions",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
         "grok-speech" => "voice_id language",
         "deep-speech" => "voice speed",

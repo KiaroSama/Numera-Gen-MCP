@@ -48,14 +48,30 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         .build()
         .unwrap();
 
-    // Enter session and verify replay is forbidden
+    // Prefetch and HEAD must not lock out or burn the session entry link
+    assert_eq!(
+        http.get(&entry)
+            .header("Sec-Purpose", "prefetch")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        http.head(&entry).send().await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    // Enter session and verify same-process link reuse + localhost Host + styled HTML 403
     let first = http.get(&entry).send().await.unwrap();
     assert_eq!(first.status(), StatusCode::SEE_OTHER);
     let prefix = first.headers()[header::LOCATION]
         .to_str()
         .unwrap()
-        .trim_end_matches("create")
-        .to_owned();
+        .rsplit_once('/')
+        .map(|(base, _)| format!("{base}/"))
+        .unwrap();
     let cookie = first.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()
@@ -65,8 +81,40 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         .to_owned();
     assert_eq!(
         http.get(&entry).send().await.unwrap().status(),
-        StatusCode::FORBIDDEN
+        StatusCode::SEE_OTHER
     );
+    let localhost_entry = entry.replace("127.0.0.1", "localhost");
+    assert_eq!(
+        http.get(&localhost_entry).send().await.unwrap().status(),
+        StatusCode::SEE_OTHER
+    );
+    let bad_open = http
+        .get(format!("{origin}/open/invalid-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_open.status(), StatusCode::FORBIDDEN);
+    assert!(
+        bad_open.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("text/html")
+    );
+    let root_unauth = http.get(format!("{origin}/")).send().await.unwrap();
+    assert_eq!(root_unauth.status(), StatusCode::FORBIDDEN);
+    assert!(
+        root_unauth.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("text/html")
+    );
+    let root_auth = http
+        .get(format!("{origin}/"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(root_auth.status(), StatusCode::SEE_OTHER);
 
     // Missing cookie -> forbidden
     assert_eq!(

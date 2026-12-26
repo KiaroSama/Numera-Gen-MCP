@@ -3,6 +3,7 @@ pub mod discovery;
 pub mod fal_image;
 pub mod finalization;
 pub mod generation;
+pub mod gflow;
 pub mod health;
 pub mod identity;
 pub mod jobs;
