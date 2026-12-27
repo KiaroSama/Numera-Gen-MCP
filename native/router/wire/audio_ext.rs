@@ -267,6 +267,10 @@ mod tests {
         assert_eq!(parse_sample_rate("audio/L16;codec=pcm;rate=24000"), 24_000);
         assert_eq!(parse_sample_rate("audio/pcm;rate=16000"), 16_000);
         assert_eq!(parse_sample_rate("audio/pcm"), 24_000);
+        assert_eq!(parse_sample_rate("audio/pcm;rate=100"), 24_000);
+        assert_eq!(parse_sample_rate("audio/pcm;rate=500000"), 24_000);
+        assert_eq!(parse_sample_rate("audio/pcm;rate=bad"), 24_000);
+        assert!(!is_extended_audio("other"));
         let pcm = vec![0u8, 1, 2, 3];
         let wav = wrap_pcm_wav(&pcm, 24_000, 1, 16);
         assert_eq!(wav.len(), 48);
@@ -336,12 +340,45 @@ mod tests {
         let vbody = json!({
             "predictions": [
                 { "mimeType": "audio/pcm;rate=24000", "bytesBase64Encoded": STANDARD.encode([1u8, 2, 3, 4]) },
-                { "mimeType": "audio/wav", "bytesBase64Encoded": STANDARD.encode(&wav) }
+                { "mimeType": "audio/L16", "bytesBase64Encoded": STANDARD.encode([5u8, 6]) },
+                { "mimeType": "audio/wav", "bytesBase64Encoded": STANDARD.encode(&wav) },
+                { "ignored": true }
             ]
         });
         let varts = parse_audio(&v, &vbody).unwrap();
-        assert_eq!(varts.len(), 2);
+        assert_eq!(varts.len(), 3);
         assert!(varts[0].url.starts_with("data:audio/wav;base64,"));
+        assert!(parse_audio(&v, &json!({"predictions":[{"bytesBase64Encoded":"!!!"}]})).is_err());
+
+        for encoded in [
+            b"fLaC\x00\x00\x00\x22".as_slice(),
+            b"ID3\x03\x00\x00\x00\x00",
+            [0xffu8, 0xfb, 0x90, 0x00].as_slice(),
+        ] {
+            let b = json!({"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/mpeg","data":STANDARD.encode(encoded)}}]}}]});
+            assert_eq!(parse_audio(&g, &b).unwrap().len(), 1);
+        }
+        assert!(
+            parse_audio(
+                &g,
+                &json!({"candidates":[{"content":{"parts":[{"inlineData":{"data":"!!!"}}]}}]})
+            )
+            .is_err()
+        );
+        assert!(
+            parse_audio(
+                &g,
+                &json!({"candidates":[{"content":{"parts":[{"inlineData":{}}]}}]})
+            )
+            .is_err()
+        );
+        assert!(
+            parse_audio(
+                &o,
+                &json!({"choices":[{"message":{"audio":{"data":"!!!"}}}]})
+            )
+            .is_err()
+        );
 
         let thought_body = json!({
             "candidates": [{

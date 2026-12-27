@@ -202,6 +202,42 @@ async fn settle(
     }
 }
 
+fn run_gflow_artifact(
+    bin: Option<&str>,
+    model_id: &str,
+    mode: &str,
+    prompt: Option<&str>,
+    aspect: Option<&str>,
+) -> Result<crate::media::fal::Artifact> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let is_video = mode.ends_with("-video");
+    let (ext, mime, kind) = if is_video {
+        ("mp4", "video/mp4", Kind::Video)
+    } else {
+        ("png", "image/png", Kind::Image)
+    };
+    let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
+    let out_file =
+        std::env::temp_dir().join(format!("numera-gflow-{}.{ext}", uuid::Uuid::new_v4()));
+    let args = super::gflow::build_media_args(model_id, mode, prompt, &out_file, aspect)?;
+    let _ = super::gflow::run_media_with(bin, &args, std::time::Duration::from_secs(240))?;
+    let bytes = std::fs::read(&out_file).map_err(|_| {
+        let _ = std::fs::remove_file(&out_file);
+        NumeraError::new(
+            "invalid_response",
+            "Google Flow CLI finished without writing the expected output file.",
+        )
+    })?;
+    let _ = std::fs::remove_file(&out_file);
+    Ok(crate::media::fal::Artifact {
+        kind,
+        role: kind.as_str().into(),
+        url: format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
+        reported_mime: Some(mime.to_owned()),
+        error: None,
+    })
+}
+
 pub struct Submission<'a> {
     pub input: Input<'a>,
     pub operation: wire::Operation,
@@ -216,55 +252,24 @@ impl Submission<'_> {
         cancel: &CancellationToken,
     ) -> Result<Receipt> {
         if self.input.model.engine == "gflow" {
-            use base64::{Engine, engine::general_purpose::STANDARD};
-            let is_video = self.input.request.mode.ends_with("-video");
-            let (ext, mime, kind) = if is_video {
-                ("mp4", "video/mp4", Kind::Video)
-            } else {
-                ("png", "image/png", Kind::Image)
-            };
             let model_id = self.input.model.id.clone();
             let mode = self.input.request.mode.clone();
-            let prompt = self
-                .input
-                .request
-                .prompt
-                .clone()
-                .ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
+            let prompt = self.input.request.prompt.clone();
             let aspect = self.input.parameters["aspect_ratio"]
                 .as_str()
                 .map(str::to_owned);
-            let out_file =
-                std::env::temp_dir().join(format!("numera-gflow-{}.{ext}", uuid::Uuid::new_v4()));
-            let out_clone = out_file.clone();
-            let exec_res = tokio::task::spawn_blocking(move || {
-                super::gflow::execute_media(
+            let artifact = tokio::task::spawn_blocking(move || {
+                let bin = super::gflow::default_bin();
+                run_gflow_artifact(
+                    bin.as_deref(),
                     &model_id,
                     &mode,
-                    &prompt,
-                    &out_clone,
+                    prompt.as_deref(),
                     aspect.as_deref(),
-                    std::time::Duration::from_secs(240),
                 )
             })
             .await
-            .map_err(|_| NumeraError::runtime())?;
-            let _ = exec_res?;
-            let bytes = std::fs::read(&out_file).map_err(|_| {
-                let _ = std::fs::remove_file(&out_file);
-                NumeraError::new(
-                    "invalid_response",
-                    "Google Flow CLI finished without writing the expected output file.",
-                )
-            })?;
-            let _ = std::fs::remove_file(&out_file);
-            let artifact = crate::media::fal::Artifact {
-                kind,
-                role: kind.as_str().into(),
-                url: format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
-                reported_mime: Some(mime.to_owned()),
-                error: None,
-            };
+            .map_err(|_| NumeraError::runtime())??;
             return settle(g, receipt, Outcome::Complete(vec![artifact]), cancel, true).await;
         }
         let outcome = wire::submit(
@@ -533,5 +538,75 @@ mod tests {
             100,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn run_gflow_artifact_validates_prompt_and_missing_bin() {
+        assert_eq!(
+            run_gflow_artifact(None, "imagen-4", "text-to-image", None, None)
+                .unwrap_err()
+                .code,
+            "invalid_input"
+        );
+        assert_eq!(
+            run_gflow_artifact(None, "imagen-4", "text-to-image", Some("cat"), None)
+                .unwrap_err()
+                .code,
+            "setup_required"
+        );
+        assert_eq!(
+            run_gflow_artifact(None, "veo-3.1-fast", "text-to-video", Some("cat"), None)
+                .unwrap_err()
+                .code,
+            "setup_required"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_gflow_artifact_reads_output_and_reports_missing_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("numera-prov-gflow-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, body: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, body).unwrap();
+            let mut perms = std::fs::metadata(&p).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&p, perms).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let writer = make(
+            "gflow-write",
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out-file\" ]; then shift; printf 'ok' > \"$1\"; fi\n  shift\ndone\necho '{}'\n",
+        );
+        let art = run_gflow_artifact(
+            Some(&writer),
+            "imagen-4",
+            "text-to-image",
+            Some("cat"),
+            Some("16:9"),
+        )
+        .unwrap();
+        assert_eq!(art.kind, Kind::Image);
+        assert!(art.url.starts_with("data:image/png;base64,"));
+        let vid = run_gflow_artifact(
+            Some(&writer),
+            "veo-3.1-fast",
+            "text-to-video",
+            Some("cat"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(vid.kind, Kind::Video);
+        assert!(vid.url.starts_with("data:video/mp4;base64,"));
+        let noop = make("gflow-noop", "#!/bin/sh\necho '{}'\n");
+        assert_eq!(
+            run_gflow_artifact(Some(&noop), "imagen-4", "text-to-image", Some("cat"), None)
+                .unwrap_err()
+                .code,
+            "invalid_response"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

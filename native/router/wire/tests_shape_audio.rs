@@ -464,4 +464,122 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         "gflow-cli"
     );
     assert!(call(&gf_i, "text-to-image", None, json!({}), &[], &conn).is_err());
+
+    let oa = model(
+        "openai",
+        "gpt-audio-1.5",
+        "openai-audio",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let odef = call(&oa, "text-to-audio", Some("hi"), json!({}), &[], &conn).unwrap();
+    assert_eq!(odef.data["audio"]["voice"], "alloy");
+    assert_eq!(odef.data["audio"]["format"], "wav");
+    assert_eq!(
+        call(
+            &oa,
+            "text-to-audio",
+            Some("hi"),
+            json!({"format":"flac"}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .data["audio"]["format"],
+        "flac"
+    );
+
+    let ts = model(
+        "together",
+        "hexgrad/Kokoro-82M",
+        "together-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let ts2 = call(
+        &ts,
+        "text-to-audio",
+        Some("hi"),
+        json!({"voice":"v1","response_format":"mp3"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(ts2.data["voice"], "v1");
+    assert_eq!(ts2.data["response_format"], "mp3");
+
+    let qs = model(
+        "qwen",
+        "qwen-tts",
+        "qwen-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    let qs2 = call(
+        &qs,
+        "text-to-audio",
+        Some("hi"),
+        json!({"voice":"Chelsie","response_format":"flac"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(qs2.data["voice"], "Chelsie");
+    assert_eq!(qs2.data["response_format"], "flac");
+
+    let es = model(
+        "elevenlabs",
+        "eleven_text_to_sound_v3",
+        "eleven-sfx",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert!(
+        call(&es, "text-to-audio", Some("thunder"), json!({}), &[], &conn)
+            .unwrap()
+            .data
+            .get("duration_seconds")
+            .is_none()
+    );
+    assert_eq!(
+        call(
+            &es,
+            "text-to-audio",
+            Some("thunder"),
+            json!({"duration":5}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .data["duration_seconds"],
+        5
+    );
+
+    let em = model(
+        "elevenlabs",
+        "music_v2_5",
+        "eleven-music",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert!(
+        call(&em, "text-to-audio", Some("ambient"), json!({}), &[], &conn)
+            .unwrap()
+            .data
+            .get("music_length_ms")
+            .is_none()
+    );
+    assert_eq!(
+        call(
+            &em,
+            "text-to-audio",
+            Some("ambient"),
+            json!({"duration":5}),
+            &[],
+            &conn
+        )
+        .unwrap()
+        .data["music_length_ms"],
+        5_000
+    );
 }

@@ -452,6 +452,10 @@ pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> 
         .unwrap_or_else(|_| json!({"ok": true, "stdout": stdout})))
 }
 
+pub(super) fn default_bin() -> Option<String> {
+    find_program(&["gflow"])
+}
+
 pub fn execute_media(
     model_id: &str,
     mode: &str,
@@ -681,6 +685,46 @@ mod tests {
                 .message,
             "gflow-cli installation failed."
         );
+
+        let gflow_media = write_script(
+            "gflow-media",
+            "#!/bin/sh\ncase \"$1\" in\n  json) echo '{\"id\":\"1\"}';;\n  plain) echo 'done';;\n  noprof) echo 'No profiles found' >&2; exit 1;;\n  notlog) echo 'not logged in'; exit 1;;\n  notauth) echo 'not authenticated'; exit 1;;\n  errstderr) echo 'boom' >&2; exit 1;;\n  errstdout) echo 'bad'; exit 1;;\n  slow) sleep 2;;\nesac\n",
+        );
+        let a = |s: &str| vec![s.to_owned()];
+        assert_eq!(
+            run_media_with(Some(&gflow_media), &a("json"), Duration::from_secs(2)).unwrap()["id"],
+            "1"
+        );
+        assert_eq!(
+            run_media_with(Some(&gflow_media), &a("plain"), Duration::from_secs(2)).unwrap()["stdout"],
+            "done"
+        );
+        for mode in ["noprof", "notlog", "notauth"] {
+            assert_eq!(
+                run_media_with(Some(&gflow_media), &a(mode), Duration::from_secs(2))
+                    .unwrap_err()
+                    .code,
+                "auth_required"
+            );
+        }
+        assert!(
+            run_media_with(Some(&gflow_media), &a("errstderr"), Duration::from_secs(2))
+                .unwrap_err()
+                .message
+                .contains("boom")
+        );
+        assert!(
+            run_media_with(Some(&gflow_media), &a("errstdout"), Duration::from_secs(2))
+                .unwrap_err()
+                .message
+                .contains("bad")
+        );
+        assert_eq!(
+            run_media_with(Some(&gflow_media), &a("slow"), Duration::from_millis(80))
+                .unwrap_err()
+                .code,
+            "timeout"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -692,40 +736,42 @@ mod tests {
         assert_eq!(i1[0..2], ["image", "t2i"]);
         assert!(i1.contains(&"nano2".to_owned()));
         assert!(i1.contains(&"16:9".to_owned()));
-        assert!(
-            build_media_args("nano3", "text-to-image", "cat", out, None)
-                .unwrap()
-                .contains(&"nano3".to_owned())
-        );
-        assert!(
-            build_media_args("harbor-lite", "text-to-image", "cat", out, None)
-                .unwrap()
-                .contains(&"nano2-lite".to_owned())
-        );
-        assert!(
-            build_media_args("nano-pro", "text-to-image", "cat", out, None)
-                .unwrap()
-                .contains(&"nano-pro".to_owned())
-        );
-        let v1 = build_media_args(
-            "veo-3.1-fast",
-            "text-to-video",
-            "wave",
-            Path::new("v.mp4"),
-            None,
-        )
-        .unwrap();
+        for (id, mode, expected) in [
+            ("nano3", "text-to-image", "nano3"),
+            ("harbor-lite", "text-to-image", "nano2-lite"),
+            ("nano-pro", "text-to-image", "nano-pro"),
+            ("beluga-x", "text-to-image", "nano3"),
+            ("gem_pix_2", "text-to-image", "nano-pro"),
+            ("veo-lp", "text-to-video", "veo-lite-lp"),
+            ("omni-1.2-flash", "text-to-video", "omni-1.2-flash"),
+            ("omni_1_2", "text-to-video", "omni-1.2-flash"),
+            ("veo_lower", "text-to-video", "veo-lite-lp"),
+        ] {
+            let built = build_media_args(id, mode, "prompt", out, None).unwrap();
+            assert!(built.contains(&expected.to_owned()), "{id} -> {built:?}");
+        }
+        let v1 = build_media_args("veo-3.1-fast", "text-to-video", "wave", out, None).unwrap();
         assert_eq!(v1[0..2], ["video", "t2v"]);
         assert!(v1.contains(&"veo-lite".to_owned()));
-        assert!(
-            build_media_args("veo-lp", "text-to-video", "wave", out, None)
-                .unwrap()
-                .contains(&"veo-lite-lp".to_owned())
-        );
-        assert!(
-            build_media_args("omni-1.2-flash", "text-to-video", "wave", out, None)
-                .unwrap()
-                .contains(&"omni-1.2-flash".to_owned())
+        for bad in [Some(""), Some("bad"), Some("12345678901234567:9")] {
+            assert!(
+                !build_media_args("nano2", "text-to-image", "cat", out, bad)
+                    .unwrap()
+                    .contains(&"--aspect".to_owned())
+            );
+        }
+        assert_eq!(
+            execute_media(
+                "nano2",
+                "text-to-image",
+                "",
+                Path::new("x.png"),
+                None,
+                Duration::from_secs(1)
+            )
+            .unwrap_err()
+            .code,
+            "invalid_input"
         );
         assert_eq!(
             build_media_args("nano2", "text-to-image", "  ", out, None)
