@@ -66,8 +66,8 @@
       "retrieved_at": "2026-12-27",
       "license_or_trademark": "MIT License (OmniRoute icon set); trademark belongs to Cloudflare",
       "theme_compatibility": "both",
-      "bytes": 1038,
-      "sha256": "142f7213322db918ee3e659296b534bc48d2a11b966217f0e98f7a7ea768e258"
+      "bytes": 1032,
+      "sha256": "a986a9eda9b111bb0e3745bb4453f3c7aad33b974367348d36b5c02719ae01a2"
     },
     {
       "provider_id": "comfyui",
@@ -469,8 +469,8 @@
       "retrieved_at": "2026-12-27",
       "license_or_trademark": "Trademark belongs to Relay Fast; converted from public brand asset",
       "theme_compatibility": "both",
-      "bytes": 1330,
-      "sha256": "bbe5399ce49d9647e05967985efbe686b87b4cf2950bb86b41d431b0f5548dd5"
+      "bytes": 1308,
+      "sha256": "cd695776f95a71d2e5336214524ed4190cc31f34c930b400001ff5c254112335"
     },
     {
       "provider_id": "replicate",

@@ -23,18 +23,23 @@ use uuid::Uuid;
 fn usage_inference_estimation_tokens_and_summary_edge_branches() {
     for (p, a, m, expect) in [
         ("", "openai-images", "openai/gpt-image-1", "openai"),
-        ("", "openai-images", "google/imagen-4", "google"),
-        ("", "openai-images", "black-forest-labs/flux", "bfl"),
-        ("", "openai-images", "grok/2", "xai"),
-        ("", "openai-images", "replicate/sdxl", "replicate"),
-        ("", "openai-images", "huggingface/sd", "huggingface"),
+        ("", "openai-images", "google/imagen-4", "openai"),
+        ("", "openai-images", "black-forest-labs/flux", "openai"),
+        ("xai", "openai-images", "grok/2", "xai"),
+        ("replicate", "openai-images", "replicate/sdxl", "replicate"),
+        (
+            "huggingface",
+            "openai-images",
+            "huggingface/sd",
+            "huggingface",
+        ),
         ("", "gemini", "unknown/m", "google"),
         ("", "gemini-interactions", "unknown/m", "google"),
         ("", "openrouter-images", "unknown/m", "openrouter"),
         ("", "comfyui", "unknown/m", "comfyui"),
-        ("", "other", "unknown/m", "openai"),
+        ("", "other", "unknown/m", "generic"),
         ("", "gemini-interactions", "plain", "google"),
-        ("", "openai-images", "fal-ai/flux/dev", "fal"),
+        ("", "fal-queue", "fal-ai/flux/dev", "fal"),
     ] {
         assert_eq!(infer_provider(p, a, m), expect, "{p}|{a}|{m}");
     }

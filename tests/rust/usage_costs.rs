@@ -137,7 +137,7 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
     assert_eq!(simple_tok.source, "token_pricing");
     assert!(simple_tok.cost_usd.unwrap() > 0.0);
 
-    // Provider fallback inference
+    // Serving-provider inference (never guesses from model developer prefix; unknown -> "generic")
     assert_eq!(infer_provider("", "fal-queue", "fal-ai/flux/dev"), "fal");
     assert_eq!(
         infer_provider("", "openai-images", "cx/gpt-6.2-sol"),
@@ -145,11 +145,11 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
     );
     assert_eq!(
         infer_provider("", "openai-images", "deepinfra/ByteDance/Seedream-4.5"),
-        "deepinfra"
+        "openai"
     );
     assert_eq!(
         infer_provider("", "openai-images", "antigravity/gemini-3.1-flash-image"),
-        "google"
+        "openai"
     );
     assert_eq!(
         infer_provider("venice", "openai-images", "anything"),
@@ -373,25 +373,32 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
         "unit_estimate"
     );
 
-    // Every infer_provider prefix + adapter fallback
+    // Serving-provider inference: explicit provider/adapter wins over model prefix; unknown -> "generic"
     for (p, a, m, expect) in [
-        ("", "openai-images", "bfl/flux-2", "bfl"),
-        ("", "openai-images", "xai/grok", "xai"),
-        ("", "openai-images", "meta/muse", "meta"),
-        ("", "openai-images", "venice/img", "venice"),
-        ("", "openai-images", "openrouter/img", "openrouter"),
-        ("", "openai-images", "kling/v2", "kling"),
-        ("", "openai-images", "elevenlabs/v1", "elevenlabs"),
-        ("", "openai-images", "meshy/v1", "meshy"),
-        ("", "openai-images", "tripo/v1", "tripo"),
-        ("", "openai-images", "stability/sd", "stability"),
-        ("", "openai-images", "ideogram/v3", "ideogram"),
-        ("", "openai-images", "runway/gen4", "runway"),
-        ("", "openai-images", "midjourney/v7", "midjourney"),
+        ("bfl", "openai-images", "bfl/flux-2", "bfl"),
+        ("xai", "openai-images", "xai/grok", "xai"),
+        ("meta", "openai-images", "meta/muse", "meta"),
+        ("venice", "openai-images", "venice/img", "venice"),
+        (
+            "openrouter",
+            "openai-images",
+            "openrouter/img",
+            "openrouter",
+        ),
+        ("kling", "openai-images", "kling/v2", "kling"),
+        ("elevenlabs", "openai-images", "elevenlabs/v1", "elevenlabs"),
+        ("meshy", "openai-images", "meshy/v1", "meshy"),
+        ("tripo", "openai-images", "tripo/v1", "tripo"),
+        ("stability", "openai-images", "stability/sd", "stability"),
+        ("ideogram", "openai-images", "ideogram/v3", "ideogram"),
+        ("runway", "openai-images", "runway/gen4", "runway"),
+        ("midjourney", "openai-images", "midjourney/v7", "midjourney"),
+        ("", "openai-images", "bfl/flux-2", "openai"),
         ("", "gemini", "plain", "google"),
         ("", "openrouter-images", "plain", "openrouter"),
         ("", "comfyui", "plain", "comfyui"),
         ("", "openai-images", "plain", "openai"),
+        ("", "other", "plain", "generic"),
     ] {
         assert_eq!(infer_provider(p, a, m), expect, "{p}|{a}|{m}");
     }
