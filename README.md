@@ -12,7 +12,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.6.0](https://img.shields.io/badge/release-v2.6.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.6.0)
+[![Release v2.7.0](https://img.shields.io/badge/release-v2.7.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.7.0)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -33,13 +33,12 @@ server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on W
 and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
 files, or falling back to a different model.
 
-## What changed in 2.6.0
+## What changed in 2.7.0
 
-- **Expanded generative model catalog (`1,664` unique routes):** added 497 documented non-deprecated models across 20 providers (`Google Gemini` 4 to 34, `Vertex` 6 to 17, `OpenAI` 12 to 23, `ElevenLabs` 4 to 11, `Suno` 2 to 7, `Together` 2 to 6, `Uncensored` 1 to 25, `Vidu` 2 to 15, `MiniMax` 3 to 15, `Qwen` 2 to 42, `Ideogram` 1 to 4, `Luma` 2 to 4, `Meta` 3 to 4, `xAI` 4 to 5, `Tripo` 1 to 12, `BFL` 8 to 13, `Runway` 1 to 91, `DeepInfra` 3 to 78, `Replicate` 1 to 147, and `OpenRouter` 106 to 112), loaded from split JSONL files under `native/router/catalog/`.
-- **New Google & OpenAI audio, music, and direct Veo engines:** added `gemini-speech` (automatically wraps Gemini's 24 kHz 16-bit LE mono PCM into a playable 44-byte RIFF `WAVE` header), `gemini-music` (Lyria on Gemini Developer API and Vertex AI), direct Google Developer API `veo` (`:predictLongRunning`), `openai-audio` (`POST chat/completions` with `modalities: ["text","audio"]` for `gpt-audio-1.5`, `gpt-audio`, `gpt-audio-mini`, `gpt-4o-audio-preview`, and `gpt-4o-mini-audio-preview`), `together-speech`, `qwen-speech`, `eleven-sfx`, and `eleven-music`. Legacy OpenAI `tts-1`, `tts-1-hd`, and `gpt-4o-mini-tts` now carry a `2027-01-06` shutdown warning.
-- **Installed and wired `gflow-cli` (`0.123.0`):** wired `engine == "gflow"` end-to-end across `wire/mod.rs`, `router/plan.rs`, `services/gflow.rs`, and `services/provider.rs` with safe argv (no shell interpolation), bounded timeout, temp-file cleanup, and clear `setup_required`/`auth_required` errors.
-- **README hero, icon contrast, and overflow fixes:** added tightly cropped `docs/assets/logo-hero.png` above the `Numera Gen MCP` heading (keeping signed `docs/assets/logo.png` untouched), gave transparent dark-glyph marks (`Midjourney`, `Pika`, `fal`, `Qwen`, `DeepInfra`, `Udio`) crisp white rounded tiles in Dark mode without inverting colors, gave ultra-light marks (`Pollinations`, `Surplus`) dark slate tiles in Light mode, and fixed flexbox overflow bounds on provider cards, tables, facts, and model headers.
-- **Catalog speed and `v2.5.0` QA polish (`V25-001`–`V25-008`):** precomputed lowercase search keys in `Catalog`, avoided per-tile SQLite locks in Library rendering, preserved `Cache-Control: public, max-age=3600, immutable` on `/provider-icon/*`, added `[hidden] { display: none !important; }`, removed duplicate sidebar CSS rules and tightened `1280×800` fit, shortened theme sweep from `520ms` to `220ms`, expanded receipt metadata fallback + UNC prefix stripping, mapped `unknown` route checks to `configured`, added clickable `/handoff` profile pills, and surfaced literal `Unlimited` for ComfyUI.
+- **Studio typography and layout:** embedded four local variable WOFF2 fonts (`Inter`, `Vazirmatn`, `Instrument Sans`, and `JetBrains Mono`) in `native/studio/font.css` with separate SIL OFL 1.1 notices and SHA-256 provenance under `docs/licenses/fonts/`. Added a collapsible desktop sidebar (`240px` expanded, `64px` collapsed) with `localStorage` persistence and hover/focus tooltips, a `60px` sticky header, a `360px` Create controls column, `dir="auto"` prompts and negative prompts, and `44px`/`16px` coarse-pointer inputs.
+- **Provider icons and brand attribution:** added a `51`-asset SHA-256 `native/studio/provider_icons/manifest.json`, a neutral `generic.svg` fallback (replacing the old OpenAI default), paired `midjourney-dark.svg` / `midjourney-light.svg` assets, `docs/PROVIDER-ICONS.md`, strict filename/extension icon serving with `ETag` and `?v=<sha8>` cache busting, and `native/router/brand.rs` to distinguish the serving provider from the model developer across Studio views and historical receipts.
+- **Connection setup and error recovery:** new connections now check all available executable models by default, include `Select all` / `Clear all` controls with a live selected count, and raise the per-connection cap from `100` to `1,000`. Error screens replace the dead-end link with `Go back`, `Connections`, `Providers`, and `Jobs & Logs` actions.
+- **Wire and `gflow-cli` hardening:** added `vertex-imagen` (`:predict`), Replicate non-image prediction dispatch (`video`, `audio`, `3d`), Qwen DashScope nested TTS payloads, an explicit Ideogram endpoint allowlist, a fail-closed `catalog::engine_supports_mode` registry, strict `audio/pcm` / `audio/l16` WAV wrapping, `gflow-cli 0.123.0` pre-spawn validation with `i2i`/`i2v` RAII reference temp dirs, concurrent bounded pipe draining, redaction, and `native/router/wire/tests_catalog_matrix.rs`.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -95,7 +94,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.6.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.7.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -170,7 +169,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.6.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.7.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,

@@ -49,6 +49,9 @@ pub fn icon(key: &str) -> Html {
         "copy" => "M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1",
         "zoom-in" => "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35M11 8v6M8 11h6",
         "zoom-out" => "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.35-4.35M8 11h6",
+        "sidebar" => {
+            "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M9 4v16"
+        }
         _ => "M4 12h16",
     };
     html! {svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"{path d=(d){}}}
@@ -91,9 +94,14 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                 a.skip href="#main"{"Skip to workspace"}
                 div.layout{
                     aside.rail aria-label="Primary navigation"{
-                        a.wordmark href=(format!("{base_prefix}home")){
-                            img src=(format!("{base_prefix}logo.png")) alt="Numera Gen MCP logo" width="54" height="54";
-                            div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Media Router Studio"}}
+                        div.rail-head {
+                            a.wordmark href=(format!("{base_prefix}home")){
+                                img src=(format!("{base_prefix}logo.png")) alt="Numera Gen MCP logo" width="44" height="44";
+                                div.brandtext{strong{"Numera " span.accent{"Gen"}}small{"Media Router Studio"}}
+                            }
+                            button.rail-toggle type="button" id="rail-toggle" aria-expanded="true" aria-controls="rail-nav" aria-label="Collapse sidebar" title="Collapse sidebar" {
+                                (icon("sidebar"))
+                            }
                         }
                         div.rail-search {
                             input type="search" id="rail-filter" placeholder="Search menu…" aria-label="Filter navigation" autocomplete="off";
@@ -113,7 +121,7 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                                     summary.navlabel { (heading) }
                                     @for (key, label) in &NAV[start..end] {
                                         div.nav-row data-nav-key=(*key) data-nav-label=(*label) {
-                                            a.nav-link href=(format!("{base_prefix}{key}")) aria-current=[(*key==current).then_some("page")] {
+                                            a.nav-link href=(format!("{base_prefix}{key}")) title=(*label) aria-current=[(*key==current).then_some("page")] {
                                                 (icon(key))
                                                 span { (*label) }
                                             }
@@ -182,16 +190,22 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
 }
 
 pub fn error(e: &crate::error::NumeraError) -> Html {
+    let base_prefix = super::current_base();
     frame(
         "",
-        "Check this request",
+        "Could not complete request",
         html! {
             section.sheet role="alert"{
                 h2{(e.message)}
                 p{(e.next_action)}
-                code{(e.code)}
-                p{"Use your browser’s Back button to review the form. If you already submitted a request, check Jobs before sending another."}
-                a.btn href="jobs"{"Check jobs"}
+                p.hint{"Error code: " code{(e.code)}}
+                p{"Go back to adjust the form and try again. If you already submitted a generation job, check Jobs & Logs before sending another."}
+                div.actions {
+                    button.btn.primary type="button" data-history-back="1" data-fallback-href=(format!("{base_prefix}connections")) { (icon("arrow-left")) "Go back" }
+                    a.btn href=(format!("{base_prefix}connections")) { (icon("connections")) "Connections" }
+                    a.btn href=(format!("{base_prefix}providers")) { (icon("providers")) "Providers" }
+                    a.btn.ghost href=(format!("{base_prefix}jobs")) { (icon("jobs")) "Jobs & Logs" }
+                }
             }
         },
     )

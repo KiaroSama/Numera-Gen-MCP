@@ -555,6 +555,26 @@ impl Store {
                     {
                         out["connection"] = json!(c);
                     }
+                    if out.get("provider").is_none()
+                        && let Some(p) = r["provider"].as_str()
+                    {
+                        out["provider"] = json!(p);
+                    }
+                    if out.get("adapter").is_none()
+                        && let Some(a) = r["adapter"].as_str()
+                    {
+                        out["adapter"] = json!(a);
+                    }
+                    if out.get("icon_url").is_none()
+                        && let Some(ic) = r["icon_url"].as_str().or_else(|| r["iconUrl"].as_str())
+                    {
+                        out["icon_url"] = json!(ic);
+                    }
+                    if out.get("engine").is_none()
+                        && let Some(eng) = r["upstream_job"]["engine"].as_str()
+                    {
+                        out["engine"] = json!(eng);
+                    }
                     if out.get("cost_usd").is_none()
                         && let Some(usd) = r["cost"]["cost_usd"]
                             .as_f64()

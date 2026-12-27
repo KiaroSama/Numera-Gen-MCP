@@ -257,35 +257,144 @@ fn unix_fake_gflow_and_uv_cover_runtime_branches() {
 
 #[test]
 fn build_media_args_and_missing_run_media_cover_branches() {
-    let out = Path::new("out.png");
+    let out = Path::new("out");
     let i1 = build_media_args("nano-banana-2", "text-to-image", "cat", out, Some("16:9")).unwrap();
     assert_eq!(i1[0..2], ["image", "t2i"]);
     assert!(i1.contains(&"nano2".to_owned()));
     assert!(i1.contains(&"16:9".to_owned()));
     for (id, mode, expected) in [
+        ("nano-banana-3", "text-to-image", "nano3"),
+        ("nano-banana-2-lite", "text-to-image", "nano2-lite"),
         ("nano3", "text-to-image", "nano3"),
-        ("harbor-lite", "text-to-image", "nano2-lite"),
-        ("nano-pro", "text-to-image", "nano-pro"),
-        ("beluga-x", "text-to-image", "nano3"),
-        ("gem_pix_2", "text-to-image", "nano-pro"),
-        ("veo-lp", "text-to-video", "veo-lite-lp"),
+        ("veo-3.1-low-priority", "text-to-video", "veo-lite-lp"),
         ("omni-1.2-flash", "text-to-video", "omni-1.2-flash"),
-        ("omni_1_2", "text-to-video", "omni-1.2-flash"),
-        ("veo_lower", "text-to-video", "veo-lite-lp"),
+        ("veo-3.1-fast", "text-to-video", "veo-lite"),
     ] {
         let built = build_media_args(id, mode, "prompt", out, None).unwrap();
         assert!(built.contains(&expected.to_owned()), "{id} -> {built:?}");
     }
+    // Reject unmapped model IDs instead of silent fallback.
+    assert!(build_media_args("imagen-4", "text-to-image", "cat", out, None).is_err());
+    assert!(build_media_args("nano-pro", "text-to-image", "cat", out, None).is_err());
+    assert!(build_media_args("veo-3.1-quality", "text-to-video", "cat", out, None).is_err());
+
+    // Reference modes (i2i / i2v)
+    let refs = vec![
+        Path::new("ref1.png").to_path_buf(),
+        Path::new("end.png").to_path_buf(),
+    ];
+    let i2i = build_media_args_with_refs(
+        "nano-banana-2",
+        "image-to-image",
+        "edit",
+        out,
+        Some("1:1"),
+        None,
+        None,
+        &refs[..1],
+    )
+    .unwrap();
+    assert_eq!(i2i[0..2], ["image", "i2i"]);
+    assert!(i2i.contains(&"--ref".to_owned()));
+    let i2v = build_media_args_with_refs(
+        "omni-1.2-flash",
+        "image-to-video",
+        "pan",
+        out,
+        Some("16:9"),
+        Some(5),
+        Some("720p"),
+        &refs,
+    )
+    .unwrap();
+    assert_eq!(i2v[0..2], ["video", "i2v"]);
+    assert!(i2v.contains(&"-i".to_owned()) && i2v.contains(&"-e".to_owned()));
+    assert!(
+        build_media_args_with_refs(
+            "nano-banana-2",
+            "image-to-image",
+            "edit",
+            out,
+            None,
+            None,
+            None,
+            &[]
+        )
+        .is_err()
+    );
+    assert!(
+        build_media_args_with_refs(
+            "veo-3.1-fast",
+            "image-to-video",
+            "pan",
+            out,
+            None,
+            None,
+            None,
+            &[]
+        )
+        .is_err()
+    );
+
     let v1 = build_media_args("veo-3.1-fast", "text-to-video", "wave", out, None).unwrap();
     assert_eq!(v1[0..2], ["video", "t2v"]);
     assert!(v1.contains(&"veo-lite".to_owned()));
-    for bad in [Some(""), Some("bad"), Some("12345678901234567:9")] {
-        assert!(
-            !build_media_args("nano2", "text-to-image", "cat", out, bad)
-                .unwrap()
-                .contains(&"--aspect".to_owned())
-        );
+    for bad in [
+        Some(""),
+        Some("bad"),
+        Some("4:3"),
+        Some("12345678901234567:9"),
+    ] {
+        assert!(build_media_args("veo-3.1-fast", "text-to-video", "cat", out, bad).is_err());
     }
+    assert!(build_media_args("nano-banana-2", "text-to-image", "cat", out, Some("bad")).is_err());
+    assert!(
+        validate_request_args(
+            "omni-1.2-flash",
+            "text-to-video",
+            "ok",
+            None,
+            Some(20),
+            None
+        )
+        .is_err()
+    );
+    assert!(
+        validate_request_args(
+            "omni-1.2-flash",
+            "text-to-video",
+            "ok",
+            None,
+            Some(5),
+            Some("4k")
+        )
+        .is_err()
+    );
+    assert!(
+        validate_request_args(
+            "nano-banana-3",
+            "text-to-image",
+            "ok",
+            None,
+            None,
+            Some("2k")
+        )
+        .is_ok()
+    );
+
+    let tok = tokio_util::sync::CancellationToken::new();
+    tok.cancel();
+    assert_eq!(
+        run_media_with_cancel(
+            Some("numera-nonexistent-gflow-xyz"),
+            &i1,
+            Duration::from_secs(1),
+            Some(&tok)
+        )
+        .unwrap_err()
+        .code,
+        "setup_required"
+    );
     assert_eq!(
         execute_media(
             "nano2",

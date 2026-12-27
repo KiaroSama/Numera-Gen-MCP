@@ -98,15 +98,17 @@ impl Studio {
                         } @else {
                             div.prov-strip {
                                 @for (name, c) in &enabled_conns {
-                                    @let pid = icons::infer_provider_id(
-                                        c["provider"].as_str().unwrap_or(""),
-                                        c["adapter"].as_str().unwrap_or(""),
+                                    @let conn_serde = c.to_serde().ok();
+                                    @let chip_brand = crate::router::brand::resolve_route_brand(
+                                        conn_serde.as_ref(),
+                                        None,
                                         c["defaultModel"].as_str().unwrap_or(""),
                                     );
+                                    @let pid = chip_brand.provider_id.clone();
                                     @let cfg_count = crate::error::array(&c["configuredModels"]).len();
                                     @let count = if cfg_count > 0 { cfg_count } else if c["defaultModel"].as_str().is_some_and(|s| !s.is_empty()) { 1 } else { 0 };
                                     a.prov-chip href=(url("create", &[("connection", name)])) {
-                                        (icons::badge(&pid, "md", &pid))
+                                        (icons::route_badge(&chip_brand, "md", &pid))
                                         div {
                                             strong { (*name) }
                                             small { (pid) " · " (count) (if count == 1 { " model" } else { " models" }) }
@@ -128,10 +130,16 @@ impl Studio {
                             div.joblist {
                                 @for item in recent_jobs {
                                     @let jid = string(item, "request_id");
+                                    @let jconn = string(item, "connection");
+                                    @let jconn_serde = snapshot.config.value["connections"][jconn].to_serde().ok();
+                                    @let jrec_serde = self.app.store.lock().ok().and_then(|s| s.get(jid).ok()).and_then(|r| r.value.to_serde().ok());
+                                    @let jmodel = jrec_serde.as_ref().and_then(|r| r["requested_model"].as_str()).unwrap_or("");
+                                    @let jbrand = crate::router::brand::resolve_route_brand(jconn_serde.as_ref(), jrec_serde.as_ref(), jmodel);
                                     a.job href=(url("jobs", &[("id", jid)])) {
                                         div.job-id {
+                                            (icons::route_badge(&jbrand, "sm", &jbrand.provider_id))
                                             div.job-meta {
-                                                strong { (string(item, "connection")) }
+                                                strong { (jconn) }
                                                 small { (jid) }
                                             }
                                         }

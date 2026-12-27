@@ -31,6 +31,13 @@ fn patterns() -> &'static Patterns {
     })
 }
 
+pub fn redact_text(raw: &str) -> String {
+    match redact(&Value::String(raw.into()), 0) {
+        Value::String(ref s) => s.as_str().unwrap_or("[REDACTED]").to_owned(),
+        _ => "[REDACTED]".to_owned(),
+    }
+}
+
 pub fn redact(value: &Value, depth: usize) -> Value {
     if depth > 8 {
         return Value::String("[REDACTED]".into());

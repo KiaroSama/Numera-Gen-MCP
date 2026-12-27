@@ -1,0 +1,99 @@
+{
+  "license": "SIL Open Font License 1.1 (separate from GPL-3.0-or-later project license)",
+  "converter": {
+    "tool": "fonttools",
+    "fonttools_version": "4.69.1",
+    "brotli_version": "1.2.1",
+    "command": "uv run --with fonttools --with brotli python (TTFont.flavor = \"woff2\")"
+  },
+  "fonts": [
+    {
+      "family": "Instrument Sans",
+      "source_repo": "https://github.com/google/fonts",
+      "source_commit": "d50d12f162efc7bde4ce60f64b03949c56c9f317",
+      "source_path": "ofl/instrumentsans/InstrumentSans[wdth,wght].ttf",
+      "license_file": "docs/licenses/fonts/Instrument-Sans-OFL.txt",
+      "license_sha256": "9e27a72ed30eb49a08678f6a5d6ed98ec7ba5368f541637ee0683ec9134ef966",
+      "specimen_url": "https://fonts.google.com/specimen/Instrument+Sans",
+      "weight_range": "400 700",
+      "axes": [
+        {
+          "tag": "wght",
+          "min": 400.0,
+          "max": 700.0
+        }
+      ],
+      "reused_from_existing_font_css": true,
+      "woff2_sha256": "2ee17598a98d8a59e4df8152d015bec9ab8e4d5672cc0ab42bef806b568e3971",
+      "woff2_bytes": 30092
+    },
+    {
+      "family": "Inter",
+      "source_repo": "https://github.com/google/fonts",
+      "source_commit": "d50d12f162efc7bde4ce60f64b03949c56c9f317",
+      "source_path": "ofl/inter/Inter[opsz,wght].ttf",
+      "license_file": "docs/licenses/fonts/Inter-OFL.txt",
+      "license_sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+      "specimen_url": "https://fonts.google.com/specimen/Inter",
+      "weight_range": "100 900",
+      "axes": [
+        {
+          "tag": "opsz",
+          "min": 14.0,
+          "max": 32.0
+        },
+        {
+          "tag": "wght",
+          "min": 100.0,
+          "max": 900.0
+        }
+      ],
+      "ttf_sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "ttf_bytes": 876576,
+      "woff2_sha256": "77f1b2fc18a36badd2769df7fa36a7ecb6c36dbb5b336749dcb0c3bf446e89f1",
+      "woff2_bytes": 350420
+    },
+    {
+      "family": "Vazirmatn",
+      "source_repo": "https://github.com/google/fonts",
+      "source_commit": "d50d12f162efc7bde4ce60f64b03949c56c9f317",
+      "source_path": "ofl/vazirmatn/Vazirmatn[wght].ttf",
+      "license_file": "docs/licenses/fonts/Vazirmatn-OFL.txt",
+      "license_sha256": "17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31",
+      "specimen_url": "https://fonts.google.com/specimen/Vazirmatn",
+      "weight_range": "100 900",
+      "axes": [
+        {
+          "tag": "wght",
+          "min": 100.0,
+          "max": 900.0
+        }
+      ],
+      "ttf_sha256": "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca",
+      "ttf_bytes": 241328,
+      "woff2_sha256": "a5e37fd80740bd38fa52dd111f0c1f58437745725425626e92afc5deab61e8f2",
+      "woff2_bytes": 110968
+    },
+    {
+      "family": "JetBrains Mono",
+      "source_repo": "https://github.com/google/fonts",
+      "source_commit": "d50d12f162efc7bde4ce60f64b03949c56c9f317",
+      "source_path": "ofl/jetbrainsmono/JetBrainsMono[wght].ttf",
+      "license_file": "docs/licenses/fonts/JetBrains-Mono-OFL.txt",
+      "license_sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d",
+      "specimen_url": "https://fonts.google.com/specimen/JetBrains+Mono",
+      "weight_range": "100 800",
+      "axes": [
+        {
+          "tag": "wght",
+          "min": 100.0,
+          "max": 800.0
+        }
+      ],
+      "ttf_sha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+      "ttf_bytes": 187208,
+      "woff2_sha256": "f3c37ee5d4d8290224a32b6d4f151e220c34d4ceda58b39613c91058ded67775",
+      "woff2_bytes": 71704
+    }
+  ]
+}

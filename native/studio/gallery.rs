@@ -139,6 +139,14 @@ impl Studio {
         let k = kind(item);
         let available = self.output_available_for(root, item, id);
         let model = string(item, "model");
+        let conn_name = string(item, "connection");
+        let conn_serde = self
+            .app
+            .current()
+            .ok()
+            .and_then(|s| s.config.value["connections"][conn_name].to_serde().ok());
+        let tile_brand =
+            crate::router::brand::resolve_route_brand(conn_serde.as_ref(), Some(item), model);
         html! {
             a.tile href=(url("library", &[("id", id)])) {
                 div.tilemedia {
@@ -154,7 +162,12 @@ impl Studio {
                     }
                 }
                 div.tile-meta {
-                    strong { (info(item)) }
+                    div.between {
+                        div.modelhead {
+                            (icons::route_badge(&tile_brand, "sm", &tile_brand.provider_id))
+                            strong { (info(item)) }
+                        }
+                    }
                     div.tile-tags {
                         @if !model.is_empty() {
                             span.tile-model.mono { (model) }
@@ -497,11 +510,14 @@ impl Studio {
                             .as_ref()
                             .and_then(|r| r.value["requested_model"].as_str().map(str::to_owned))
                             .unwrap_or_else(|| c["defaultModel"].as_str().unwrap_or("").to_owned());
-                        @let pid = icons::infer_provider_id(
-                            c["provider"].as_str().unwrap_or(""),
-                            c["adapter"].as_str().unwrap_or(""),
+                        @let conn_serde = c.to_serde().ok();
+                        @let job_rec_serde = full_rec.as_ref().and_then(|r| r.value.to_serde().ok());
+                        @let job_brand = crate::router::brand::resolve_route_brand(
+                            conn_serde.as_ref(),
+                            job_rec_serde.as_ref(),
                             &req_model,
                         );
+                        @let pid = job_brand.provider_id.clone();
                         @let cost_val = if item["cost_usd"].is_number() {
                             item.clone()
                         } else if let Some(ref r) = full_rec {
@@ -527,7 +543,7 @@ impl Studio {
                         };
                         a.job href=(url("jobs",&[("id",id)])){
                             div.job-id {
-                                (icons::badge(&pid, "sm", &pid))
+                                (icons::route_badge(&job_brand, "sm", &pid))
                                 div {
                                     strong{(if req_model.is_empty() { conn_name } else { req_model.as_str() })}
                                     small{(conn_name) " · " (id)}
@@ -562,11 +578,18 @@ impl Studio {
         strip_unc_paths(&mut clean_job);
         let id = string(&clean_job, "request_id");
         let state = string(&clean_job, "status");
-        let pid = icons::infer_provider_id(
-            "",
-            string(&clean_job, "adapter"),
+        let conn_name = string(&clean_job, "connection");
+        let conn_serde = self
+            .app
+            .current()
+            .ok()
+            .and_then(|s| s.config.value["connections"][conn_name].to_serde().ok());
+        let receipt_brand = crate::router::brand::resolve_route_brand(
+            conn_serde.as_ref(),
+            Some(&clean_job),
             string(&clean_job, "requested_model"),
         );
+        let pid = receipt_brand.provider_id.clone();
         frame(
             "jobs",
             "Job receipt",
@@ -574,7 +597,7 @@ impl Studio {
                 section.sheet{
                     div.between{
                         div.modelhead {
-                            (icons::badge(&pid, "md", &pid))
+                            (icons::route_badge(&receipt_brand, "md", &pid))
                             h2{(string(job,"requested_model"))}
                         }
                         div.actions {

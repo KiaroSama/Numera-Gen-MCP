@@ -61,6 +61,12 @@ pub const ASSETS: &[&str] = &[
     "docs/licenses/supplements.json",
     "docs/licenses/alloc-stdlib-0.3.0/LICENSE",
     "docs/licenses/rmcp-3.5.1/LICENSE",
+    "docs/licenses/fonts/Instrument-Sans-OFL.txt",
+    "docs/licenses/fonts/Inter-OFL.txt",
+    "docs/licenses/fonts/Vazirmatn-OFL.txt",
+    "docs/licenses/fonts/JetBrains-Mono-OFL.txt",
+    "docs/licenses/fonts/provenance.json",
+    "docs/PROVIDER-ICONS.md",
 ];
 
 pub fn target(value: &str) -> io::Result<()> {

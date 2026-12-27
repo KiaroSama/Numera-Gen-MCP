@@ -41,18 +41,26 @@ system browser window.
   logs, receipts, and tool responses.
 - Downloads verify SHA-256 against the saved job receipt before serving bytes.
 
-## `2.6.0` OmniRoute-parity workspace
+## `2.7.0` OmniRoute-parity workspace
 
-- **Sidebar & bottom-left version footer:** collapsible navigation groups, live search, pinned
-  routes, and a pinned bottom-left footer showing `Numera Gen` and the `v2.6.0` version pill.
-- **Providers Hub (`/providers` & `/providers/<id>`):** all 45 connectable providers sorted A–Z
-  with authentic brand SVGs on soft theme-aware containers (no black boxes; monochrome marks invert
-  automatically in dark mode), `N Connected` / `No connections` pills, auth-mode chips (`API Key`,
-  `Cookie`, `OAuth`, `Local`), and a `Cookie` category filter. ComfyUI displays `Unlimited`.
+- **Typography, layout & collapsible rail:** four local variable WOFF2 fonts (`Inter`,
+  `Vazirmatn`, `Instrument Sans`, and `JetBrains Mono`) load offline from `native/studio/font.css`
+  (notices under `docs/licenses/fonts/`). The desktop sidebar (`#rail-toggle`) collapses between
+  `240px` and `64px` with `localStorage` persistence and hover/focus tooltips, paired with a `60px`
+  sticky header, `360px` Create controls column, `dir="auto"` prompt inputs, and a pinned
+  bottom-left `Numera Gen` / `v2.7.0` footer.
+- **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 45 connectable providers
+  sorted A–Z with manifest-tracked icons ([PROVIDER-ICONS.md](PROVIDER-ICONS.md)), paired
+  `midjourney-dark.svg` / `midjourney-light.svg` marks, a neutral `generic.svg` fallback,
+  strict filename/extension serving with `ETag` and `?v=<sha8>`, and `native/router/brand.rs`
+  serving-provider badges across all views and historical receipts. ComfyUI displays `Unlimited`.
   OpenAI-compatible and Anthropic-compatible gateways live in their own quick-add modal.
-- **Add Connection & Web Cookie guide (`/setup`):** separated endpoint header, 2-column model cards
-  with distinct display names and monospace IDs, and an inline step-by-step **How to get the session
-  Cookie** guide for `Google Flow`, `Civitai.red`, `Lovart`, `Midjourney · Niji`, and `Udio`.
+- **Add Connection & Web Cookie guide (`/setup`):** new connections check all available executable
+  models by default (`Select all` / `Clear all` with a live count; cap raised from `100` to
+  `1,000`), show separated endpoint headers and 2-column model cards, and include an inline
+  **How to get the session Cookie** guide for cookie-authenticated workspaces.
+- **Error recovery & navigation:** error views replace the single dead-end link with `Go back`,
+  `Connections`, `Providers`, and `Jobs & Logs` actions.
 - **Available Models (`/providers/<id>`):** live inline search box, one-click model ID copy,
   modality badges, a safe non-billing **Test** button on every row, and **Use model** / **Connect**.
 - **Model Catalog (`/models`):** aligned filter toolbar with 7 sort modes (`Provider (A–Z)`,

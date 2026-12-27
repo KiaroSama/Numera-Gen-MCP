@@ -349,10 +349,12 @@ impl Studio {
                         p.hint { "Checks read-only credit endpoints (OpenRouter /credits, NovelAI Anlas) without sending any generation." }
                     } @else {
                         div.balance-grid {
-                            @for entry in &balances {
-                                article.balance-card {
-                                    div.between {
-                                        div.modelhead { (icons::badge(&entry.provider, "sm", &entry.provider)) strong { (entry.connection) } }
+                                    @for entry in &balances {
+                                        @let conn_serde = snapshot.config.value["connections"][&entry.connection].to_serde().ok();
+                                        @let bbrand = crate::router::brand::resolve_route_brand(conn_serde.as_ref(), None, "");
+                                        article.balance-card {
+                                            div.between {
+                                                div.modelhead { (icons::route_badge(&bbrand, "sm", &entry.provider)) strong { (entry.connection) } }
                                         (tag(&entry.status))
                                     }
                                     @if let Some(rem) = entry.remaining_usd {
@@ -375,8 +377,10 @@ impl Studio {
                                 thead { tr { th{"Connection"} th{"Model"} th{"Outputs"} th{"Cost"} th{"Source"} th{"Status"} th{"Time"} } }
                                 tbody {
                                     @for r in &summary.recent {
+                                        @let rconn = snapshot.config.value["connections"][&r.connection].to_serde().ok();
+                                        @let rbrand = crate::router::brand::resolve_route_brand(rconn.as_ref(), None, &r.model);
                                         tr {
-                                            td { div.modelhead { (icons::badge(&r.provider, "sm", &r.provider)) a href=(url("jobs", &[("id", &r.request_id)])) { (r.connection) } } }
+                                            td { div.modelhead { (icons::route_badge(&rbrand, "sm", &r.provider)) a href=(url("jobs", &[("id", &r.request_id)])) { (r.connection) } } }
                                             td.mono { (r.model) }
                                             td { (r.outputs) }
                                             td.mono { (r.cost_usd.map_or("—".to_owned(), money)) }

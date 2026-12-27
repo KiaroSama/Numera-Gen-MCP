@@ -145,7 +145,11 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             body["model"] = json!(model);
             body["input"] = json!(prompt);
             if body.get("voice").is_none() {
-                body["voice"] = json!("af_alloy");
+                if model.to_ascii_lowercase().contains("kokoro") {
+                    body["voice"] = json!("af_alloy");
+                } else if model.to_ascii_lowercase().contains("qwen") {
+                    body["voice"] = json!("Cherry");
+                }
             }
             if body.get("response_format").is_none() {
                 body["response_format"] = json!("wav");
@@ -171,16 +175,22 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("music", body))
         }
         "qwen-speech" => {
-            let mut body = obj.clone();
-            body["model"] = json!(model);
-            body["input"] = json!(prompt);
-            if body.get("voice").is_none() {
-                body["voice"] = json!("Cherry");
+            let voice = obj["voice"].as_str().unwrap_or("Cherry");
+            let mut payload = json!({
+                "text": prompt,
+                "voice": voice,
+                "language_type": "Auto"
+            });
+            if let Some(fmt) = obj["response_format"].as_str() {
+                payload["format"] = json!(fmt);
             }
-            if body.get("response_format").is_none() {
-                body["response_format"] = json!("wav");
-            }
-            Ok(Operation::new("audio/speech", body))
+            Ok(Operation::new(
+                "services/aigc/multimodal-generation/generation",
+                json!({
+                    "model": model,
+                    "input": payload
+                }),
+            ))
         }
         _ => {
             let _ = field;
@@ -221,22 +231,23 @@ pub(super) fn parse_audio(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
                                 .get("mimeType")
                                 .or_else(|| inline.get("mime_type"))
                                 .and_then(Value::as_str)
-                                .unwrap_or("audio/L16;codec=pcm;rate=24000");
+                                .unwrap_or("");
                             let decoded = STANDARD.decode(raw).map_err(|_| unexpected())?;
                             let lower_mime = mime.to_ascii_lowercase();
                             let looks_encoded = decoded.starts_with(b"RIFF")
                                 || decoded.starts_with(b"fLaC")
                                 || decoded.starts_with(b"ID3")
                                 || matches!(decoded.as_slice(), [0xff, b, ..] if b & 0xe0 == 0xe0);
-                            let final_bytes = if !looks_encoded
-                                && (lower_mime.contains("pcm")
-                                    || lower_mime.contains("l16")
-                                    || !decoded.is_empty())
-                            {
-                                wrap_pcm_wav(&decoded, parse_sample_rate(mime), 1, 16)
-                            } else {
-                                decoded
-                            };
+                            let is_explicit_pcm = lower_mime.starts_with("audio/pcm")
+                                || lower_mime.starts_with("audio/l16");
+                            let final_bytes =
+                                if !looks_encoded && is_explicit_pcm && !decoded.is_empty() {
+                                    wrap_pcm_wav(&decoded, parse_sample_rate(mime), 1, 16)
+                                } else if looks_encoded {
+                                    decoded
+                                } else {
+                                    return Err(unexpected());
+                                };
                             out.push(replies::bytes(Kind::Audio, &final_bytes)?);
                         }
                     }
@@ -253,6 +264,17 @@ pub(super) fn parse_audio(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
                 .ok_or_else(unexpected)?;
             let decoded = STANDARD.decode(b64).map_err(|_| unexpected())?;
             Ok(vec![replies::bytes(Kind::Audio, &decoded)?])
+        }
+        "qwen-speech" => {
+            let audio = &obj["output"]["audio"];
+            if let Some(url) = audio["url"].as_str().filter(|s| !s.is_empty()) {
+                return Ok(vec![replies::artifact(Kind::Audio, url)?]);
+            }
+            if let Some(b64) = audio["data"].as_str().filter(|s| !s.is_empty()) {
+                let decoded = STANDARD.decode(b64).map_err(|_| unexpected())?;
+                return Ok(vec![replies::bytes(Kind::Audio, &decoded)?]);
+            }
+            Err(unexpected())
         }
         _ => Err(unexpected()),
     }
@@ -398,6 +420,32 @@ mod tests {
             )
             .is_err()
         );
+        assert!(
+            parse_audio(
+                &g,
+                &json!({"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"text/plain","data":STANDARD.encode(b"not-audio-bytes")}}]}}]})
+            )
+            .is_err()
+        );
+        let qwen_m = Model {
+            provider: "qwen".into(),
+            id: "qwen3-tts-flash".into(),
+            name: "Qwen3 TTS".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "qwen-speech".into(),
+            limits: json!({}),
+            note: None,
+        };
+        assert_eq!(
+            parse_audio(
+                &qwen_m,
+                &json!({"output":{"audio":{"url":"https://dashscope-result.oss-cn-beijing.aliyuncs.com/out.wav"}}})
+            )
+            .unwrap()[0]
+                .url,
+            "https://dashscope-result.oss-cn-beijing.aliyuncs.com/out.wav"
+        );
+        assert!(parse_audio(&qwen_m, &json!({"output":{"audio":{}}})).is_err());
         assert!(parse_audio(&o, &json!({"choices":[]})).is_err());
         assert!(
             parse_audio(

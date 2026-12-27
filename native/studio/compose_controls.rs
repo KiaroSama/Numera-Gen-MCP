@@ -300,7 +300,7 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
                 }
                 label {
                     "Negative prompt"
-                    input name="p.negative_prompt" value=(q.get("p.negative_prompt")) placeholder="What to avoid…";
+                    textarea class="prompt-input neg-prompt" name="p.negative_prompt" rows="3" dir="auto" placeholder="What to avoid…"{(q.get("p.negative_prompt"))}
                 }
             }
         }

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.7.0 — 2026-12-27
+
+### Added
+- Embedded four local variable WOFF2 fonts (`Inter`, `Vazirmatn`, `Instrument Sans`, `JetBrains Mono`) in `native/studio/font.css` with separate SIL OFL 1.1 notices and SHA-256 provenance under `docs/licenses/fonts/`.
+- Collapsible desktop sidebar (`240px` expanded, `64px` collapsed) with `localStorage` persistence, hover/focus tooltips, `60px` sticky header, `360px` Create controls column, `dir="auto"` prompts and negative prompts, and coarse-pointer `44px`/`16px` input sizing.
+- Neutral `generic.svg` fallback icon, paired `midjourney-dark.svg` / `midjourney-light.svg` SVGs, machine-readable `native/studio/provider_icons/manifest.json` (51 assets), `docs/PROVIDER-ICONS.md`, strict filename/extension icon serving with `ETag` and `?v=<sha8>` cache busting.
+- `native/router/brand.rs` serving-provider resolver persisting `provider` and validated `icon_url` on receipts and distinguishing the serving gateway from the upstream model developer across Dashboard, Providers, Connections, Create, Library, Jobs, Usage, and Balances.
+- `Select all` / `Clear all` controls with live selected count in Studio connection setup, plus a `Go back` / `Connections` / `Providers` / `Jobs & Logs` error recovery view.
+- `vertex-imagen` (`:predict`), Replicate non-image prediction dispatch (`video`, `audio`, `3d`), strict `gflow-cli 0.123.0` model/aspect/duration/resolution validation with `i2i`/`i2v` RAII reference temp files, and `native/router/wire/tests_catalog_matrix.rs`.
+
+### Changed
+- New connections now check all available executable models by default, and the per-connection model cap is raised from `100` to `1,000`.
+- `catalog.rs` now uses an explicit fail-closed `engine_supports_mode` registry instead of defaulting unknown engines to `"api"`.
+- `qwen-speech` now sends Alibaba Model Studio's nested `input` payload and parses `output.audio.url` / base64 without forwarding credentials.
+- `ideogram` maps version slugs through an explicit endpoint allowlist instead of hardcoding `ideogram-4-6`.
+- Retired direct Google Developer API Imagen/Veo rows, Vertex Veo 2.0/3.0 rows, and deprecated Together serverless FLUX rows are marked `"offline"` with shutdown notes; Qwen realtime/omni, Suno gateway, specialized Replicate multi-input, DeepInfra `Bria/*` edit, and `luma/photon-flash-1` rows are corrected.
+- `audio_ext.rs` wraps raw PCM in WAV only for explicit `audio/pcm` or `audio/l16` MIME types and rejects unencoded non-audio bytes.
+- Hardened `gflow` subprocess execution with concurrent bounded pipe draining, `CancellationToken` checks, pre-read output size limits, and redacted error text.
+
+### Fixed
+- Fixed invisible Midjourney mark in Dark mode (`midjourney.svg` inner `fill="#f8fafc"` conflict).
+- Fixed unknown providers falling back to the OpenAI logo in `icons::canonical_id` and `router::usage::infer_provider`.
+- Fixed new connection setup rejecting default submissions with `invalid_configuration` (`Choose between 1 and 100 models`).
+
 ## 2.6.0 - 2026-12-27
 
 - Expanded the packaged model catalog from `1,167` to **`1,664` unique `(provider, id)` routes** across 20 providers (`studio_extended.jsonl` + `openrouter.jsonl`), keeping every catalog file below 800 lines with zero duplicates.

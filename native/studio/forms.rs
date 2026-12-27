@@ -41,7 +41,7 @@ impl Form {
                 self.secret = Some(Secret(value.into_bytes()));
             }
         } else if key == "chosen" {
-            if self.chosen.len() >= 100 || value.len() > 300 {
+            if self.chosen.len() >= 1000 || value.len() > 300 {
                 return Err(bad());
             }
             self.chosen.push(value);

@@ -8,7 +8,7 @@ mod dashboard;
 mod forms;
 mod gallery;
 mod help;
-mod icons;
+pub(crate) mod icons;
 mod pages;
 mod providers;
 mod relay;
@@ -305,26 +305,28 @@ impl Studio {
                 r if r.starts_with("provider-icon/")
                     && (r.ends_with(".svg") || r.ends_with(".png")) =>
                 {
-                    let stem = &r["provider-icon/".len()..];
-                    let id = stem
-                        .strip_suffix(".svg")
-                        .or_else(|| stem.strip_suffix(".png"))
-                        .unwrap_or("");
-                    if id.is_empty()
-                        || !id
-                            .bytes()
-                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    let filename = &r["provider-icon/".len()..];
+                    if filename.is_empty()
+                        || filename.contains('/')
+                        || !filename.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.'
+                        })
                     {
                         return Ok(empty(StatusCode::NOT_FOUND));
                     }
-                    match icons::asset(id) {
+                    match icons::asset_by_filename(filename) {
                         Some(asset) => {
                             let mut resp =
                                 binary(asset.content_type, Bytes::from_static(asset.bytes))?;
                             insert(
                                 &mut resp,
                                 header::CACHE_CONTROL,
-                                "public, max-age=3600, immutable",
+                                "public, max-age=86400, immutable",
+                            )?;
+                            insert(
+                                &mut resp,
+                                header::ETAG,
+                                &format!("\"{}\"", icons::asset_version(asset.filename)),
                             )?;
                             Ok(resp)
                         }

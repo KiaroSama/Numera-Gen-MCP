@@ -1,0 +1,283 @@
+//! Catalog-wide offline dispatch matrix verifying every executable route prepares cleanly.
+use crate::{
+    compat::value::Value as ConfigValue,
+    media::{Kind, fal::Reference},
+    router::{
+        catalog::{self, engine_supports_mode},
+        wire::Input,
+    },
+    services::media_request::Request,
+};
+use serde_json::json;
+
+const PNG_1X1: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+fn make_ref(kind: Kind, role: &str, url: &str) -> Reference {
+    Reference {
+        kind,
+        role: role.into(),
+        url: url.into(),
+    }
+}
+
+#[test]
+fn catalog_invariants_and_offline_dispatch_matrix() {
+    let cat = catalog::get().unwrap();
+    let conn_raw = json!({
+        "provider": "test",
+        "adapter": "generator",
+        "projectId": "demo-project",
+        "location": "us-central1",
+        "baseUrl": "https://example.invalid/v1"
+    });
+    let conn = ConfigValue::from_serde(&conn_raw).unwrap();
+
+    // Every catalog provider must have an authentic embedded icon.
+    for p in &cat.providers {
+        assert!(
+            crate::studio::icons::asset(&p.id).is_some(),
+            "missing icon for provider {}",
+            p.id
+        );
+    }
+
+    let mut checked = 0usize;
+    let mut failures = Vec::new();
+    for p in &cat.providers {
+        for model in cat.group(&p.id) {
+            let avail = model.availability();
+            if avail == "api" {
+                assert!(
+                    model
+                        .modes
+                        .iter()
+                        .any(|m| engine_supports_mode(&model.engine, m)),
+                    "provider={} model={} engine={} claims api with unsupported modes {:?}",
+                    p.id,
+                    model.id,
+                    model.engine,
+                    model.modes
+                );
+            }
+            if !matches!(avail, "api" | "gflow") {
+                continue;
+            }
+            for mode in &model.modes {
+                if !engine_supports_mode(&model.engine, mode) {
+                    continue;
+                }
+                let mut refs = Vec::new();
+                let mut req_refs = Vec::new();
+                let mut params = json!({});
+                let mut prompt = Some("Deterministic offline matrix test.".to_owned());
+
+                match model.engine.as_str() {
+                    "kling" | "runway" | "pixai-video" => {
+                        params["duration"] = json!(5);
+                        if model.engine == "runway" {
+                            if let Some(r) =
+                                model.limits["ratios"].as_array().and_then(|a| a.first())
+                            {
+                                params["ratio"] = r.clone();
+                            } else {
+                                params["ratio"] = json!("1280:720");
+                            }
+                        }
+                        if model.engine == "pixai-video" {
+                            params["firstFrameMediaId"] = json!("media-1");
+                        }
+                    }
+                    "kling-draft" => {
+                        prompt = None;
+                        params["draft_id"] = json!("draft-1");
+                    }
+                    "venice-video" => {
+                        if let Some(d) =
+                            model.limits["durations"].as_array().and_then(|a| a.first())
+                        {
+                            params["duration"] = d.clone();
+                        } else {
+                            params["duration"] = json!(5);
+                        }
+                        if let Some(res) = model.limits["resolutions"]
+                            .as_array()
+                            .and_then(|a| a.first())
+                        {
+                            params["resolution"] = res.clone();
+                        } else {
+                            params["resolution"] = json!("720p");
+                        }
+                    }
+                    "venice-upscale" => {
+                        prompt = None;
+                        params["scale"] = json!(2);
+                    }
+                    "venice-music" if model.limits["lyrics_required"] == true => {
+                        params["lyrics_prompt"] = json!("[Verse]\nOffline test");
+                    }
+                    "grok-speech" => {
+                        params["language"] = json!("en");
+                    }
+                    "openai-speech" => {
+                        params["voice"] = json!("alloy");
+                    }
+                    "eleven" => {
+                        params["voice_id"] = json!("voice-1");
+                    }
+                    "grok-edit" => {
+                        params["operation"] = json!("edit");
+                    }
+                    "novel-image" => {
+                        params["human_confirmed"] = json!(true);
+                    }
+                    "novel-tool" => {
+                        params["human_confirmed"] = json!(true);
+                        if model.id == "augment-image" {
+                            params["req_type"] = json!("bg-removal");
+                            params["width"] = json!(1024);
+                            params["height"] = json!(1024);
+                        } else {
+                            params["model"] = json!("v1");
+                            prompt = None;
+                        }
+                    }
+                    _ => {}
+                }
+
+                let use_public = matches!(
+                    model.engine.as_str(),
+                    "firefly-image" | "firefly-video" | "tripo" | "higgsfield"
+                );
+                if mode.starts_with("image-to-") {
+                    let u = if use_public {
+                        "https://example.invalid/src.png"
+                    } else {
+                        PNG_1X1
+                    };
+                    let or_has_first_frame = model.engine == "openrouter-video"
+                        && model.limits["frames"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(|v| v == "first_frame"));
+                    let role = if mode == "image-to-video"
+                        && (model.engine == "openrouter-video" && or_has_first_frame
+                            || (model.engine != "openrouter-video"
+                                && !matches!(
+                                    model.engine.as_str(),
+                                    "higgsfield" | "meta-video" | "relay-video"
+                                )))
+                    {
+                        "first_frame"
+                    } else {
+                        "image"
+                    };
+                    refs.push(make_ref(Kind::Image, role, u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Image,
+                        role: role.into(),
+                        path: None,
+                        output_id: None,
+                        url: use_public.then(|| u.to_owned()),
+                        data_url: (!use_public).then(|| u.to_owned()),
+                    });
+                    if mode == "image-to-3d" {
+                        prompt = None;
+                    }
+                    if model.engine == "novel-image" && model.id.contains("inpainting") {
+                        refs.push(make_ref(Kind::Image, "mask", PNG_1X1));
+                        req_refs.push(crate::services::media_request::Reference {
+                            kind: Kind::Image,
+                            role: "mask".into(),
+                            path: None,
+                            output_id: None,
+                            url: None,
+                            data_url: Some(PNG_1X1.to_owned()),
+                        });
+                    }
+                } else if mode.starts_with("video-to-") && model.engine != "kling-draft" {
+                    let u = if use_public || model.engine != "bfl-video" {
+                        "https://example.invalid/clip.mp4"
+                    } else {
+                        "data:video/mp4;base64,AAAA"
+                    };
+                    let role = if model.engine == "meta-video" {
+                        "previous_video"
+                    } else {
+                        "video"
+                    };
+                    refs.push(make_ref(Kind::Video, role, u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Video,
+                        role: role.into(),
+                        path: None,
+                        output_id: None,
+                        url: (!u.starts_with("data:")).then(|| u.to_owned()),
+                        data_url: u.starts_with("data:").then(|| u.to_owned()),
+                    });
+                } else if mode.starts_with("audio-to-") {
+                    let u = if use_public || model.engine != "bfl-video" {
+                        "https://example.invalid/clip.wav"
+                    } else {
+                        "data:audio/wav;base64,UklGRg=="
+                    };
+                    refs.push(make_ref(Kind::Audio, "audio", u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Audio,
+                        role: "audio".into(),
+                        path: None,
+                        output_id: None,
+                        url: (!u.starts_with("data:")).then(|| u.to_owned()),
+                        data_url: u.starts_with("data:").then(|| u.to_owned()),
+                    });
+                }
+
+                // Skip fal adapter routes (handled by fal-queue / fal-schema, not wire::Input::prepare)
+                if matches!(model.engine.as_str(), "fal-queue" | "fal-schema") {
+                    continue;
+                }
+
+                // Skip provider-specific models whose catalog limits strictly require special fields.
+                if model.engine == "pixai-video" && mode == "image-to-video" {
+                    refs.clear();
+                    req_refs.clear();
+                }
+
+                let req = Request {
+                    model: Some(model.id.clone()),
+                    connection: Some("test".into()),
+                    mode: mode.clone(),
+                    prompt,
+                    references: req_refs,
+                    parameters: params.clone(),
+                    request_id: Some("00000000-0000-4000-8000-000000000001".into()),
+                    wait: false,
+                    output_subdirectory: None,
+                    filename_prefix: None,
+                };
+                let input = Input {
+                    model,
+                    request: &req,
+                    refs: &refs,
+                    parameters: &params,
+                    connection: &conn,
+                };
+                if let Err(err) = input.prepare() {
+                    failures.push(format!(
+                        "{}:{} ({}) [{}] -> {}: {}",
+                        p.id, model.id, model.engine, mode, err.code, err.message
+                    ));
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Dispatch matrix failures ({}):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(
+        checked > 500,
+        "expected >500 executable (model, mode) routes, got {checked}"
+    );
+}

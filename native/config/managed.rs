@@ -255,8 +255,8 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     }
     let models = change["models"]
         .as_array()
-        .filter(|list| !list.is_empty() && list.len() <= 100)
-        .ok_or_else(|| invalid("Choose between 1 and 100 models for this connection."))?;
+        .filter(|list| !list.is_empty() && list.len() <= 1000)
+        .ok_or_else(|| invalid("Select at least 1 model (up to 1,000) for this connection."))?;
     if let Some(edit) = change.get("edit") {
         if !custom || adapter != "openai-images" {
             return Err(invalid(

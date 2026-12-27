@@ -419,6 +419,24 @@ fn audio(input: &Input<'_>) -> Result<Operation> {
                 Ok(Operation::new("music/generations", obj))
             }
         }
+        "replicate" => {
+            let mut body = input.parameters.clone();
+            body["prompt"] = json!(prompt);
+            if let Some(first) = input.refs.first() {
+                match first.kind {
+                    Kind::Image => body["image"] = json!(first.url),
+                    Kind::Video => body["video"] = json!(first.url),
+                    Kind::Audio => body["audio"] = json!(first.url),
+                    Kind::Model3d => {
+                        return Err(invalid("Replicate audio route cannot accept a 3D mesh."));
+                    }
+                }
+            }
+            Ok(Operation::new(
+                format!("models/{model}/predictions"),
+                json!({"input": body}),
+            ))
+        }
         _ => Err(invalid("No audio contract for this model.")),
     }
 }
@@ -429,6 +447,20 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         return audio(input);
     }
     if input.request.mode.ends_with("-3d") {
+        if engine == "replicate" {
+            let mut body = input.parameters.clone();
+            if let Some(text) = input.request.prompt.as_ref() {
+                body["prompt"] = json!(text);
+            }
+            if let Some(first) = input.refs.first() {
+                media_role(first, Kind::Image, &["image", "reference", "base"])?;
+                body["image"] = json!(first.url);
+            }
+            return Ok(Operation::new(
+                format!("models/{}/predictions", input.model.id),
+                json!({"input": body}),
+            ));
+        }
         return shape(input);
     }
     let id = &input.model.id;
@@ -622,6 +654,23 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             op.headers
                 .insert("x-model-version".into(), "video1_standard".into());
             Ok(op)
+        }
+        "replicate" => {
+            let mut body = obj.clone();
+            if let Some(first) = input.refs.first() {
+                match first.kind {
+                    Kind::Image => body["image"] = json!(first.url),
+                    Kind::Video => body["video"] = json!(first.url),
+                    Kind::Audio => body["audio"] = json!(first.url),
+                    Kind::Model3d => {
+                        return Err(invalid("Unsupported 3D reference input for Replicate."));
+                    }
+                }
+            }
+            Ok(Operation::new(
+                format!("models/{id}/predictions"),
+                json!({"input": body}),
+            ))
         }
         _ => Err(invalid("The selected provider has no video route.")),
     }

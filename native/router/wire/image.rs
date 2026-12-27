@@ -21,14 +21,19 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             if !ideogram {
                 obj["model"] = json!(id);
             }
-            let mut op = Operation::new(
-                if ideogram {
-                    "v2/image/generate/ideogram-4-6"
-                } else {
-                    path
-                },
-                obj,
-            );
+            let endpoint = if ideogram {
+                match id.as_str() {
+                    "ideogram-4.6" | "ideogram-4-6" => "v2/image/generate/ideogram-4-6",
+                    "ideogram-4.5" | "ideogram-4-5" => "v2/image/generate/ideogram-4-5",
+                    "ideogram-4.0" | "ideogram-4" => "v2/image/generate/ideogram-4",
+                    _ => {
+                        return Err(invalid("This Ideogram model ID has no mapped v2 endpoint."));
+                    }
+                }
+            } else {
+                path
+            };
+            let mut op = Operation::new(endpoint, obj);
             op.multipart = edit || ideogram;
             let mut mask = false;
             for (index, r) in input.refs.iter().enumerate() {
@@ -97,6 +102,42 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 );
             }
             Ok(Operation::new("images", obj))
+        }
+        "vertex-imagen" => {
+            if edit {
+                return Err(invalid(
+                    "Use Vertex Imagen edit-capable routes for image-to-image inputs.",
+                ));
+            }
+            let mut params = json!({
+                "sampleCount": obj["n"].as_u64().unwrap_or(1)
+            });
+            for (from, to) in [
+                ("aspect_ratio", "aspectRatio"),
+                ("negative_prompt", "negativePrompt"),
+                ("seed", "seed"),
+                ("enhance_prompt", "enhancePrompt"),
+                ("person_generation", "personGeneration"),
+            ] {
+                if let Some(v) = obj.get(from) {
+                    params[to] = v.clone();
+                }
+            }
+            if let Some(fmt) = obj["output_format"].as_str() {
+                let mime = match fmt {
+                    "png" => "image/png",
+                    "jpeg" | "jpg" => "image/jpeg",
+                    _ => return Err(invalid("Choose PNG or JPEG output for Vertex Imagen.")),
+                };
+                params["outputOptions"] = json!({"mimeType": mime});
+            }
+            Ok(Operation::new(
+                format!("{}:predict", vertex(input)?),
+                json!({
+                    "instances": [{"prompt": input.prompt()?}],
+                    "parameters": params
+                }),
+            ))
         }
         "gemini-image" => {
             let mut parts = vec![json!({"text":input.prompt()?})];

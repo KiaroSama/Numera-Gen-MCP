@@ -149,6 +149,14 @@ fn image_response(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
                 }
             }
         }
+        "vertex-imagen" => {
+            for pred in values(&obj["predictions"])? {
+                let raw = pred["bytesBase64Encoded"].as_str().ok_or_else(unexpected)?;
+                let mut item = encoded(image, raw)?;
+                item.reported_mime = pred["mimeType"].as_str().map(str::to_owned);
+                artifacts.push(item);
+            }
+        }
         "gemini-image" => {
             for candidate in values(&obj["candidates"])? {
                 for part in values(&candidate["content"]["parts"])? {
@@ -380,10 +388,10 @@ pub(super) fn parse(
     match engine {
         "openai-image" | "relay-image" | "deep-image" | "meta-image" | "grok-image"
         | "surplus-image" | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool"
-        | "venice-image" | "venice-edit" | "venice-upscale" | "gemini-image" => {
+        | "venice-image" | "venice-edit" | "venice-upscale" | "gemini-image" | "vertex-imagen" => {
             Ok(Outcome::Complete(image_response(row, &obj)?))
         }
-        "gemini-speech" | "gemini-music" | "openai-audio" => {
+        "gemini-speech" | "gemini-music" | "openai-audio" | "qwen-speech" => {
             Ok(Outcome::Complete(super::audio_ext::parse_audio(row, &obj)?))
         }
         "deep-video" => single(Kind::Video, &obj["video_url"]),

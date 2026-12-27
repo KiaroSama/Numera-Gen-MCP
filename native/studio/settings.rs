@@ -41,16 +41,18 @@ impl Studio {
                     @let id=string(row,"name");
                     @let provider=string(row,"provider");
                     @let c=&settings["connections"][id];
-                    @let pid = super::icons::infer_provider_id(
-                        provider,
-                        string(row, "adapter"),
+                    @let conn_serde = c.to_serde().ok();
+                    @let conn_brand = crate::router::brand::resolve_route_brand(
+                        conn_serde.as_ref(),
+                        None,
                         c["defaultModel"].as_str().unwrap_or(""),
                     );
+                    @let pid = conn_brand.provider_id.clone();
                     @let enabled=row["enabled"]==true;
                     article.account{
                         div.between{
                             div.modelhead{
-                                (super::icons::badge(&pid, "md", &pid))
+                                (super::icons::route_badge(&conn_brand, "md", &pid))
                                 @let cfg_n = crate::error::array(&c["configuredModels"]).len();
                                 @let display_n = if cfg_n > 0 { cfg_n } else if c["defaultModel"].as_str().is_some_and(|s| !s.is_empty()) { 1 } else { 0 };
                                 div{h2{(id)}p{(if provider.is_empty(){string(row,"adapter")}else{provider}) " · " (display_n) (if display_n == 1 { " model" } else { " models" })}}
@@ -208,11 +210,19 @@ impl Studio {
                         label.check{input type="checkbox" name="require_gpu" value="yes" checked[raw["workflow"]["requireGpu"]!=false];"Require a GPU on this server"}
                     }@else{
                         fieldset{legend{"Enabled models"}
-                            p.hint{"Select up to 100 models. The first selected model is used as the default unless overridden below."}
+                            @let check_all_by_default = current_models.is_empty();
+                            div.bulk-bar {
+                                p.hint{"Select up to 1,000 models. All available models are checked by default for new connections."}
+                                div.actions {
+                                    button.btn.small.ghost type="button" data-check-group="models" data-check-op="all" { "Select all" }
+                                    button.btn.small.ghost type="button" data-check-group="models" data-check-op="none" { "Clear all" }
+                                    span.hint data-check-count="models" {}
+                                }
+                            }
                             div.choices.choices-grid tabindex="0" aria-label="Available models"{
                                 @for row in cat.group(provider).filter(|m|matches!(m.availability(),"api"|"cookie"|"local_workflow"|"gflow")){
                                     label.choice-card{
-                                        input type="checkbox" name="chosen" value=(row.id) checked[defaults==row.id||current_models.contains(&row.id.as_str())];
+                                        input type="checkbox" name="chosen" data-check-item="models" value=(row.id) checked[check_all_by_default||defaults==row.id||current_models.contains(&row.id.as_str())];
                                         div.choice-text{
                                             strong{(row.name)}
                                             @if row.id!=row.name{code.choice-id{(row.id)}}

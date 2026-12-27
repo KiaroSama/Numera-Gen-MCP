@@ -122,6 +122,43 @@ pub struct Model {
     pub note: Option<String>,
 }
 
+/// Fail-closed capability registry mapping every active wire engine to its supported modes.
+pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
+    let is_img = matches!(mode, "text-to-image" | "image-to-image");
+    let is_vid = matches!(mode, "text-to-video" | "image-to-video" | "video-to-video");
+    let is_aud = matches!(mode, "text-to-audio" | "audio-to-audio");
+    let is_3d = matches!(mode, "text-to-3d" | "image-to-3d");
+    match engine {
+        "openai-image" | "relay-image" | "ideogram" | "surplus-image" | "meta-image"
+        | "grok-image" | "openrouter-image" | "gemini-image" | "bfl-image" | "firefly-image"
+        | "pixai-image" | "novel-image" | "novel-tool" => is_img,
+        "deep-image" | "uncensored-image" | "hf-image" | "civitai" | "venice-image"
+        | "vertex-imagen" => mode == "text-to-image",
+        "venice-edit" | "venice-upscale" => mode == "image-to-image",
+        "replicate" => is_img || is_vid || is_aud || is_3d,
+        "kling" | "veo" | "grok-video" | "venice-video" | "relay-video" | "surplus-video"
+        | "runway" | "firefly-video" => {
+            matches!(mode, "text-to-video" | "image-to-video")
+        }
+        "higgsfield" | "meta-video" | "bfl-video" | "openrouter-video" => matches!(
+            mode,
+            "text-to-video" | "image-to-video" | "video-to-video" | "audio-to-video"
+        ),
+        "fal-queue" | "fal-schema" => true,
+        "kling-draft" | "grok-edit" => mode == "video-to-video",
+        "pixai-video" => mode == "image-to-video",
+        "deep-video" => matches!(mode, "text-to-video" | "image-to-video"),
+        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech" | "gemini-music"
+        | "together-speech" | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech"
+        | "surplus-speech" | "grok-speech" | "deep-speech" | "eleven" | "stable-audio"
+        | "venice-music" | "surplus-music" => mode == "text-to-audio",
+        "meshy" | "tripo" => is_3d,
+        "gflow" => is_img || matches!(mode, "text-to-video" | "image-to-video"),
+        "comfy" | "cookie" => true,
+        _ => false,
+    }
+}
+
 impl Model {
     pub fn availability(&self) -> &'static str {
         match self.engine.as_str() {
@@ -131,7 +168,8 @@ impl Model {
             "gflow" => "gflow",
             "manual" => "website",
             "comfy" => "local_workflow",
-            _ => "api",
+            eng if self.modes.iter().any(|m| engine_supports_mode(eng, m)) => "api",
+            _ => "needs_contract",
         }
     }
 
@@ -145,7 +183,7 @@ impl Model {
                 "Open the provider instructions. This route has no active submission contract.",
             ));
         }
-        if !self.modes.iter().any(|m| m == mode) {
+        if !self.modes.iter().any(|m| m == mode) || !engine_supports_mode(&self.engine, mode) {
             return Err(invalid(
                 "This route does not accept the requested input and output types.",
             ));

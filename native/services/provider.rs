@@ -202,33 +202,113 @@ async fn settle(
     }
 }
 
+struct TempDirGuard(std::path::PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const MAX_GFLOW_OUTPUT_BYTES: u64 = 128 * 1024 * 1024;
+
+#[allow(clippy::too_many_arguments)]
 fn run_gflow_artifact(
     bin: Option<&str>,
     model_id: &str,
     mode: &str,
     prompt: Option<&str>,
     aspect: Option<&str>,
+    duration: Option<u64>,
+    resolution: Option<&str>,
+    ref_urls: &[String],
+    cancel: &CancellationToken,
 ) -> Result<crate::media::fal::Artifact> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     let is_video = mode.ends_with("-video");
-    let (ext, mime, kind) = if is_video {
-        ("mp4", "video/mp4", Kind::Video)
+    let (mime, kind) = if is_video {
+        ("video/mp4", Kind::Video)
     } else {
-        ("png", "image/png", Kind::Image)
+        ("image/png", Kind::Image)
     };
     let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
-    let out_file =
-        std::env::temp_dir().join(format!("numera-gflow-{}.{ext}", uuid::Uuid::new_v4()));
-    let args = super::gflow::build_media_args(model_id, mode, prompt, &out_file, aspect)?;
-    let _ = super::gflow::run_media_with(bin, &args, std::time::Duration::from_secs(240))?;
-    let bytes = std::fs::read(&out_file).map_err(|_| {
-        let _ = std::fs::remove_file(&out_file);
+    let work_dir = std::env::temp_dir().join(format!("numera-gflow-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work_dir).map_err(|_| NumeraError::storage())?;
+    let _guard = TempDirGuard(work_dir.clone());
+    let mut ref_paths = Vec::with_capacity(ref_urls.len());
+    for (idx, url) in ref_urls.iter().enumerate() {
+        let Some((meta, b64)) = url.split_once(";base64,") else {
+            return Err(invalid("Google Flow references must be inline image data."));
+        };
+        let ext = match meta {
+            "data:image/png" => "png",
+            "data:image/jpeg" => "jpg",
+            "data:image/webp" => "webp",
+            _ => {
+                return Err(invalid(
+                    "Use PNG, JPEG, or WebP reference images for Google Flow.",
+                ));
+            }
+        };
+        let bytes = STANDARD
+            .decode(b64)
+            .map_err(|_| invalid("Could not decode reference image for Google Flow."))?;
+        let p = work_dir.join(format!("ref-{idx}.{ext}"));
+        std::fs::write(&p, bytes).map_err(|_| NumeraError::storage())?;
+        ref_paths.push(p);
+    }
+    let out_target = if is_video {
+        work_dir.join("out.mp4")
+    } else {
+        let d = work_dir.join("out");
+        std::fs::create_dir_all(&d).map_err(|_| NumeraError::storage())?;
+        d
+    };
+    let args = super::gflow::build_media_args_with_refs(
+        model_id,
+        mode,
+        prompt,
+        &out_target,
+        aspect,
+        duration,
+        resolution,
+        &ref_paths,
+    )?;
+    let _ = super::gflow::run_media_with_cancel(
+        bin,
+        &args,
+        std::time::Duration::from_secs(240),
+        Some(cancel),
+    )?;
+    let out_file = if is_video {
+        out_target
+    } else {
+        std::fs::read_dir(&out_target)
+            .ok()
+            .and_then(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .find(|p| p.is_file())
+            })
+            .ok_or_else(|| {
+                NumeraError::new(
+                    "invalid_response",
+                    "Google Flow CLI finished without writing an output image.",
+                )
+            })?
+    };
+    let meta = std::fs::metadata(&out_file).map_err(|_| {
         NumeraError::new(
             "invalid_response",
             "Google Flow CLI finished without writing the expected output file.",
         )
     })?;
-    let _ = std::fs::remove_file(&out_file);
+    if meta.len() == 0 || meta.len() > MAX_GFLOW_OUTPUT_BYTES {
+        return Err(NumeraError::new(
+            "invalid_response",
+            "Google Flow CLI output file is empty or exceeds the size limit.",
+        ));
+    }
+    let bytes = std::fs::read(&out_file).map_err(|_| NumeraError::storage())?;
     Ok(crate::media::fal::Artifact {
         kind,
         role: kind.as_str().into(),
@@ -258,6 +338,17 @@ impl Submission<'_> {
             let aspect = self.input.parameters["aspect_ratio"]
                 .as_str()
                 .map(str::to_owned);
+            let duration = self.input.parameters["duration"].as_u64();
+            let resolution = self.input.parameters["resolution"]
+                .as_str()
+                .map(str::to_owned);
+            let ref_urls = self
+                .input
+                .refs
+                .iter()
+                .map(|r| r.url.clone())
+                .collect::<Vec<_>>();
+            let cancel_clone = cancel.clone();
             let artifact = tokio::task::spawn_blocking(move || {
                 let bin = super::gflow::default_bin();
                 run_gflow_artifact(
@@ -266,6 +357,10 @@ impl Submission<'_> {
                     &mode,
                     prompt.as_deref(),
                     aspect.as_deref(),
+                    duration,
+                    resolution.as_deref(),
+                    &ref_urls,
+                    &cancel_clone,
                 )
             })
             .await
@@ -313,300 +408,5 @@ pub async fn refresh(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::services::media_request::Reference as InputRef;
-    use serde_json::json as sjson;
-
-    #[test]
-    fn lookup_and_preflight_validate_generator_models() {
-        let conn = json!({
-            "adapter": "generator",
-            "provider": "openai",
-            "configuredModels": [{"id": "gpt-image-2"}]
-        });
-        let row = lookup(&conn, "gpt-image-2").unwrap();
-        assert!(lookup(&conn, "missing").is_err());
-        let non_gen = json!({"adapter":"fal-queue","configuredModels":[{"id":"gpt-image-2"}]});
-        assert!(lookup(&non_gen, "gpt-image-2").is_err());
-
-        let req = Request {
-            request_id: Some("r1".into()),
-            connection: None,
-            model: Some("gpt-image-2".into()),
-            mode: "text-to-image".into(),
-            prompt: Some("cat".into()),
-            parameters: sjson!({}),
-            references: vec![],
-            wait: true,
-            output_subdirectory: None,
-            filename_prefix: None,
-        };
-        assert!(
-            preflight(
-                &conn,
-                row,
-                &req,
-                &sjson!({}),
-                &json!({"files":{"maxReferences":4}})
-            )
-            .is_ok()
-        );
-
-        let too_many = Request {
-            references: vec![InputRef {
-                kind: Kind::Image,
-                role: "image".into(),
-                path: None,
-                output_id: None,
-                url: Some("https://example.com/a.png".into()),
-                data_url: None,
-            }],
-            ..req
-        };
-        assert!(
-            preflight(
-                &conn,
-                row,
-                &too_many,
-                &sjson!({}),
-                &json!({"files":{"maxReferences":0}})
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn geometry_checks_mask_kling_adobe_director_and_durations() {
-        let info = |kind: Kind, mime: &str, meta: serde_json::Value| Inspected {
-            kind,
-            mime: mime.into(),
-            format: "png".into(),
-            metadata: meta,
-        };
-        let mk_model = |provider: &str, id: &str, engine: &str| Model {
-            provider: provider.into(),
-            id: id.into(),
-            name: id.into(),
-            modes: vec!["image-to-video".into()],
-            engine: engine.into(),
-            limits: sjson!({}),
-            note: None,
-        };
-
-        // Mask dimension & MIME check
-        let mut g = Geometry::default();
-        let om = mk_model("openai", "gpt-image-2", "openai-image");
-        g.check(
-            &om,
-            &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
-            "image",
-            100,
-        )
-        .unwrap();
-        assert!(
-            g.check(
-                &om,
-                &info(
-                    Kind::Image,
-                    "image/jpeg",
-                    sjson!({"width":512,"height":512})
-                ),
-                "mask",
-                100
-            )
-            .is_err()
-        );
-        assert!(
-            g.check(
-                &om,
-                &info(Kind::Image, "image/png", sjson!({"width":256,"height":256})),
-                "mask",
-                100
-            )
-            .is_err()
-        );
-        g.check(
-            &om,
-            &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
-            "mask",
-            100,
-        )
-        .unwrap();
-
-        // Kling size / ratio
-        let mut g = Geometry::default();
-        let kl = mk_model("kling", "kling-4.5-preview", "kling");
-        assert!(
-            g.check(
-                &kl,
-                &info(Kind::Image, "image/png", sjson!({"width":200,"height":200})),
-                "image",
-                100
-            )
-            .is_err()
-        );
-        g.check(
-            &kl,
-            &info(Kind::Image, "image/png", sjson!({"width":600,"height":600})),
-            "image",
-            100,
-        )
-        .unwrap();
-
-        // Adobe 10MB cap
-        let mut g = Geometry::default();
-        let ad = mk_model("adobe", "ff", "firefly-image");
-        assert!(
-            g.check(
-                &ad,
-                &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
-                "image",
-                11 * 1024 * 1024
-            )
-            .is_err()
-        );
-
-        // Director exact dimensions
-        let mut g = Geometry::default();
-        let nai = mk_model("novelai", "nai", "novel-image");
-        assert!(
-            g.check(
-                &nai,
-                &info(Kind::Image, "image/png", sjson!({"width":512,"height":512})),
-                "director",
-                100
-            )
-            .is_err()
-        );
-        g.check(
-            &nai,
-            &info(
-                Kind::Image,
-                "image/png",
-                sjson!({"width":1024,"height":1536}),
-            ),
-            "director",
-            100,
-        )
-        .unwrap();
-
-        // Higgsfield video/audio duration caps
-        let mut g = Geometry::default();
-        let hf = mk_model("higgsfield", "hf", "higgsfield");
-        assert!(
-            g.check(
-                &hf,
-                &info(Kind::Video, "video/mp4", sjson!({"duration_ms":35000})),
-                "video",
-                100
-            )
-            .is_err()
-        );
-        let mut g = Geometry::default();
-        g.check(
-            &hf,
-            &info(Kind::Video, "video/mp4", sjson!({"duration_ms":5000})),
-            "video",
-            100,
-        )
-        .unwrap();
-        g.check(
-            &hf,
-            &info(Kind::Audio, "audio/wav", sjson!({"duration_ms":10000})),
-            "audio",
-            100,
-        )
-        .unwrap();
-
-        // Meta Muse minimum 4s
-        let mut g = Geometry::default();
-        let mv = mk_model("meta", "muse", "meta-video");
-        assert!(
-            g.check(
-                &mv,
-                &info(Kind::Video, "video/mp4", sjson!({"duration_ms":2000})),
-                "video",
-                100
-            )
-            .is_err()
-        );
-        g.check(
-            &mv,
-            &info(Kind::Video, "video/mp4", sjson!({"duration_ms":5000})),
-            "video",
-            100,
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn run_gflow_artifact_validates_prompt_and_missing_bin() {
-        assert_eq!(
-            run_gflow_artifact(None, "imagen-4", "text-to-image", None, None)
-                .unwrap_err()
-                .code,
-            "invalid_input"
-        );
-        assert_eq!(
-            run_gflow_artifact(None, "imagen-4", "text-to-image", Some("cat"), None)
-                .unwrap_err()
-                .code,
-            "setup_required"
-        );
-        assert_eq!(
-            run_gflow_artifact(None, "veo-3.1-fast", "text-to-video", Some("cat"), None)
-                .unwrap_err()
-                .code,
-            "setup_required"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn run_gflow_artifact_reads_output_and_reports_missing_file() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("numera-prov-gflow-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let make = |name: &str, body: &str| {
-            let p = dir.join(name);
-            std::fs::write(&p, body).unwrap();
-            let mut perms = std::fs::metadata(&p).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&p, perms).unwrap();
-            p.to_string_lossy().into_owned()
-        };
-        let writer = make(
-            "gflow-write",
-            "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out-file\" ]; then shift; printf 'ok' > \"$1\"; fi\n  shift\ndone\necho '{}'\n",
-        );
-        let art = run_gflow_artifact(
-            Some(&writer),
-            "imagen-4",
-            "text-to-image",
-            Some("cat"),
-            Some("16:9"),
-        )
-        .unwrap();
-        assert_eq!(art.kind, Kind::Image);
-        assert!(art.url.starts_with("data:image/png;base64,"));
-        let vid = run_gflow_artifact(
-            Some(&writer),
-            "veo-3.1-fast",
-            "text-to-video",
-            Some("cat"),
-            None,
-        )
-        .unwrap();
-        assert_eq!(vid.kind, Kind::Video);
-        assert!(vid.url.starts_with("data:video/mp4;base64,"));
-        let noop = make("gflow-noop", "#!/bin/sh\necho '{}'\n");
-        assert_eq!(
-            run_gflow_artifact(Some(&noop), "imagen-4", "text-to-image", Some("cat"), None)
-                .unwrap_err()
-                .code,
-            "invalid_response"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "provider_tests.rs"]
+mod tests;

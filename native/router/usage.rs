@@ -204,50 +204,8 @@ fn token_rates(model_id: &str) -> (f64, f64, f64) {
     }
 }
 
-pub fn infer_provider(conn_provider: &str, adapter: &str, model_id: &str) -> String {
-    if !conn_provider.is_empty() {
-        return conn_provider.to_owned();
-    }
-    if adapter == "fal-queue" || model_id.starts_with("fal-ai/") {
-        return "fal".to_owned();
-    }
-    if let Some((prefix, _)) = model_id.split_once('/') {
-        let p = prefix.to_ascii_lowercase();
-        return match p.as_str() {
-            "openai" | "cx" => "openai",
-            "deepinfra" => "deepinfra",
-            "google" | "antigravity" => "google",
-            "black-forest-labs" | "bfl" => "bfl",
-            "xai" | "grok" => "xai",
-            "meta" => "meta",
-            "venice" => "venice",
-            "openrouter" => "openrouter",
-            "kling" => "kling",
-            "elevenlabs" => "elevenlabs",
-            "meshy" => "meshy",
-            "tripo" => "tripo",
-            "stability" => "stability",
-            "ideogram" => "ideogram",
-            "runway" => "runway",
-            "midjourney" => "midjourney",
-            "replicate" => "replicate",
-            "huggingface" => "huggingface",
-            _ => match adapter {
-                "gemini" | "gemini-interactions" => "google",
-                "openrouter-images" => "openrouter",
-                "comfyui" => "comfyui",
-                _ => "openai",
-            },
-        }
-        .to_owned();
-    }
-    match adapter {
-        "gemini" | "gemini-interactions" => "google",
-        "openrouter-images" => "openrouter",
-        "comfyui" => "comfyui",
-        _ => "openai",
-    }
-    .to_owned()
+pub fn infer_provider(conn_provider: &str, adapter: &str, _model_id: &str) -> String {
+    crate::router::brand::resolve_serving_provider(conn_provider, adapter, "", "")
 }
 
 pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> CostEstimate {
@@ -398,9 +356,26 @@ pub fn summarize_usage(
             .to_owned();
         let outputs = r["outputs"].as_array().map_or(0u64, |a| a.len() as u64);
         let conn_obj = connections.and_then(|m| m.get(&connection));
+        let receipt_provider = r["provider"].as_str().unwrap_or("");
         let conn_provider = conn_obj.and_then(|c| c["provider"].as_str()).unwrap_or("");
-        let adapter = conn_obj.and_then(|c| c["adapter"].as_str()).unwrap_or("");
-        let provider = infer_provider(conn_provider, adapter, &model_id);
+        let provider_hint = if !receipt_provider.is_empty() {
+            receipt_provider
+        } else {
+            conn_provider
+        };
+        let adapter = r["adapter"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| conn_obj.and_then(|c| c["adapter"].as_str()))
+            .unwrap_or("");
+        let base_url = conn_obj.and_then(|c| c["baseUrl"].as_str()).unwrap_or("");
+        let engine = r["upstream_job"]["engine"].as_str().unwrap_or("");
+        let provider = crate::router::brand::resolve_serving_provider(
+            provider_hint,
+            adapter,
+            base_url,
+            engine,
+        );
 
         let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64() {
             (
@@ -592,9 +567,9 @@ pub async fn fetch_provider_balances(
         };
         let conn_provider = conn["provider"].as_str().unwrap_or("");
         let adapter = conn["adapter"].as_str().unwrap_or("");
-        let model = conn["defaultModel"].as_str().unwrap_or("");
-        let provider = infer_provider(conn_provider, adapter, model);
         let base = conn["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
+        let provider =
+            crate::router::brand::resolve_serving_provider(conn_provider, adapter, base, "");
         let creds = credentials(conn, env, runtime).await.ok();
         let token = creds
             .as_ref()
@@ -722,44 +697,5 @@ pub fn save_budget(
 }
 
 #[cfg(test)]
-mod branch_tests {
-    use super::*;
-
-    #[test]
-    fn helpers_cover_every_clause() {
-        assert_eq!(round6(f64::NAN), 0.0);
-        assert_eq!(round6(f64::INFINITY), 0.0);
-        assert_eq!(round6(-0.5), 0.0);
-        assert_eq!(round6(0.1234567), 0.123457);
-
-        assert_eq!(token_rates("gpt-image-1"), (5.0, 10.0, 40.0));
-        assert_eq!(token_rates("gemini-2.5-flash"), (0.30, 0.30, 30.0));
-        assert_eq!(token_rates("gemini-2.5-pro"), (1.25, 1.25, 30.0));
-        assert_eq!(token_rates("other-model"), (5.0, 10.0, 40.0));
-
-        let res_1536 = json!({ "resolution": "1536x1024" });
-        for (model, params, expected) in [
-            ("my-sol", json!({}), Some("openai_image_tier")),
-            ("my-flare", res_1536, Some("openai_image_tier")),
-            ("veo-3", json!({}), Some("video_per_second_est")),
-            ("runway-turbo", json!({}), Some("video_per_second_est")),
-            ("gen-4-alpha", json!({}), Some("video_per_second_est")),
-            ("music-gen", json!({}), Some("audio_estimate")),
-            ("eleven-sfx", json!({}), Some("audio_estimate")),
-            ("tripo-v2", json!({}), Some("3d_estimate")),
-            ("model-3d", json!({}), Some("3d_estimate")),
-            ("nano-banana-pro", json!({}), Some("gemini_image_estimate")),
-            ("gemini-pro", json!({}), None),
-            ("flux/pro", json!({}), Some("flux_pro_estimate")),
-            ("flux-pro", json!({}), Some("flux_pro_estimate")),
-            ("flux-dev", json!({}), Some("flux_dev_estimate")),
-            ("my-schnell", json!({}), Some("flux_schnell_estimate")),
-        ] {
-            assert_eq!(
-                fallback_unit_usd(model, &params).map(|(_, s)| s),
-                expected,
-                "model={model}"
-            );
-        }
-    }
-}
+#[path = "usage_tests.rs"]
+mod branch_tests;

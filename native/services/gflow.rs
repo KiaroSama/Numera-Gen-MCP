@@ -107,7 +107,7 @@ pub fn parse_release_json(body: &Value) -> Option<(String, Option<String>)> {
 pub async fn fetch_latest_release_from(url: &str) -> Option<(String, Option<String>)> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
-        .user_agent("Numera-Gen-MCP/2.6.0")
+        .user_agent(concat!("Numera-Gen-MCP/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()?;
     let resp = client.get(url).send().await.ok()?;
@@ -317,7 +317,189 @@ pub fn run_login() -> Result<Value> {
     run_login_with(find_program(&["gflow"]).as_deref())
 }
 
-/// Build safe, shell-free argv for executing a Google Flow model through `gflow-cli`.
+const IMAGE_ASPECTS: &[&str] = &[
+    "9:16", "16:9", "1:1", "4:3", "3:4", "8:1", "4:1", "21:9", "3:2", "5:4", "1:8", "1:4", "2:3",
+    "4:5",
+];
+const VIDEO_ASPECTS: &[&str] = &["9:16", "16:9"];
+const MAX_PIPE_BYTES: u64 = 1024 * 1024;
+
+/// Map a catalog Flow model ID strictly to a real `gflow-cli 0.123.0` (`--provider flow`) alias.
+pub fn validate_request_args(
+    model_id: &str,
+    mode: &str,
+    prompt: &str,
+    aspect: Option<&str>,
+    duration: Option<u64>,
+    resolution: Option<&str>,
+) -> Result<(bool, &'static str)> {
+    if prompt.trim().is_empty() || prompt.contains('\0') {
+        return Err(NumeraError::new(
+            "invalid_input",
+            "Provide a non-empty prompt for Google Flow.",
+        ));
+    }
+    let lower = model_id.trim().to_ascii_lowercase();
+    let is_video = mode.ends_with("-video");
+    let alias = if is_video {
+        match lower.as_str() {
+            "veo-3.1-fast" | "veo-lite" => "veo-lite",
+            "veo-3.1-low-priority" | "veo-lp" | "veo-lite-lp" => "veo-lite-lp",
+            "omni-1.2-flash" | "omni-1.2" => "omni-1.2-flash",
+            _ => {
+                return Err(NumeraError::new(
+                    "invalid_input",
+                    "This video model has no direct gflow-cli 0.123.0 alias.",
+                ));
+            }
+        }
+    } else {
+        match lower.as_str() {
+            "nano-banana-2" | "nano2" => "nano2",
+            "nano-banana-2-lite" | "nano2-lite" => "nano2-lite",
+            "nano-banana-3" | "nano3" => "nano3",
+            _ => {
+                return Err(NumeraError::new(
+                    "invalid_input",
+                    "This image model has no direct gflow-cli 0.123.0 alias.",
+                ));
+            }
+        }
+    };
+    if let Some(ratio) = aspect {
+        let trimmed = ratio.trim();
+        let allowed = if is_video {
+            VIDEO_ASPECTS
+        } else {
+            IMAGE_ASPECTS
+        };
+        if !allowed.contains(&trimmed) {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Select an aspect ratio supported by Google Flow for this modality.",
+            ));
+        }
+    }
+    if let Some(sec) = duration {
+        let ok = if alias == "omni-1.2-flash" {
+            (3..=15).contains(&sec)
+        } else {
+            is_video && matches!(sec, 4 | 6 | 8)
+        };
+        if !ok {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Duration is outside the supported gflow-cli range for this model.",
+            ));
+        }
+    }
+    if let Some(res) = resolution {
+        let rlow = res.trim().to_ascii_lowercase();
+        let ok = if alias == "omni-1.2-flash" {
+            matches!(rlow.as_str(), "360p" | "720p")
+        } else if alias == "nano3" {
+            matches!(rlow.as_str(), "1k" | "2k")
+        } else {
+            false
+        };
+        if !ok {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Resolution is not supported by this gflow-cli model.",
+            ));
+        }
+    }
+    Ok((is_video, alias))
+}
+
+/// Build safe, shell-free argv for executing a Google Flow model (including `i2i`/`i2v` refs).
+#[allow(clippy::too_many_arguments)]
+pub fn build_media_args_with_refs(
+    model_id: &str,
+    mode: &str,
+    prompt: &str,
+    out_target: &Path,
+    aspect: Option<&str>,
+    duration: Option<u64>,
+    resolution: Option<&str>,
+    refs: &[std::path::PathBuf],
+) -> Result<Vec<String>> {
+    let (is_video, alias) =
+        validate_request_args(model_id, mode, prompt, aspect, duration, resolution)?;
+    let out_str = out_target.to_string_lossy().into_owned();
+    let mut args = if is_video {
+        let is_i2v = mode == "image-to-video";
+        if is_i2v && refs.is_empty() {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Provide an initial frame image for Google Flow image-to-video.",
+            ));
+        }
+        let mut v = vec![
+            "video".to_owned(),
+            if is_i2v { "i2v" } else { "t2v" }.to_owned(),
+            prompt.to_owned(),
+            "--model".to_owned(),
+            alias.to_owned(),
+            "--out-file".to_owned(),
+            out_str,
+            "--json".to_owned(),
+        ];
+        if is_i2v {
+            v.push("-i".to_owned());
+            v.push(refs[0].to_string_lossy().into_owned());
+            if let Some(end_frame) = refs.get(1) {
+                v.push("-e".to_owned());
+                v.push(end_frame.to_string_lossy().into_owned());
+            }
+        }
+        if let Some(d) = duration {
+            v.push("--duration".to_owned());
+            v.push(d.to_string());
+        }
+        if let Some(res) = resolution {
+            v.push("--resolution".to_owned());
+            v.push(res.trim().to_ascii_lowercase());
+        }
+        v
+    } else {
+        let is_i2i = mode == "image-to-image";
+        if is_i2i && refs.is_empty() {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Provide at least one reference image for Google Flow image-to-image.",
+            ));
+        }
+        let mut v = vec![
+            "image".to_owned(),
+            if is_i2i { "i2i" } else { "t2i" }.to_owned(),
+            prompt.to_owned(),
+            "--model".to_owned(),
+            alias.to_owned(),
+            "--out".to_owned(),
+            out_str,
+            "--json".to_owned(),
+        ];
+        if is_i2i {
+            for r in refs {
+                v.push("--ref".to_owned());
+                v.push(r.to_string_lossy().into_owned());
+            }
+        }
+        if let Some(res) = resolution {
+            v.push("--resolution".to_owned());
+            v.push(res.trim().to_ascii_lowercase());
+        }
+        v
+    };
+    if let Some(ratio) = aspect {
+        args.push("--aspect".to_owned());
+        args.push(ratio.trim().to_owned());
+    }
+    Ok(args)
+}
+
+/// Build safe, shell-free argv for executing a text-only Google Flow model through `gflow-cli`.
 pub fn build_media_args(
     model_id: &str,
     mode: &str,
@@ -325,70 +507,29 @@ pub fn build_media_args(
     out_file: &Path,
     aspect: Option<&str>,
 ) -> Result<Vec<String>> {
-    if prompt.trim().is_empty() || prompt.contains('\0') {
-        return Err(NumeraError::new(
-            "invalid_input",
-            "Provide a non-empty prompt for Google Flow.",
-        ));
-    }
-    let out_str = out_file.to_string_lossy().into_owned();
-    let lower = model_id.to_ascii_lowercase();
-    let is_video = mode.ends_with("-to-video")
-        || lower.contains("veo")
-        || lower.contains("omni_1_2")
-        || lower.contains("omni-1.2");
-    let mut args = if is_video {
-        let alias = if lower.contains("omni") {
-            "omni-1.2-flash"
-        } else if lower.contains("lower") || lower.ends_with("-lp") {
-            "veo-lite-lp"
-        } else {
-            "veo-lite"
-        };
-        vec![
-            "video".to_owned(),
-            "t2v".to_owned(),
-            prompt.to_owned(),
-            "--model".to_owned(),
-            alias.to_owned(),
-            "--out-file".to_owned(),
-            out_str,
-            "--json".to_owned(),
-        ]
-    } else {
-        let alias = if lower.contains("nano3") || lower.contains("beluga") {
-            "nano3"
-        } else if lower.contains("lite") || lower.contains("harbor") {
-            "nano2-lite"
-        } else if lower.contains("pro") || lower.contains("gem_pix") {
-            "nano-pro"
-        } else {
-            "nano2"
-        };
-        vec![
-            "image".to_owned(),
-            "t2i".to_owned(),
-            prompt.to_owned(),
-            "--model".to_owned(),
-            alias.to_owned(),
-            "--out-file".to_owned(),
-            out_str,
-            "--json".to_owned(),
-        ]
-    };
-    if let Some(ratio) = aspect
-        && !ratio.trim().is_empty()
-        && ratio.len() <= 16
-        && ratio.bytes().all(|b| b.is_ascii_digit() || b == b':')
-    {
-        args.push("--aspect".to_owned());
-        args.push(ratio.to_owned());
-    }
-    Ok(args)
+    build_media_args_with_refs(model_id, mode, prompt, out_file, aspect, None, None, &[])
 }
 
-/// Run `gflow` with explicit argv and a strict wall-clock timeout (no shell interpolation).
-pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> Result<Value> {
+fn drain_bounded<R: std::io::Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(r) = pipe {
+            use std::io::Read;
+            let _ = r.take(MAX_PIPE_BYTES).read_to_end(&mut buf);
+        }
+        buf
+    })
+}
+
+/// Run `gflow` with explicit argv, concurrent bounded pipe readers, timeout, cancellation, and redaction.
+pub fn run_media_with_cancel(
+    bin: Option<&str>,
+    args: &[String],
+    timeout: Duration,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<Value> {
     let Some(bin) = bin else {
         return Err(NumeraError::new(
             "setup_required",
@@ -407,26 +548,39 @@ pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> 
                 "Could not launch optional `gflow` CLI. Verify it is installed and on PATH.",
             )
         })?;
+    let out_handle = drain_bounded(child.stdout.take());
+    let err_handle = drain_bounded(child.stderr.take());
     let start = std::time::Instant::now();
     let status = loop {
+        if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = out_handle.join();
+            let _ = err_handle.join();
+            return Err(NumeraError::new(
+                "cancelled",
+                "Google Flow CLI run was cancelled.",
+            ));
+        }
         match child.try_wait().map_err(|_| NumeraError::runtime())? {
             Some(s) => break s,
             None if start.elapsed() >= timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = out_handle.join();
+                let _ = err_handle.join();
                 return Err(NumeraError::new(
                     "timeout",
                     "Google Flow CLI timed out before finishing.",
                 ));
             }
-            None => std::thread::sleep(Duration::from_millis(50)),
+            None => std::thread::sleep(Duration::from_millis(25)),
         }
     };
-    let output = child
-        .wait_with_output()
-        .map_err(|_| NumeraError::runtime())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let out_bytes = out_handle.join().unwrap_or_default();
+    let err_bytes = err_handle.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&out_bytes).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&err_bytes).trim().to_owned();
     let combined_low = format!("{stdout} {stderr}").to_ascii_lowercase();
     if !status.success() {
         if combined_low.contains("not authenticated")
@@ -438,18 +592,24 @@ pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> 
                 "Sign in to Google Flow first with `Numera-Gen gflow login`.",
             ));
         }
-        let detail: String = if stderr.is_empty() {
+        let raw_detail: String = if stderr.is_empty() {
             stdout.chars().take(240).collect()
         } else {
             stderr.chars().take(240).collect()
         };
+        let redacted = crate::logging::redact_text(&raw_detail);
         return Err(NumeraError::new(
             "upstream_error",
-            &format!("Google Flow CLI failed: {detail}"),
+            &format!("Google Flow CLI failed: {redacted}"),
         ));
     }
     Ok(serde_json::from_str::<Value>(&stdout)
-        .unwrap_or_else(|_| json!({"ok": true, "stdout": stdout})))
+        .unwrap_or_else(|_| json!({"ok": true, "stdout": crate::logging::redact_text(&stdout)})))
+}
+
+/// Run `gflow` with explicit argv and a strict wall-clock timeout (no shell interpolation).
+pub fn run_media_with(bin: Option<&str>, args: &[String], timeout: Duration) -> Result<Value> {
+    run_media_with_cancel(bin, args, timeout, None)
 }
 
 pub(super) fn default_bin() -> Option<String> {

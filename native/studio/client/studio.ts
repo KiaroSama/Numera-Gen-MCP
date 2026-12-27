@@ -9,6 +9,7 @@ type DocumentWithTransition = Document & {
 };
 
 const PIN_STORAGE_KEY = "numera.studio.pinned.v1";
+const RAIL_STORAGE_KEY = "numera.studio.rail.v1";
 const PING_INTERVAL_MS = 4000;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
@@ -566,13 +567,113 @@ function initConfirmForms(): void {
   }
 }
 
+function initRailCollapse(): void {
+  const toggle = document.querySelector<HTMLButtonElement>("#rail-toggle");
+  if (!toggle) {
+    return;
+  }
+  const apply = (collapsed: boolean): void => {
+    if (collapsed) {
+      document.documentElement.dataset.rail = "collapsed";
+    } else {
+      delete document.documentElement.dataset.rail;
+    }
+    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  };
+  try {
+    apply(window.localStorage.getItem(RAIL_STORAGE_KEY) === "collapsed");
+  } catch {
+    apply(false);
+  }
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.rail !== "collapsed";
+    apply(next);
+    try {
+      window.localStorage.setItem(RAIL_STORAGE_KEY, next ? "collapsed" : "expanded");
+    } catch {
+      // Ignore storage quota or private-mode restrictions.
+    }
+  });
+}
+
+function updateCheckGroupCount(group: string): void {
+  const boxes = document.querySelectorAll<HTMLInputElement>(
+    `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
+  );
+  let selected = 0;
+  for (const box of boxes) {
+    if (box.checked) {
+      selected += 1;
+    }
+  }
+  const counter = document.querySelector<HTMLElement>(`[data-check-count="${CSS.escape(group)}"]`);
+  if (counter) {
+    counter.textContent = `${selected} of ${boxes.length} selected`;
+  }
+}
+
+function initCheckGroupControls(): void {
+  const seen = new Set<string>();
+  for (const box of document.querySelectorAll<HTMLInputElement>("input[data-check-item]")) {
+    const group = box.dataset.checkItem ?? "";
+    if (!group) {
+      continue;
+    }
+    seen.add(group);
+    box.addEventListener("change", () => updateCheckGroupCount(group));
+  }
+  for (const btn of document.querySelectorAll<HTMLButtonElement>(
+    "[data-check-group][data-check-op]",
+  )) {
+    const group = btn.dataset.checkGroup ?? "";
+    const op = btn.dataset.checkOp ?? "";
+    if (!group) {
+      continue;
+    }
+    btn.addEventListener("click", () => {
+      const checked = op === "all";
+      for (const box of document.querySelectorAll<HTMLInputElement>(
+        `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
+      )) {
+        const row = box.closest<HTMLElement>("[hidden]");
+        if (!row) {
+          box.checked = checked;
+        }
+      }
+      updateCheckGroupCount(group);
+    });
+  }
+  for (const group of seen) {
+    updateCheckGroupCount(group);
+  }
+}
+
+function initHistoryBack(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-history-back]")) {
+    btn.addEventListener("click", () => {
+      if (window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      const fallback = btn.dataset.fallbackHref ?? "connections";
+      window.location.assign(fallback);
+    });
+  }
+}
+
 initThemeSweep();
+initRailCollapse();
 initSidebar();
 initConnectionMonitor();
 initCopyButtons();
 initProviderSearch();
 initModals();
 initImportFilter();
+initCheckGroupControls();
+initHistoryBack();
 initDetailModelFilter();
 initConfirmForms();
 initLightbox();

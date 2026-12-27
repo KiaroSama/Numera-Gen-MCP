@@ -6,6 +6,8 @@ mod novel;
 mod replies;
 mod tasks;
 #[cfg(test)]
+mod tests_catalog_matrix;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;
@@ -109,6 +111,9 @@ fn allowed(model: &Model) -> &'static str {
         "venice-edit" => "resolution aspect_ratio quality output_format",
         "venice-upscale" => "scale enhance enhanceCreativity enhancePrompt replication",
         "gemini-image" => "resolution aspect_ratio seed temperature",
+        "vertex-imagen" => {
+            "aspect_ratio n negative_prompt seed enhance_prompt person_generation output_format"
+        }
         "bfl-image" if model.id == "flux-3.1-image" => {
             "width height resolution aspect_ratio output_format safety_tolerance grounding mode"
         }
@@ -129,7 +134,7 @@ fn allowed(model: &Model) -> &'static str {
         }
         "hf-image" => "width height num_inference_steps guidance_scale negative_prompt seed",
         "replicate" => {
-            "aspect_ratio num_outputs num_inference_steps output_format output_quality seed"
+            "aspect_ratio num_outputs num_inference_steps output_format output_quality seed duration resolution"
         }
         "uncensored-image" => "image_width image_height",
         "kling" => "resolution duration aspect_ratio prompt_mode",
@@ -172,7 +177,7 @@ fn allowed(model: &Model) -> &'static str {
             "model req_type width height defry seed effort declared_blur_sigma human_confirmed"
         }
         "novel-image" => novel::FIELDS,
-        "gflow" => "aspect_ratio",
+        "gflow" => "aspect_ratio duration resolution",
         _ => "",
     }
 }
@@ -406,15 +411,28 @@ impl Input<'_> {
         }
         if engine == "gflow" {
             let prompt = self.prompt()?;
-            return Ok(Operation::new(
-                "gflow-cli",
-                json!({
-                    "model": self.model.id,
-                    "mode": self.request.mode,
-                    "prompt": prompt,
-                    "aspect_ratio": self.parameters.get("aspect_ratio"),
-                }),
-            ));
+            let mut body = json!({
+                "model": self.model.id,
+                "mode": self.request.mode,
+                "prompt": prompt,
+                "aspect_ratio": self.parameters.get("aspect_ratio"),
+            });
+            if let Some(d) = self.parameters.get("duration") {
+                body["duration"] = d.clone();
+            }
+            if let Some(res) = self.parameters.get("resolution") {
+                body["resolution"] = res.clone();
+            }
+            // Validate gflow alias and aspect ratio offline before spawning any child process.
+            let _ = crate::services::gflow::validate_request_args(
+                &self.model.id,
+                &self.request.mode,
+                prompt,
+                self.parameters["aspect_ratio"].as_str(),
+                self.parameters["duration"].as_u64(),
+                self.parameters["resolution"].as_str(),
+            )?;
+            return Ok(Operation::new("gflow-cli", body));
         }
         if self.request.mode.ends_with("-image") {
             image::prepare(self)

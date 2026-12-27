@@ -8,10 +8,14 @@ shared validation, receipt, and routing core:
 - **Streamable HTTP MCP (`http`, port `1969`):** optional loopback `/mcp` with local Bearer token.
 - **JSON CLI (`call TOOL` & `cloudflare-relay`):** exact parity with MCP and Studio.
 
-Release `2.6.0` adds `Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh` launchers (default
-Studio port `22500`, auto-open browser), Cloudflare Workers proxy relay
-(`native/router/cloudflare_relay.rs`), and updated `thiserror`/`uuid` crates. First-party code is
-GPL-3.0-or-later and targets Windows and Linux (x64 and ARM64) under Rust `1.100.1`.
+Launchers (`Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh`, default Studio port `22500`)
+and the Cloudflare Workers proxy relay (`native/router/cloudflare_relay.rs`) ship alongside the
+core binary. Release `2.7.0` adds `native/router/brand.rs` for serving-provider attribution,
+embedded variable WOFF2 fonts with notices under `docs/licenses/fonts/`, the `51`-asset
+`native/studio/provider_icons/manifest.json` (`docs/PROVIDER-ICONS.md`), a fail-closed
+`catalog::engine_supports_mode` registry, and offline wire tests in
+`native/router/wire/tests_catalog_matrix.rs`. First-party code is GPL-3.0-or-later and targets
+Windows and Linux (x64 and ARM64) under Rust `1.100.1`.
 
 ## Boundaries
 

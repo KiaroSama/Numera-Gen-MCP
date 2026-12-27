@@ -52,10 +52,11 @@ impl Studio {
                 };
                 let enabled = v["enabled"] == true;
                 let raw_p = v["provider"].as_str().unwrap_or("");
-                let pid = icons::infer_provider_id(
+                let pid = crate::router::brand::resolve_serving_provider(
                     raw_p,
                     v["adapter"].as_str().unwrap_or(""),
-                    v["defaultModel"].as_str().unwrap_or(""),
+                    v["baseUrl"].as_str().unwrap_or(""),
+                    "",
                 );
                 if enabled {
                     connected_providers.insert(pid.clone());
@@ -425,10 +426,11 @@ impl Studio {
                     m.iter()
                         .filter_map(|(k, v)| {
                             let name = k.checked_str().ok()?;
-                            let inferred = icons::infer_provider_id(
+                            let inferred = crate::router::brand::resolve_serving_provider(
                                 v["provider"].as_str().unwrap_or(""),
                                 v["adapter"].as_str().unwrap_or(""),
-                                v["defaultModel"].as_str().unwrap_or(""),
+                                v["baseUrl"].as_str().unwrap_or(""),
+                                "",
                             );
                             (v["provider"].as_str() == Some(&p.id) || inferred == p.id)
                                 .then_some((name, v))

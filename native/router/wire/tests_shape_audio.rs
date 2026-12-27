@@ -372,7 +372,7 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         call(&qs, "text-to-audio", Some("hi"), json!({}), &[], &conn)
             .unwrap()
             .path,
-        "audio/speech"
+        "services/aigc/multimodal-generation/generation"
     );
 
     let es = model(
@@ -436,7 +436,13 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         "models/veo-3.1-generate-preview:predictLongRunning"
     );
 
-    let gf_i = model("flow", "imagen-4", "gflow", &["text-to-image"], json!({}));
+    let gf_i = model(
+        "flow",
+        "nano-banana-2",
+        "gflow",
+        &["text-to-image"],
+        json!({}),
+    );
     assert_eq!(
         call(
             &gf_i,
@@ -524,8 +530,9 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         &conn,
     )
     .unwrap();
-    assert_eq!(qs2.data["voice"], "Chelsie");
-    assert_eq!(qs2.data["response_format"], "flac");
+    assert_eq!(qs2.data["input"]["voice"], "Chelsie");
+    assert_eq!(qs2.data["input"]["text"], "hi");
+    assert_eq!(qs2.data["input"]["format"], "flac");
 
     let es = model(
         "elevenlabs",

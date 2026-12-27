@@ -293,8 +293,8 @@ async fn local_studio_session_and_all_read_only_pages() {
         "bottom-left version footer missing"
     );
     assert!(
-        providers_html.contains("v2.6.0"),
-        "v2.6.0 version pill missing"
+        providers_html.contains("v2.7.0"),
+        "v2.7.0 version pill missing"
     );
     assert!(providers_html.contains(
         "<button class=\"btn small ghost theme-toggle\" type=\"button\" id=\"theme-toggle\""

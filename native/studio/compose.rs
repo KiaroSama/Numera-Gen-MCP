@@ -165,11 +165,10 @@ impl Studio {
             .or_else(|| models.first()?.get("id")?.as_str())
             .unwrap_or("");
         let row = model_row(c, selected);
-        let provider_id = icons::infer_provider_id(
-            c["provider"].as_str().unwrap_or(""),
-            c["adapter"].as_str().unwrap_or(""),
-            selected,
-        );
+        let conn_serde = c.to_serde().ok();
+        let brand_info =
+            crate::router::brand::resolve_route_brand(conn_serde.as_ref(), None, selected);
+        let provider_id = brand_info.provider_id.clone();
         let modes = row
             .map(|m| m.modes.iter().map(String::as_str).collect::<Vec<_>>())
             .unwrap_or_else(|| {
@@ -242,7 +241,7 @@ impl Studio {
                             (self.security("compose")) (hidden("connection",name))(hidden("model",selected))
                             div.model-banner {
                                 div.model-banner-id {
-                                    (icons::badge(&provider_id, "md", &provider_id))
+                                    (icons::route_badge(&brand_info, "md", &provider_id))
                                     div {
                                         strong{(row.map(|m|m.name.as_str()).unwrap_or(selected))}
                                         small{(provider_id) " · " (name) " · " (selected)}
@@ -262,7 +261,7 @@ impl Studio {
                                     }
                                 }
                             }
-                            label{"Prompt" textarea name="prompt" rows="5" dir="auto" required placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
+                            label{"Prompt" textarea class="prompt-input" name="prompt" rows="5" dir="auto" required placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
                             (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
                             (full_controls(row, active_tab, q))
                             (form_sources(row,q))
@@ -284,7 +283,7 @@ impl Studio {
                         @if let Some(item)=latest{(self.preview(item,true))}@else{(placeholder())}
                         section.routefacts{
                             div.between{
-                                div.modelhead { (icons::badge(&provider_id, "sm", &provider_id)) h2{"Selected route"} }
+                                div.modelhead { (icons::route_badge(&brand_info, "sm", &provider_id)) h2{"Selected route"} }
                                 span.tag{(name)}
                             }
                             p.mono{(selected)}

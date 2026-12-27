@@ -209,12 +209,23 @@ pub(crate) async fn run_bound(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let now = crate::time_utc::rfc3339_millis();
     let expected_media = media_requirements::snapshot(&model, &effective)?;
-    let mut initial = Receipt::new(
-        json!({"request_id":id,"connection":name,"adapter":selected["adapter"],"operation":"media","mode":request.mode,
+    let persisted_brand = crate::router::brand::resolve_serving_provider(
+        selected["provider"].as_str().unwrap_or(""),
+        selected["adapter"].as_str().unwrap_or(""),
+        selected["baseUrl"].as_str().unwrap_or(""),
+        "",
+    );
+    let persisted_icon = selected["iconUrl"]
+        .as_str()
+        .filter(|s| crate::config::managed::check_icon_url(s).is_ok());
+    let mut initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":selected["adapter"],"operation":"media","mode":request.mode,
         "requested_model":model,"status":"prepared","outputs":[],"errors":[],"warnings":["Provider retention and billing are independent of local waiting; no refund is implied."],"deviations":[],
         "generation_outcome":"not_submitted","storage_outcome":"not_started","another_submission_may_charge":false,
-        "output_requirements":{"output_subdirectory":request.output_subdirectory.as_deref().unwrap_or(&now[..10]),"filename_prefix":request.filename_prefix,"media":expected_media},"created_at":now,"updated_at":now}),
-    );
+        "output_requirements":{"output_subdirectory":request.output_subdirectory.as_deref().unwrap_or(&now[..10]),"filename_prefix":request.filename_prefix,"media":expected_media},"created_at":now,"updated_at":now});
+    if let Some(icon_url) = persisted_icon {
+        initial_json["icon_url"] = json!(icon_url);
+    }
+    let mut initial = Receipt::new(initial_json);
     let config = &generation.config.value;
     let est = crate::router::usage::estimate_cost(
         crate::router::usage::lookup_catalog_model(&model),

@@ -395,11 +395,22 @@ impl Generation {
         )? {
             warnings.push(json!(budget_warning));
         }
-        let initial = Receipt::new(
-            json!({"request_id":id,"connection":name,"adapter":c["adapter"],"operation":operation,"status":"prepared","requested_model":model,
-            "upstream_model":null,"outputs":[],"warnings":warnings,"deviations":[],"errors":[],"generation_outcome":"not_submitted","storage_outcome":"not_started",
-            "another_submission_may_charge":true,"output_requirements":required,"created_at":now,"updated_at":now}),
+        let persisted_brand = crate::router::brand::resolve_serving_provider(
+            c["provider"].as_str().unwrap_or(""),
+            c["adapter"].as_str().unwrap_or(""),
+            c["baseUrl"].as_str().unwrap_or(""),
+            "",
         );
+        let persisted_icon = c["iconUrl"]
+            .as_str()
+            .filter(|s| crate::config::managed::check_icon_url(s).is_ok());
+        let mut initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":c["adapter"],"operation":operation,"status":"prepared","requested_model":model,
+            "upstream_model":null,"outputs":[],"warnings":warnings,"deviations":[],"errors":[],"generation_outcome":"not_submitted","storage_outcome":"not_started",
+            "another_submission_may_charge":true,"output_requirements":required,"created_at":now,"updated_at":now});
+        if let Some(icon_url) = persisted_icon {
+            initial_json["icon_url"] = json!(icon_url);
+        }
+        let initial = Receipt::new(initial_json);
         let preparing = std::time::Instant::now();
         let limits = crate::jobs::SubmissionLimits {
             queued: config["maxQueuedRequests"].as_u64().unwrap_or(16) as usize,
