@@ -14,36 +14,34 @@ const PING_INTERVAL_MS = 4000;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
 
-const qId = <T extends Element = HTMLElement>(id: string): T | null =>
-  document.querySelector<T>(`#${CSS.escape(id)}`);
-const isNode = (t: EventTarget | null): t is Node =>
-  Boolean(t && "nodeType" in t && typeof t.nodeType === "number");
-const closestIn = <T extends Element>(
-  root: ParentNode,
-  t: EventTarget | null,
-  sel: string,
-): T | null =>
-  isNode(t)
-    ? (Array.from(root.querySelectorAll<T>(sel)).find((el) => el.contains(t)) ?? null)
+function qId(id: string): HTMLElement | null {
+  return document.getElementById(id);
+}
+function isNode(t: EventTarget | null): t is Node {
+  return Boolean(t && "nodeType" in t && typeof t.nodeType === "number");
+}
+function closestIn(root: ParentNode, t: EventTarget | null, sel: string): HTMLElement | null {
+  return isNode(t)
+    ? (Array.from(root.querySelectorAll<HTMLElement>(sel)).find((el) => el.contains(t)) ?? null)
     : null;
-
-const getBasePrefix = (): string => document.documentElement.dataset.studioBase ?? "";
-
-const storageGet = (key: string): string | null => {
+}
+function getBasePrefix(): string {
+  return document.documentElement.dataset.studioBase ?? "";
+}
+function storageGet(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {
     return null;
   }
-};
-
-const storageSet = (key: string, value: string): void => {
+}
+function storageSet(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
     // Ignore storage quota or private-mode restrictions.
   }
-};
+}
 
 function readPinnedKeys(): Array<string> {
   const raw = storageGet(PIN_STORAGE_KEY);
@@ -60,8 +58,9 @@ function readPinnedKeys(): Array<string> {
   }
 }
 
-const writePinnedKeys = (keys: Array<string>): void =>
+function writePinnedKeys(keys: Array<string>): void {
   storageSet(PIN_STORAGE_KEY, JSON.stringify(keys));
+}
 
 async function syncThemeCookie(url: string): Promise<void> {
   try {
@@ -77,7 +76,7 @@ function applyTheme(next: "light" | "dark"): void {
   if (scheme) {
     scheme.content = next;
   }
-  const toggle = qId<HTMLButtonElement>("theme-toggle");
+  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   if (toggle) {
     const upcoming = next === "light" ? "dark" : "light";
     const word = upcoming === "dark" ? "Dark" : "Light";
@@ -93,7 +92,7 @@ function applyTheme(next: "light" | "dark"): void {
 }
 
 function initThemeSweep(): void {
-  const toggle = qId<HTMLButtonElement>("theme-toggle");
+  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
   toggle?.addEventListener("click", (event) => {
     event.preventDefault();
     const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -171,7 +170,7 @@ function initSidebar(): void {
   const nav = qId("rail-nav");
   if (nav) {
     nav.addEventListener("click", (event) => {
-      const btn = closestIn<HTMLButtonElement>(nav, event.target, "[data-pin-key]");
+      const btn = closestIn(nav, event.target, "[data-pin-key]");
       if (!btn) {
         return;
       }
@@ -185,7 +184,7 @@ function initSidebar(): void {
       (btn.isConnected ? btn : orig)?.focus();
     });
   }
-  const filter = qId<HTMLInputElement>("rail-filter");
+  const filter = document.querySelector<HTMLInputElement>("#rail-filter");
   filter?.addEventListener("input", () => {
     if (document.documentElement.dataset.rail === "collapsed") {
       return;
@@ -275,7 +274,7 @@ function initCopyButtons(): void {
 }
 
 function initProviderSearch(): void {
-  const input = qId<HTMLInputElement>("provider-search-input");
+  const input = document.querySelector<HTMLInputElement>("#provider-search-input");
   const grid = qId("provider-directory-grid");
   const empty = qId("provider-search-empty");
   const count = qId("provider-search-count");
@@ -345,8 +344,8 @@ function initModals(): void {
   } as const;
   for (const trigger of document.querySelectorAll<HTMLButtonElement>("[data-open-compatible]")) {
     trigger.addEventListener("click", () => {
-      const dialog = qId<HTMLDialogElement>("compatible-modal");
-      const select = qId<HTMLSelectElement>("compat-type-select");
+      const dialog = document.querySelector<HTMLDialogElement>("#compatible-modal");
+      const select = document.querySelector<HTMLSelectElement>("#compat-type-select");
       const kind =
         trigger.dataset.openCompatible === "anthropic-compatible"
           ? "anthropic-compatible"
@@ -377,7 +376,7 @@ function initModals(): void {
     closer.addEventListener("click", () => {
       const targetId = closer.dataset.closeModal ?? "";
       if (targetId) {
-        qId<HTMLDialogElement>(targetId)?.close();
+        document.querySelector<HTMLDialogElement>(`#${CSS.escape(targetId)}`)?.close();
       }
     });
   }
@@ -393,8 +392,8 @@ function initModals(): void {
 }
 
 function initImportFilter(): void {
-  const toggle = qId<HTMLInputElement>("import-media-only");
-  const search = qId<HTMLInputElement>("import-model-search");
+  const toggle = document.querySelector<HTMLInputElement>("#import-media-only");
+  const search = document.querySelector<HTMLInputElement>("#import-model-search");
   const status = qId("import-filter-status");
   if (!toggle && !search) {
     return;
@@ -429,9 +428,9 @@ function initImportFilter(): void {
 }
 
 function initLightbox(): void {
-  const dialog = qId<HTMLDialogElement>("zoom-lightbox");
+  const dialog = document.querySelector<HTMLDialogElement>("#zoom-lightbox");
   const stage = qId("zoom-stage");
-  const img = qId<HTMLImageElement>("zoom-img");
+  const img = document.querySelector<HTMLImageElement>("#zoom-img");
   const title = qId("zoom-title");
   const pct = qId("zoom-pct");
   if (!dialog || !stage || !img) {
@@ -550,8 +549,8 @@ function initConfirmForms(): void {
 }
 
 function initRailCollapse(): void {
-  const toggle = qId<HTMLButtonElement>("rail-toggle");
-  const mobileToggle = qId<HTMLButtonElement>("mobile-nav-toggle");
+  const toggle = document.querySelector<HTMLButtonElement>("#rail-toggle");
+  const mobileToggle = document.querySelector<HTMLButtonElement>("#mobile-nav-toggle");
   const nav = qId("rail-nav");
   let savedGroupState: Array<boolean> = [];
   let savedFilter = "";
@@ -581,7 +580,7 @@ function initRailCollapse(): void {
   };
   if (nav) {
     const onShow = (event: Event): void => {
-      const link = closestIn<HTMLElement>(nav, event.target, ".nav-link");
+      const link = closestIn(nav, event.target, ".nav-link");
       if (link) {
         showTip(link);
       }
@@ -593,7 +592,7 @@ function initRailCollapse(): void {
     nav.addEventListener("scroll", hideTip, { passive: true });
   }
   const applyDesktop = (collapsed: boolean): void => {
-    const filter = qId<HTMLInputElement>("rail-filter");
+    const filter = document.querySelector<HTMLInputElement>("#rail-filter");
     const groups = Array.from(
       document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
     );
@@ -669,8 +668,8 @@ function initRailCollapse(): void {
 }
 
 function wireSelectPicker(searchId: string, selectId: string): void {
-  const input = qId<HTMLInputElement>(searchId);
-  const sel = qId<HTMLSelectElement>(selectId);
+  const input = document.querySelector<HTMLInputElement>(`#${CSS.escape(searchId)}`);
+  const sel = document.querySelector<HTMLSelectElement>(`#${CSS.escape(selectId)}`);
   if (!input || !sel) {
     return;
   }
@@ -700,8 +699,8 @@ function initCreatePickers(): void {
 }
 
 function initCreatePromptValidation(): void {
-  const form = qId<HTMLFormElement>("create-compose-form");
-  const prompt = qId<HTMLTextAreaElement>("create-prompt");
+  const form = document.querySelector<HTMLFormElement>("#create-compose-form");
+  const prompt = document.querySelector<HTMLTextAreaElement>("#create-prompt");
   const err = qId("create-prompt-error");
   if (!form || !prompt || !err) {
     return;

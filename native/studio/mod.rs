@@ -409,7 +409,8 @@ impl Studio {
                     "Studio request rejected.",
                     crate::compat::value::json!({"code":error.code,"stage":error.stage}),
                 );
-                let mut r = page(shell::error(&error));
+                let mut r =
+                    page(BASE_PREFIX.sync_scope(self.prefix.clone(), || shell::error(&error)));
                 *r.status_mut() = StatusCode::BAD_REQUEST;
                 r
             }
@@ -540,7 +541,7 @@ fn forbidden_html(wants_html: bool) -> Reply {
     if !wants_html {
         return forbidden();
     }
-    let body = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Open Studio Link · Numera Gen</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e121b;color:#eef2fb;font-family:system-ui,-apple-system,Segoe UI,sans-serif;padding:24px}.card{max-width:480px;background:#161c29;border:1px solid #2b354d;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.4)}h1{font-size:20px;margin:0 0 10px}p{margin:0 0 14px;color:#b4bfd6;line-height:1.55;font-size:15px}code{display:block;background:#0b0e16;border:1px solid #2b354d;border-radius:10px;padding:10px 12px;color:#7dd3fc;font-size:13px;overflow-x:auto}</style></head><body><main class=\"card\"><h1>Open your Studio session link</h1><p>For security, bare root URLs and expired tabs cannot access Studio directly. Ctrl+Click the full link printed in the terminal where you started Studio.</p><code>Numera-Gen studio</code><p style=\"margin-top:14px;margin-bottom:0;font-size:13px;color:#8fa0bf\">You can reopen the link from the same running Studio process anytime. Restart Studio only if you closed that terminal.</p></main></body></html>";
+    let body = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Open Studio Link · Numera Gen</title></head><body><main class=\"card\"><h1>Open your Studio session link</h1><p>For security, bare root URLs and expired tabs cannot access Studio directly. Ctrl+Click the full link printed in the terminal where you started Studio.</p><code>Numera-Gen studio</code><p>You can reopen the link from the same running Studio process anytime. Restart Studio only if you closed that terminal.</p></main></body></html>";
     let mut reply = Response::new(Full::new(Bytes::from_static(body.as_bytes())));
     *reply.status_mut() = StatusCode::FORBIDDEN;
     reply.headers_mut().insert(
@@ -639,5 +640,25 @@ mod branch_tests {
         assert!(st.origin_matches("http://localhost:4321"));
         assert!(!st.origin_matches("https://evil.example"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compiled_studio_js_has_no_leaked_typescript_syntax() {
+        assert!(!SCRIPT.is_empty());
+        for bad in [
+            "<T extends",
+            ": HTMLElement",
+            ": EventTarget",
+            ": ParentNode",
+            ": string",
+            ": boolean",
+            ": void",
+            "t is Node",
+        ] {
+            assert!(
+                !SCRIPT.contains(bad),
+                "compiled studio.js leaked TypeScript syntax: {bad}"
+            );
+        }
     }
 }

@@ -492,17 +492,22 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
         Vec::new()
     } else {
         let mut nodes = Vec::new();
-        for k in [
-            "quality",
-            "output_format",
-            "format",
-            "n",
-            "num_images",
-            "variants",
-            "num_outputs",
-            "n_samples",
-            "batchSize",
-        ] {
+        let keys: &[&str] = if open_schema {
+            &["quality", "output_format", "n"]
+        } else {
+            &[
+                "quality",
+                "output_format",
+                "format",
+                "n",
+                "num_images",
+                "variants",
+                "num_outputs",
+                "n_samples",
+                "batchSize",
+            ]
+        };
+        for k in keys {
             if let Some(h) = emit_if(k) {
                 nodes.push(h);
             }
@@ -524,16 +529,34 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
     let speech = modality == "audio" && is_speech_model(model);
     let audio_nodes: Vec<Html> = if modality == "audio" {
         let keys: &[&str] = if speech {
+            if open_schema {
+                &[
+                    "voice",
+                    "language_code",
+                    "speed",
+                    "response_format",
+                    "instructions",
+                ]
+            } else {
+                &[
+                    "voice",
+                    "voice_id",
+                    "language_code",
+                    "language",
+                    "speed",
+                    "response_format",
+                    "output_format",
+                    "format",
+                    "instructions",
+                ]
+            }
+        } else if open_schema {
             &[
-                "voice",
-                "voice_id",
-                "language_code",
-                "language",
-                "speed",
-                "response_format",
+                "duration_seconds",
                 "output_format",
-                "format",
-                "instructions",
+                "negative_prompt",
+                "seed",
+                "lyrics",
             ]
         } else {
             &[
@@ -552,28 +575,38 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
     };
 
     let video_nodes: Vec<Html> = if modality == "video" {
-        ["duration", "fps", "generate_audio", "audio", "camera_fixed"]
-            .iter()
-            .filter_map(|k| emit_if(k))
-            .collect()
+        let keys: &[&str] = if open_schema {
+            &["duration", "fps", "generate_audio", "camera_fixed"]
+        } else {
+            &["duration", "fps", "generate_audio", "audio", "camera_fixed"]
+        };
+        keys.iter().filter_map(|k| emit_if(k)).collect()
     } else {
         Vec::new()
     };
 
     let mesh_nodes: Vec<Html> = if modality == "3d" {
-        [
-            "target_polycount",
-            "enable_pbr",
-            "pbr",
-            "should_texture",
-            "texture",
-            "output_format",
-            "format",
-            "seed",
-        ]
-        .iter()
-        .filter_map(|k| emit_if(k))
-        .collect()
+        let keys: &[&str] = if open_schema {
+            &[
+                "target_polycount",
+                "enable_pbr",
+                "should_texture",
+                "output_format",
+                "seed",
+            ]
+        } else {
+            &[
+                "target_polycount",
+                "enable_pbr",
+                "pbr",
+                "should_texture",
+                "texture",
+                "output_format",
+                "format",
+                "seed",
+            ]
+        };
+        keys.iter().filter_map(|k| emit_if(k)).collect()
     } else {
         Vec::new()
     };

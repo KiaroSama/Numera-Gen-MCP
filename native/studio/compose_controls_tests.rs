@@ -207,6 +207,7 @@ fn modality_detection_and_speech_and_open_schema_branches() {
     );
     let fh = full_controls(Some(&fal), "image", &Form::default()).into_string();
     assert!(fh.contains("Dimensions &amp; Aspect Ratio") && fh.contains("Steps"));
+    assert_eq!(fh.matches("Output count").count(), 1);
 
     let mesh = mk(
         "meshy",
