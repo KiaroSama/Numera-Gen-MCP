@@ -381,4 +381,36 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
         )
         .is_err()
     );
+    assert!(run("prunaai/p-image-edit", "image-to-image", Some("edit"), &[]).is_err());
+    let ri = run(
+        "flux-kontext-apps/restore-image",
+        "image-to-image",
+        Some("restore"),
+        std::slice::from_ref(&img_a),
+    )
+    .unwrap();
+    assert_eq!(ri.data["input"]["input_image"], PNG_1X1);
+    let hy_i = run(
+        "tencent/hunyuan-3d-3.6",
+        "image-to-3d",
+        None,
+        std::slice::from_ref(&img_a),
+    )
+    .unwrap();
+    assert_eq!(hy_i.data["input"]["image"], PNG_1X1);
+    assert!(run("tencent/hunyuan-3d-3.6", "text-to-3d", None, &[]).is_err());
+    if cat.model("replicate", "google/veo-3.1").is_ok() {
+        let first = make_ref(Kind::Image, "first_frame", PNG_1X1);
+        let ve = run(
+            "google/veo-3.1",
+            "image-to-video",
+            Some("pan"),
+            &[first, last.clone(), img_b.clone()],
+        )
+        .unwrap();
+        assert_eq!(ve.data["input"]["image"], PNG_1X1);
+        assert_eq!(ve.data["input"]["last_frame"], last.url);
+    }
+    let six = vec![img_a.clone(); 6];
+    assert!(run("prunaai/p-image-edit", "image-to-image", Some("edit"), &six).is_err());
 }

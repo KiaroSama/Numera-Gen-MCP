@@ -102,3 +102,122 @@ fn full_controls_emit_zero_duplicate_param_fields_across_catalog() {
         }
     }
 }
+
+#[test]
+fn modality_detection_and_speech_and_open_schema_branches() {
+    let mk =
+        |provider: &str, id: &str, engine: &str, modes: &[&str], limits: serde_json::Value| Model {
+            provider: provider.into(),
+            id: id.into(),
+            name: id.into(),
+            modes: modes.iter().map(|s| (*s).to_owned()).collect(),
+            engine: engine.into(),
+            limits,
+            note: None,
+        };
+    assert_eq!(
+        detect_modality(
+            Some(&mk("x", "a", "gemini-speech", &[], serde_json::json!({}))),
+            "image"
+        ),
+        "audio"
+    );
+    assert_eq!(
+        detect_modality(
+            Some(&mk("x", "b", "veo", &[], serde_json::json!({}))),
+            "image"
+        ),
+        "video"
+    );
+    assert_eq!(
+        detect_modality(
+            Some(&mk("x", "c", "meshy", &[], serde_json::json!({}))),
+            "image"
+        ),
+        "3d"
+    );
+    assert_eq!(detect_modality(None, "video"), "video");
+    assert_eq!(detect_modality(None, "audio"), "audio");
+    assert_eq!(detect_modality(None, "3d"), "3d");
+    assert_eq!(detect_modality(None, "image"), "image");
+
+    let q = Form::query(
+        "p.voice=Kore&p.language_code=fa-IR&p.speed=1.1&p.response_format=mp3&p.instructions=Calm",
+    )
+    .unwrap();
+    let gem = mk(
+        "google",
+        "gemini-3.8-flash-tts",
+        "gemini-speech",
+        &["text-to-audio"],
+        serde_json::json!({}),
+    );
+    let gh = full_controls(Some(&gem), "audio", &q).into_string();
+    assert!(gh.contains("Speech / TTS controls") && gh.contains("Kore") && gh.contains("fa-IR"));
+
+    let oai = mk(
+        "openai",
+        "gpt-4o-mini-tts",
+        "openai-speech",
+        &["text-to-audio"],
+        serde_json::json!({"voices":["alloy","nova"],"formats":["mp3","wav"]}),
+    );
+    let oh = full_controls(Some(&oai), "audio", &q).into_string();
+    assert!(oh.contains("alloy") && oh.contains("MP3") && oh.contains("Calm"));
+
+    let oai_def = mk(
+        "openai",
+        "gpt-4o-mini-tts",
+        "openai-speech",
+        &["text-to-audio"],
+        serde_json::json!({}),
+    );
+    let odh = full_controls(Some(&oai_def), "audio", &Form::default()).into_string();
+    assert!(odh.contains("shimmer") && odh.contains("opus"));
+
+    let mus = mk(
+        "google",
+        "lyria-3-pro-preview",
+        "gemini-music",
+        &["text-to-audio"],
+        serde_json::json!({}),
+    );
+    let mh = full_controls(Some(&mus), "audio", &Form::default()).into_string();
+    assert!(!mh.contains("Dimensions &amp; Aspect Ratio"));
+
+    let ideo = mk(
+        "ideogram",
+        "ideogram-4.6",
+        "ideogram",
+        &["text-to-image"],
+        serde_json::json!({"parameters":{"quality":{"type":"string"}}}),
+    );
+    assert!(
+        full_controls(Some(&ideo), "image", &Form::default())
+            .into_string()
+            .contains("very_low")
+    );
+
+    let fal = mk(
+        "fal",
+        "fal-ai/flux/dev",
+        "fal-queue",
+        &["text-to-image"],
+        serde_json::json!({}),
+    );
+    let fh = full_controls(Some(&fal), "image", &Form::default()).into_string();
+    assert!(fh.contains("Dimensions &amp; Aspect Ratio") && fh.contains("Steps"));
+
+    let mesh = mk(
+        "meshy",
+        "m1",
+        "meshy",
+        &["text-to-3d"],
+        serde_json::json!({}),
+    );
+    assert!(
+        full_controls(Some(&mesh), "3d", &Form::default())
+            .into_string()
+            .contains("3D mesh controls")
+    );
+}

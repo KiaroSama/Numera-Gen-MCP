@@ -167,7 +167,13 @@ pub(super) fn prepare_media(input: &Input<'_>) -> Result<Operation> {
         ));
     }
 
-    body["prompt"] = json!(input.prompt()?);
+    if input.request.mode == "image-to-3d" {
+        if let Some(text) = input.request.prompt.as_deref() {
+            body["prompt"] = json!(text);
+        }
+    } else {
+        body["prompt"] = json!(input.prompt()?);
+    }
     if input.refs.len() > 1 {
         let kinds: Vec<Kind> = input.refs.iter().map(|r| r.kind).collect();
         if kinds.iter().all(|k| *k == Kind::Image) {

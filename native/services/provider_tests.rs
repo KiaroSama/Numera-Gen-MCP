@@ -358,7 +358,7 @@ fn run_gflow_artifact_reads_output_and_reports_missing_file() {
     assert_eq!(edited.kind, Kind::Image);
     let vid = run_gflow_artifact(
         Some(&writer),
-        "veo-3.1-fast",
+        "veo-lite",
         "text-to-video",
         Some("cat"),
         None,

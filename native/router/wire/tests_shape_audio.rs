@@ -515,7 +515,13 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         .path,
         "gflow-cli"
     );
-    let gf_v = model("flow", "veo-lite", "gflow", &["text-to-video"], json!({}));
+    let gf_v = model(
+        "flow",
+        "veo-lite",
+        "gflow",
+        &["text-to-video", "image-to-video"],
+        json!({}),
+    );
     assert_eq!(
         call(&gf_v, "text-to-video", Some("cat"), json!({}), &[], &conn)
             .unwrap()
@@ -523,6 +529,66 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         "gflow-cli"
     );
     assert!(call(&gf_i, "text-to-image", None, json!({}), &[], &conn).is_err());
+    let gf_first = ref_item(Kind::Image, "first_frame", "data:image/png;base64,AA==");
+    let gf_last = ref_item(Kind::Image, "last_frame", "data:image/png;base64,BB==");
+    let gf_bad_role = ref_item(Kind::Image, "mask", "data:image/png;base64,CC==");
+    let gf_aud = ref_item(Kind::Audio, "audio", "data:audio/wav;base64,UklGRg==");
+    let gf_ok = call(
+        &gf_v,
+        "image-to-video",
+        Some("cat"),
+        json!({"duration": 6}),
+        &[gf_last.clone(), gf_first.clone()],
+        &conn,
+    )
+    .unwrap();
+    let ordered = gf_ok.data()["references"].as_array().unwrap();
+    assert_eq!(ordered[0], gf_first.url);
+    assert_eq!(ordered[1], gf_last.url);
+    assert!(
+        call(
+            &gf_v,
+            "image-to-video",
+            Some("cat"),
+            json!({}),
+            &[gf_aud],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &gf_v,
+            "image-to-video",
+            Some("cat"),
+            json!({}),
+            std::slice::from_ref(&gf_last),
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &gf_v,
+            "image-to-video",
+            Some("cat"),
+            json!({}),
+            &[gf_bad_role],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &gf_v,
+            "image-to-video",
+            Some("cat"),
+            json!({}),
+            &[gf_first.clone(), gf_first.clone(), gf_last],
+            &conn
+        )
+        .is_err()
+    );
 
     let oa = model(
         "openai",

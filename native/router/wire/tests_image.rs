@@ -245,6 +245,40 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         )
         .is_ok()
     );
+    let six_imgs = vec![img.clone(); 6];
+    assert!(
+        call(
+            &ideo46,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            &six_imgs,
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &ideo46,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            std::slice::from_ref(&mask),
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &ideo46,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            &[img.clone(), mask.clone(), mask.clone()],
+            &conn
+        )
+        .is_err()
+    );
 
     // openrouter-image unadvertised option error
     let or = model(
