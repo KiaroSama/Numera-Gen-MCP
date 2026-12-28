@@ -498,7 +498,10 @@ impl Studio {
                                     @let enabled = c["enabled"] == true;
                                     div.conn-row {
                                         div {
-                                            strong { (*cname) " " (tag(if enabled { "enabled" } else { "disabled" })) }
+                                            div.conn-title {
+                                                strong { (*cname) }
+                                                (tag(if enabled { "enabled" } else { "disabled" }))
+                                            }
                                             @let cfg_n = crate::error::array(&c["configuredModels"]).len();
                                             small { (c["baseUrl"].as_str().unwrap_or("")) " · " (cfg_n) (if cfg_n == 1 { " configured model" } else { " configured models" }) }
                                         }
@@ -549,16 +552,18 @@ impl Studio {
                                         }
                                         div.actions {
                                             (tag(availability))
-                                            form method="post" action=(action_url) {
-                                                (self.security("test_model"))
-                                                (hidden("provider", &p.id))
-                                                (hidden("model", &row.id))
-                                                button.btn.small.ghost type="submit" { "Test" }
-                                            }
-                                            @if let Some((cname, _)) = ready {
-                                                a.btn.small.primary href=(url(&create_url, &[("connection", cname), ("model", &row.id)])) { "Use model" }
-                                            } @else {
-                                                a.btn.small href=(url(&setup_url, &[("provider", &p.id), ("model", &row.id)])) { "Connect" }
+                                            @if matches!(availability, "api" | "cookie" | "local_workflow" | "gflow") {
+                                                form method="post" action=(action_url) {
+                                                    (self.security("test_model"))
+                                                    (hidden("provider", &p.id))
+                                                    (hidden("model", &row.id))
+                                                    button.btn.small.ghost type="submit" { "Test" }
+                                                }
+                                                @if let Some((cname, _)) = ready {
+                                                    a.btn.small.primary href=(url(&create_url, &[("connection", cname), ("model", &row.id)])) { "Use model" }
+                                                } @else {
+                                                    a.btn.small href=(url(&setup_url, &[("provider", &p.id), ("model", &row.id)])) { "Connect" }
+                                                }
                                             }
                                         }
                                     }
@@ -651,13 +656,22 @@ impl Studio {
         list: &[import_models::DiscoveredModel],
         action_url: &str,
     ) -> Html {
+        let media_count = list.iter().filter(|m| m.is_media).count();
         html! {
-            section.sheet id="import-models-panel" {
+            section.sheet id="import-models-panel" data-import-total=(list.len()) data-import-media=(media_count) {
                 div.between {
-                    h2 { "Imported from /models (" (list.len()) " found)" }
-                    label.check {
-                        input type="checkbox" id="import-media-only" checked;
-                        "Media generation only"
+                    div {
+                        h2 { "Imported from /models (" (list.len()) " found)" }
+                        p.hint id="import-filter-status" {
+                            (format!("Showing {media_count} media of {} discovered. Uncheck \"Media generation only\" to show all.", list.len()))
+                        }
+                    }
+                    div.actions {
+                        input.model-search type="search" id="import-model-search" placeholder="Search discovered models…" aria-label="Search discovered models" autocomplete="off";
+                        label.check {
+                            input type="checkbox" id="import-media-only" checked;
+                            "Media generation only"
+                        }
                     }
                 }
                 @if list.is_empty() {
@@ -667,10 +681,17 @@ impl Studio {
                         (self.security("import_models_save"))
                         (hidden("connection", conn_id))
                         (hidden("back_provider", back_provider))
+                        div.bulk-bar {
+                            span.hint data-check-count="import-models" {}
+                            div.actions {
+                                button.btn.small.ghost type="button" data-check-group="import-models" data-check-op="all" { "Select visible" }
+                                button.btn.small.ghost type="button" data-check-group="import-models" data-check-op="none" { "Clear all" }
+                            }
+                        }
                         div.import-list {
                             @for m in list {
-                                label.import-row data-is-media=(if m.is_media { "1" } else { "0" }) {
-                                    input type="checkbox" name="import_model" value=(m.id) checked[m.is_media];
+                                label.import-row data-is-media=(if m.is_media { "1" } else { "0" }) data-import-search=(format!("{} {}", m.id.to_ascii_lowercase(), m.display_name.to_ascii_lowercase())) {
+                                    input type="checkbox" name="import_model" data-check-item="import-models" value=(m.id) checked[m.is_media];
                                     span.mono { (m.id) }
                                     @if m.is_media {
                                         (tag(m.modality))

@@ -102,6 +102,10 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
                             button.rail-toggle type="button" id="rail-toggle" aria-expanded="true" aria-controls="rail-nav" aria-label="Collapse sidebar" title="Collapse sidebar" {
                                 (icon("sidebar"))
                             }
+                            button.mobile-nav-toggle type="button" id="mobile-nav-toggle" aria-expanded="false" aria-controls="rail-nav" aria-label="Open navigation menu" title="Menu" {
+                                (icon("sidebar"))
+                                span { "Menu" }
+                            }
                         }
                         div.rail-search {
                             input type="search" id="rail-filter" placeholder="Search menu…" aria-label="Filter navigation" autocomplete="off";
@@ -190,7 +194,12 @@ pub fn frame(current: &str, title: &str, content: Html) -> Html {
 }
 
 pub fn error(e: &crate::error::NumeraError) -> Html {
-    let base_prefix = super::current_base();
+    let raw_base = super::current_base();
+    let base_prefix = if raw_base.starts_with('/') {
+        raw_base
+    } else {
+        "/".to_owned()
+    };
     frame(
         "",
         "Could not complete request",

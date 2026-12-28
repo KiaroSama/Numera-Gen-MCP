@@ -148,13 +148,43 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
         }
         let display_name = entry["display_name"]
             .as_str()
+            .or_else(|| entry["displayName"].as_str())
             .or_else(|| entry["name"].as_str())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(id)
             .chars()
             .take(120)
             .collect();
-        let modality = classify_modality(id);
+        let meta_modality = entry["output_modalities"]
+            .as_array()
+            .or_else(|| entry["architecture"]["output_modalities"].as_array())
+            .and_then(|arr| {
+                if arr.iter().any(|v| v == "video") {
+                    Some("video")
+                } else if arr.iter().any(|v| v == "audio") {
+                    Some("audio")
+                } else if arr.iter().any(|v| v == "3d") {
+                    Some("3d")
+                } else if arr.iter().any(|v| v == "image") {
+                    Some("image")
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                entry["supportedGenerationMethods"]
+                    .as_array()
+                    .and_then(|arr| {
+                        if arr.iter().any(|v| v == "predictLongRunning") {
+                            Some("video")
+                        } else if arr.iter().any(|v| v == "predict") {
+                            Some("image")
+                        } else {
+                            None
+                        }
+                    })
+            });
+        let modality = meta_modality.unwrap_or_else(|| classify_modality(id));
         let is_media = modality != "other";
         out.push(DiscoveredModel {
             id: id.to_owned(),
@@ -188,28 +218,72 @@ pub async fn fetch_models(
     } else {
         crate::services::discovery::prefix(c)
     };
-    let response = api::json_with_proxy(
-        c,
-        &pin.headers(),
-        pin.proxy_auth(),
-        Operation {
-            operation: "models",
-            prefix,
-            method: Method::GET,
-            body: Body::Empty,
-            query: None,
-        },
-        cancel,
-    )
-    .await
-    .map_err(|_| {
-        NumeraError::new(
-            "probe_failed",
-            "Could not fetch /models from this provider.",
+    let mut all_models = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut next_token: Option<String> = None;
+    let is_google = c["baseUrl"]
+        .as_str()
+        .is_some_and(|u| u.contains("generativelanguage.googleapis.com"));
+    for page in 0..10 {
+        let query = if let Some(ref tok) = next_token {
+            if is_google {
+                Some(crate::compat::value::json!({"pageSize": "1000", "pageToken": tok}))
+            } else {
+                Some(crate::compat::value::json!({"cursor": tok}))
+            }
+        } else if is_google {
+            Some(crate::compat::value::json!({"pageSize": "1000"}))
+        } else {
+            None
+        };
+        let response = api::json_with_proxy(
+            c,
+            &pin.headers(),
+            pin.proxy_auth(),
+            Operation {
+                operation: "models",
+                prefix,
+                method: Method::GET,
+                body: Body::Empty,
+                query: query.as_ref(),
+            },
+            cancel,
         )
-    })?
-    .to_serde()?;
-    Ok(parse_model_list(&response))
+        .await
+        .map_err(|_| {
+            if page == 0 {
+                NumeraError::new(
+                    "probe_failed",
+                    "Could not fetch /models from this provider.",
+                )
+            } else {
+                NumeraError::new(
+                    "probe_failed",
+                    "Could not fetch the next page of /models from this provider.",
+                )
+            }
+        })?
+        .to_serde()?;
+        for item in parse_model_list(&response) {
+            if seen_ids.insert(item.id.clone()) && all_models.len() < 2000 {
+                all_models.push(item);
+            }
+        }
+        next_token = response["nextPageToken"]
+            .as_str()
+            .or_else(|| response["next_cursor"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        if next_token.is_none() || all_models.len() >= 2000 {
+            break;
+        }
+    }
+    all_models.sort_by(|a, b| {
+        b.is_media
+            .cmp(&a.is_media)
+            .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
+    });
+    Ok(all_models)
 }
 
 #[cfg(test)]

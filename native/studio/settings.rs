@@ -144,15 +144,28 @@ impl Studio {
         let raw = typed(current)?;
         let local = provider == "comfyui";
         let is_cookie = p.credential.as_deref() == Some("cookie");
+        let is_gflow = provider == "flow" || p.credential.as_deref() == Some("gflow");
         let keyless_ok = p.credential.as_deref() == Some("none");
+        let eligible: Vec<&crate::router::catalog::Model> = cat
+            .group(provider)
+            .filter(|m| {
+                matches!(
+                    m.availability(),
+                    "api" | "cookie" | "local_workflow" | "gflow"
+                )
+            })
+            .collect();
         let current_models = rows(&raw, "configuredModels")
             .iter()
             .map(|m| string(m, "id"))
             .collect::<Vec<_>>();
-        let defaults = q
-            .opt("model")
-            .or_else(|| raw["defaultModel"].as_str())
-            .unwrap_or("");
+        let defaults = if eligible.is_empty() && !local && provider != "custom" {
+            ""
+        } else {
+            q.opt("model")
+                .or_else(|| raw["defaultModel"].as_str())
+                .unwrap_or("")
+        };
         let url_value = raw["baseUrl"].as_str().or(p.base.as_deref()).unwrap_or("");
         let identity = if id.is_empty() { provider } else { id };
         let action = if id.is_empty() {
@@ -185,6 +198,11 @@ impl Studio {
                         label{"Session Cookie header"
                             input type="password" name="key" autocomplete="new-password" maxlength="65536" placeholder=[(!id.is_empty()).then_some("Leave blank to keep the current cookie").or(Some("session=...; ..."))];
                         }
+                    } @else if is_gflow {
+                        div.cookie-guide {
+                            strong { "Uses your local Google Flow session (gflow-cli)" }
+                            p.hint { "No API key is required. Install the optional gflow-cli integration from Help or run " code { (crate::services::gflow::login_command()) } " to sign in locally." }
+                        }
                     } @else if !local {
                         label{(if keyless_ok { "API key (optional for free tier)" } else { "API key" })
                             input type="password" name="key" autocomplete="new-password" maxlength="8192" placeholder=[(!id.is_empty()).then_some("Leave blank to keep the current key")];
@@ -208,6 +226,11 @@ impl Studio {
                         }}
                         label{"Output node IDs, separated by commas" input name="outputs" value=(rows(&raw["workflow"],"outputNodes").iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")) required placeholder="9";}
                         label.check{input type="checkbox" name="require_gpu" value="yes" checked[raw["workflow"]["requireGpu"]!=false];"Require a GPU on this server"}
+                    }@else if eligible.is_empty(){
+                        div.warnbox role="status" {
+                            strong { "No automated API route available yet" }
+                            p.hint { "Catalog entries for " (p.name) " remain browseable for reference and website handoff, but no executable API, cookie, or local workflow route is available to configure." }
+                        }
                     }@else{
                         fieldset{legend{"Enabled models"}
                             @let check_all_by_default = current_models.is_empty();
@@ -220,7 +243,7 @@ impl Studio {
                                 }
                             }
                             div.choices.choices-grid tabindex="0" aria-label="Available models"{
-                                @for row in cat.group(provider).filter(|m|matches!(m.availability(),"api"|"cookie"|"local_workflow"|"gflow")){
+                                @for row in &eligible{
                                     label.choice-card{
                                         input type="checkbox" name="chosen" data-check-item="models" value=(row.id) checked[check_all_by_default||defaults==row.id||current_models.contains(&row.id.as_str())];
                                         div.choice-text{
@@ -239,8 +262,12 @@ impl Studio {
                         (select("family","IP family",&["auto","ipv4","ipv6"],string(&raw["proxy"],"family"),""))
                         p.hint{"Leave the proxy blank for a direct connection. Keep credentials out of URLs."}
                     }
-                    label.check{input type="checkbox" name="default" value="yes" checked[root["defaultConnection"]==id||root["connections"].as_object().is_some_and(|m|m.is_empty())];"Use this connection by default"}
-                    div.actions{button.primary type="submit"{"Review connection"(icon("next"))}a.btn href="connections"{"Cancel"}}
+                    @if eligible.is_empty() && !local && provider != "custom" {
+                        div.actions{a.btn.primary href="providers"{"Back to Providers"}}
+                    } @else {
+                        label.check{input type="checkbox" name="default" value="yes" checked[root["defaultConnection"]==id||root["connections"].as_object().is_some_and(|m|m.is_empty())];"Use this connection by default"}
+                        div.actions{button.primary type="submit"{"Review connection"(icon("next"))}a.btn href="connections"{"Cancel"}}
+                    }
                 }
             },
         ))

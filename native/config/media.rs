@@ -110,10 +110,10 @@ pub(crate) fn validate_connection(connection: &Value) -> Result<()> {
     if fal {
         if connection["modelOverrides"]
             .as_object()
-            .is_some_and(|models| models.len() > 100)
+            .is_some_and(|models| models.len() > 1000)
         {
             return Err(invalid(
-                "A fal connection supports at most 100 declared models.",
+                "A fal connection supports at most 1,000 declared models.",
             ));
         }
         let base = connection["baseUrl"]

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.8.0 — 2026-12-28
+
+### Added
+- Modality-aware Create workspace with dedicated Speech / TTS controls (30 Gemini prebuilt voices, OpenAI voices, language selector including `fa-IR`, speed, audio format, and delivery instructions), hiding image dimensions, masks, and uploads on pure text-to-audio routes.
+- Searchable Connection (displaying serving provider names) and Model dropdowns in Create across all configured models.
+- Paginated `/models` discovery (`pageSize=1000`, `nextPageToken`, `cursor`) with live search and explicit hidden-model count in Import from `/models`.
+- Per-model Replicate prediction request builders (`native/router/wire/replicate.rs`) preserving ordered `images` (`prunaai/p-image-edit*`), `input_image` (`flux-kontext-apps/{text-removal,restore-image}`), `prompt` XOR `image` (`tencent/hunyuan-3d-3.6`), `start_image`/`end_image` (`kwaivgi/kling-v4.5-preview`), and Veo 3.1 frame/reference roles.
+- Provider-scoped catalog cost lookup (`lookup_catalog_model_for`) and multi-output scaling (`n`, `num_images`, `variants`, `batchSize`, `n_samples`, `num_outputs`) in `usage::estimate_cost`.
+
+### Changed
+- Raised the effective per-connection model cap consistently to `1,000` across `config.schema.json`, `native/config/media.rs`, `native/studio/forms.rs`, and `native/studio/actions_ext.rs` with explicit overflow errors.
+- Updated `gflow-cli` integration wording and alias validation to `0.124.0`, retiring silent `veo-3.1-fast` remapping in favor of explicit `veo-lite`, validating `image-to-video` frame roles and max 2 frames offline, and draining child stdout/stderr pipes to EOF while retaining at most `1 MiB`.
+- Updated Create layout width (`clamp(360px, 31vw, 520px)`), compact rail scrolling/floating tooltips, independent mobile navigation drawer (`<=820px`), `fieldset`/`legend` pill groups, `4K` preview cap, `rem` root scaling, button contrast, reduced-motion coverage, `.conn-title` alignment, and base-prefixed error page links.
+- Refactored `native/studio/client/studio.ts` cleanly below 800 lines while passing `oxfmt`, `tsc --noEmit`, `oxlint` (232 rules), and bundle checks.
+
+### Fixed
+- Eliminated duplicate `name="p.*"` fields in `native/studio/compose_controls.rs` using strict single-emission tracking verified across every catalog model.
+- Fixed `deep-image` path (`openai/images/generations`), Fireworks `n > 1` rejection, Ideogram `4.0` edit rejection and `4.6` quality enum (`very_low|low|medium|high`) plus mask/reference/size rules, direct Gemini Lyria rejection of `seed`/`negative_prompt`, Together required voice validation, and Qwen `SpeechSynthesizer` routing with explicit voice checks on `cosyvoice-v3.5-*`.
+- Preserved immutable historical receipt `provider` (including `"generic"`) and explicit `icon_url` (including `null`) across Usage reports and Studio badges.
+- Updated Setup to explain local session auth for Google Flow (`gflow-cli`) and show an honest notice instead of a broken submit trap on discovery-only providers.
+- Fixed inline empty-prompt validation in Create and aligned packaged route counts (`1,669` routes across `43` providers) across documentation.
+
 ## 2.7.0 — 2026-12-27
 
 ### Added

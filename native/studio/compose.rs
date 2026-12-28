@@ -82,8 +82,20 @@ fn placeholder() -> Html {
     }
 }
 
-fn form_sources(model: Option<&Model>, q: &Form) -> Html {
+fn form_sources(model: Option<&Model>, active_tab: &str, q: &Form) -> Html {
     let public = model.is_some_and(|m| m.limits["public_urls"] == true);
+    let is_pure_text_audio = model.is_some_and(|m| {
+        super::compose_controls::detect_modality(Some(m), active_tab) == "audio"
+            && !m.modes.iter().any(|md| {
+                md.starts_with("audio-to-")
+                    || md.starts_with("image-to-")
+                    || md.starts_with("video-to-")
+            })
+            && !public
+    });
+    if is_pure_text_audio {
+        return html! {};
+    }
     let frames = model.is_some_and(|m| m.modes.iter().any(|v| v == "image-to-video"));
     html! {
         details open[public||q.opt("source_id").is_some()]{
@@ -123,7 +135,7 @@ impl Studio {
             .ok_or_else(crate::error::NumeraError::runtime)?;
         let enabled = connections
             .iter()
-            .filter(|(_, c)| c["enabled"] == true)
+            .filter(|(_, c)| c["enabled"] != false)
             .filter_map(|(id, _)| id.as_str())
             .collect::<Vec<_>>();
         if enabled.is_empty() {
@@ -181,12 +193,42 @@ impl Studio {
                     "text-to-3d",
                 ]
             });
-        let active_tab = q.opt("tab").unwrap_or("image");
+        let detected_mod =
+            super::compose_controls::detect_modality(row, q.opt("tab").unwrap_or("image"));
+        let active_tab = match q.opt("tab") {
+            Some("edit") => "edit",
+            Some(_) => detected_mod,
+            None => detected_mod,
+        };
+        let prompt_required = !row.is_some_and(|m| {
+            matches!(m.engine.as_str(), "kling-draft")
+                || m.id == "tencent/hunyuan-3d-3.6"
+                || (matches!(m.engine.as_str(), "meshy" | "tripo")
+                    && m.modes.iter().any(|md| md == "image-to-3d"))
+        });
+        let cat_opt = crate::router::catalog::get().ok();
+        let conn_label = |cid: &str| -> String {
+            let co = &config["connections"][cid];
+            let pid = co["provider"].as_str().unwrap_or("");
+            let pname = cat_opt
+                .as_ref()
+                .and_then(|cat| cat.provider(pid).ok())
+                .map(|p| p.name.as_str())
+                .or_else(|| co["displayName"].as_str())
+                .unwrap_or(pid);
+            if pname.is_empty() || pname.eq_ignore_ascii_case(cid) {
+                cid.to_owned()
+            } else {
+                format!("{pname} · {cid}")
+            }
+        };
         let est = usage::estimate_cost(
             row,
             selected,
             &json!({
                 "n": q.get("p.n").parse::<u64>().unwrap_or(1),
+                "num_images": q.get("p.num_images").parse::<u64>().unwrap_or(1),
+                "variants": q.get("p.variants").parse::<u64>().unwrap_or(1),
                 "quality": q.get("p.quality"),
                 "resolution": q.get("p.resolution"),
                 "size": q.get("p.size"),
@@ -202,13 +244,29 @@ impl Studio {
             ("3d", "3D"),
             ("edit", "Edit / Inpaint"),
         ];
+        let tab_model = |tk: &str| -> String {
+            let want = if tk == "edit" { "image" } else { tk };
+            if super::compose_controls::detect_modality(row, want) == want {
+                return selected.to_owned();
+            }
+            for entry in models {
+                let mid = entry["id"].as_str().unwrap_or("");
+                if let Some(mrow) = model_row(c, mid)
+                    && super::compose_controls::detect_modality(Some(mrow), want) == want
+                {
+                    return mid.to_owned();
+                }
+            }
+            selected.to_owned()
+        };
         Ok(frame(
             "create",
             "Create",
             html! {
                 nav.pillbar aria-label="Generation modality" {
                     @for (tk, tl) in tab_links {
-                        a.pill aria-current=[(tk == active_tab).then_some("true")] href=(url("create", &[("connection", name), ("model", selected), ("tab", tk)])) {
+                        @let tm = tab_model(tk);
+                        a.pill aria-current=[(tk == active_tab).then_some("true")] href=(url("create", &[("connection", name), ("model", &tm), ("tab", tk)])) {
                             (icon(if tk == "edit" { "create" } else { tk })) (tl)
                         }
                     }
@@ -217,34 +275,46 @@ impl Studio {
                     div.compose{
                         div.pick-row {
                             form method="get" action="create" class="pick"{
-                                (hidden("tab", active_tab))
-                                label{"Connection" select name="connection"{@for id in &enabled{option value=(*id) selected[*id==name]{(*id)}}}}
+                                label.pick-label {
+                                    "Provider / Connection"
+                                    input type="search" id="create-conn-search" class="picker-search" placeholder="Filter providers…" aria-label="Filter connections by provider" autocomplete="off";
+                                    select name="connection" id="create-conn-select" {
+                                        @for id in &enabled {
+                                            @let clbl = conn_label(id);
+                                            option value=(*id) selected[*id==name] { (clbl) }
+                                        }
+                                    }
+                                }
                                 button.small type="submit"{"Switch"}
                             }
                             form method="get" action="create" class="pick"{
-                                (hidden("connection",name))(hidden("tab", active_tab))
-                                label{"Model" select name="model" required{
-                                    @let has_selected = models.iter().any(|entry| entry["id"].as_str() == Some(selected));
-                                    @if !selected.is_empty() && !has_selected {
-                                        option value=(selected) selected { (row.map(|m| m.name.as_str()).unwrap_or(selected)) " · " (selected) }
+                                (hidden("connection",name))
+                                label.pick-label {
+                                    (format!("Model ({})", models.len()))
+                                    input type="search" id="create-model-search" class="picker-search" placeholder="Search all models…" aria-label="Search configured models" autocomplete="off";
+                                    select name="model" id="create-model-select" required {
+                                        @let has_selected = models.iter().any(|entry| entry["id"].as_str() == Some(selected));
+                                        @if !selected.is_empty() && !has_selected {
+                                            option value=(selected) selected { (row.map(|m| m.name.as_str()).unwrap_or(selected)) " · " (selected) }
+                                        }
+                                        @for entry in models{
+                                            @let key=entry["id"].as_str().unwrap_or("");
+                                            option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
+                                        }
                                     }
-                                    @for entry in models{
-                                        @let key=entry["id"].as_str().unwrap_or("");
-                                        option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
-                                    }
-                                }}
+                                }
                                 button.small type="submit"{"Load"}
                             }
                         }
                         @if let Some(e)=error{p.warnbox role="alert"{(e)" Check your fields and reselect local files."}}
-                        form.stack method="post" action="action" enctype="multipart/form-data"{
+                        form.stack id="create-compose-form" method="post" action="action" enctype="multipart/form-data"{
                             (self.security("compose")) (hidden("connection",name))(hidden("model",selected))
                             div.model-banner {
                                 div.model-banner-id {
                                     (icons::route_badge(&brand_info, "md", &provider_id))
                                     div {
                                         strong{(row.map(|m|m.name.as_str()).unwrap_or(selected))}
-                                        small{(provider_id) " · " (name) " · " (selected)}
+                                        small class="path-text" {(conn_label(name)) " · " (selected)}
                                     }
                                 }
                                 div.actions {
@@ -261,10 +331,14 @@ impl Studio {
                                     }
                                 }
                             }
-                            label{"Prompt" textarea class="prompt-input" name="prompt" rows="5" dir="auto" required placeholder="Describe the scene, style, lighting, motion, sound or 3D object…"{(q.get("prompt"))}}
+                            label {
+                                (if active_tab == "audio" { "Text / Script" } else { "Prompt" })
+                                textarea class="prompt-input" id="create-prompt" name="prompt" rows="5" dir="auto" required[prompt_required] placeholder=(if active_tab == "audio" { "Enter the text to speak or describe the sound or music…" } else { "Describe the scene, style, lighting, motion, sound or 3D object…" }){(q.get("prompt"))}
+                            }
+                            p.warnbox id="create-prompt-error" role="alert" hidden { "Enter a prompt before reviewing your request." }
                             (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
                             (full_controls(row, active_tab, q))
-                            (form_sources(row,q))
+                            (form_sources(row, active_tab, q))
                             details{
                                 summary{"Advanced settings & output naming"}
                                 label{"Additional parameters (JSON)" textarea class="code" name="parameters" rows="3" placeholder="{}"{(q.get("parameters"))}}
@@ -616,22 +690,22 @@ mod branch_tests {
             ..Form::default()
         };
         assert!(
-            form_sources(Some(&public_m), &Form::default())
+            form_sources(Some(&public_m), "image", &Form::default())
                 .into_string()
                 .contains("public HTTPS")
         );
         assert!(
-            form_sources(Some(&video_m), &Form::default())
+            form_sources(Some(&video_m), "video", &Form::default())
                 .into_string()
                 .contains("First frame")
         );
         assert!(
-            form_sources(Some(&comfy_m), &q_src)
+            form_sources(Some(&comfy_m), "image", &q_src)
                 .into_string()
                 .contains("Mask (PNG")
         );
         assert!(
-            !form_sources(None, &Form::default())
+            !form_sources(None, "image", &Form::default())
                 .into_string()
                 .is_empty()
         );

@@ -342,12 +342,16 @@ impl Submission<'_> {
             let resolution = self.input.parameters["resolution"]
                 .as_str()
                 .map(str::to_owned);
-            let ref_urls = self
-                .input
-                .refs
-                .iter()
-                .map(|r| r.url.clone())
-                .collect::<Vec<_>>();
+            let ref_urls = self.operation.data()["references"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| self.input.refs.iter().map(|r| r.url.clone()).collect());
             let cancel_clone = cancel.clone();
             let artifact = tokio::task::spawn_blocking(move || {
                 let bin = super::gflow::default_bin();

@@ -212,10 +212,16 @@ impl Studio {
         }
         let mut added = 0usize;
         for id in selected {
-            if merged.len() >= 100 {
-                break;
-            }
             if seen.insert(id.clone()) {
+                if merged.len() >= 1000 {
+                    return Err(crate::error::NumeraError::new(
+                        "invalid_input",
+                        &format!(
+                            "This connection can hold up to 1,000 models; the selected import would exceed 1,000 (currently {} configured).",
+                            crate::error::array(&existing["configuredModels"]).len()
+                        ),
+                    ));
+                }
                 merged.push(json!(id));
                 added += 1;
             }

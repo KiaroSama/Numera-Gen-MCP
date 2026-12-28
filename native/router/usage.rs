@@ -58,6 +58,8 @@ pub struct RecentSpend {
     pub request_id: String,
     pub timestamp: String,
     pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
     pub connection: String,
     pub model: String,
     pub outputs: u64,
@@ -212,9 +214,12 @@ pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> C
     let count = params["n"]
         .as_u64()
         .or_else(|| params["num_images"].as_u64())
+        .or_else(|| params["variants"].as_u64())
+        .or_else(|| params["batchSize"].as_u64())
+        .or_else(|| params["n_samples"].as_u64())
         .or_else(|| params["num_outputs"].as_u64())
         .unwrap_or(1)
-        .clamp(1, 10) as f64;
+        .clamp(1, 16) as f64;
     if let Some(unit) = model.and_then(|m| m.limits["unit_usd"].as_f64())
         && unit.is_finite()
         && unit >= 0.0
@@ -320,6 +325,22 @@ pub fn lookup_catalog_model(model_id: &str) -> Option<&'static Model> {
     catalog::get().ok()?.find_any(model_id)
 }
 
+/// Prefer the exact `(serving_provider, model_id)` catalog entry before any cross-provider fallback.
+pub fn lookup_catalog_model_for(provider: &str, model_id: &str) -> Option<&'static Model> {
+    let cat = catalog::get().ok()?;
+    let p = provider.trim();
+    if !p.is_empty()
+        && !p.eq_ignore_ascii_case("generic")
+        && let Ok(exact) = cat.model(p, model_id)
+    {
+        return Some(exact);
+    }
+    if p.is_empty() || p.eq_ignore_ascii_case("generic") {
+        return cat.find_any(model_id);
+    }
+    None
+}
+
 pub fn summarize_usage(
     store: &Store,
     config: &crate::compat::value::Value,
@@ -358,11 +379,6 @@ pub fn summarize_usage(
         let conn_obj = connections.and_then(|m| m.get(&connection));
         let receipt_provider = r["provider"].as_str().unwrap_or("");
         let conn_provider = conn_obj.and_then(|c| c["provider"].as_str()).unwrap_or("");
-        let provider_hint = if !receipt_provider.is_empty() {
-            receipt_provider
-        } else {
-            conn_provider
-        };
         let adapter = r["adapter"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -370,12 +386,18 @@ pub fn summarize_usage(
             .unwrap_or("");
         let base_url = conn_obj.and_then(|c| c["baseUrl"].as_str()).unwrap_or("");
         let engine = r["upstream_job"]["engine"].as_str().unwrap_or("");
-        let provider = crate::router::brand::resolve_serving_provider(
-            provider_hint,
-            adapter,
-            base_url,
-            engine,
-        );
+        let provider = if receipt_provider.eq_ignore_ascii_case("generic") {
+            "generic".to_owned()
+        } else if !receipt_provider.is_empty() {
+            crate::router::brand::resolve_serving_provider(
+                receipt_provider,
+                r["adapter"].as_str().unwrap_or(""),
+                r["base_url"].as_str().unwrap_or(""),
+                engine,
+            )
+        } else {
+            crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
+        };
 
         let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64() {
             (
@@ -384,7 +406,7 @@ pub fn summarize_usage(
             )
         } else if outputs > 0 || r.get("usage").is_some() {
             let usage_serde = r.get("usage").and_then(|u| u.to_serde().ok());
-            let model_ref = lookup_catalog_model(&model_id);
+            let model_ref = lookup_catalog_model_for(&provider, &model_id);
             let rec = resolve_actual_cost(
                 usage_serde.as_ref(),
                 model_ref,
@@ -431,10 +453,16 @@ pub fn summarize_usage(
         }
 
         if recent.len() < 25 && (outputs > 0 || cost_opt.is_some()) {
+            let icon_url = r["icon_url"]
+                .as_str()
+                .or_else(|| r["iconUrl"].as_str())
+                .filter(|s| crate::config::managed::check_icon_url(s).is_ok())
+                .map(str::to_owned);
             recent.push(RecentSpend {
                 request_id: req_id,
                 timestamp: ts,
                 provider,
+                icon_url,
                 connection,
                 model: model_id,
                 outputs,

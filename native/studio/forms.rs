@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 const FORM_LIMIT: usize = 1024 * 1024;
 const MAX_POST: usize = 64 * 1024 * 1024;
+pub const MAX_MODELS_PER_FORM: usize = 1000;
 
 #[derive(Default)]
 pub struct Form {
@@ -31,27 +32,49 @@ impl Form {
             || value.len() > FORM_LIMIT
             || value.contains('\0')
         {
-            return Err(bad());
+            return Err(invalid(&format!(
+                "Form field \"{key}\" is missing, too large, or exceeds the allowed field count."
+            )));
         }
         if key == "key" {
             if self.secret.is_some() {
-                return Err(bad());
+                return Err(invalid("Submit only one credential field per request."));
             }
             if !value.is_empty() {
                 self.secret = Some(Secret(value.into_bytes()));
             }
         } else if key == "chosen" {
-            if self.chosen.len() >= 1000 || value.len() > 300 {
-                return Err(bad());
+            if self.chosen.len() >= MAX_MODELS_PER_FORM || value.len() > 300 {
+                return Err(invalid(
+                    "Select up to 1,000 models (each ID up to 300 characters).",
+                ));
             }
             self.chosen.push(value);
-        } else if matches!(key, "frame_id" | "import_model") {
-            if self.multi.len() >= 200 || value.len() > 300 {
-                return Err(bad());
+        } else if key == "import_model" {
+            if self
+                .multi
+                .iter()
+                .filter(|(k, _)| k == "import_model")
+                .count()
+                >= MAX_MODELS_PER_FORM
+                || value.len() > 300
+            {
+                return Err(invalid(
+                    "Import up to 1,000 models at a time (each ID up to 300 characters).",
+                ));
+            }
+            self.multi.push((key.to_owned(), value));
+        } else if key == "frame_id" {
+            if self.multi.iter().filter(|(k, _)| k == "frame_id").count() >= 200
+                || value.len() > 300
+            {
+                return Err(invalid("Select up to 200 frames for GIF export."));
             }
             self.multi.push((key.to_owned(), value));
         } else if self.fields.insert(key.to_owned(), value).is_some() {
-            return Err(bad());
+            return Err(invalid(&format!(
+                "Duplicate form field \"{key}\" was submitted. Reload Create and try again."
+            )));
         }
         Ok(())
     }
@@ -266,5 +289,19 @@ mod tests {
             url("models", &[("provider", "openai"), ("query", "a b&c")]),
             "models?provider=openai&query=a+b%26c"
         );
+    }
+
+    #[test]
+    fn model_selection_cap_allows_1000_and_rejects_1001() {
+        let make = |n: usize| {
+            (0..n)
+                .map(|i| format!("chosen=m{i}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        };
+        assert_eq!(Form::query(&make(100)).unwrap().chosen.len(), 100);
+        assert_eq!(Form::query(&make(101)).unwrap().chosen.len(), 101);
+        assert_eq!(Form::query(&make(1000)).unwrap().chosen.len(), 1000);
+        assert!(Form::query(&make(1001)).is_err());
     }
 }

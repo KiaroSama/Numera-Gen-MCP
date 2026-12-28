@@ -296,6 +296,28 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
             .path,
         "models/lyria-3-pro-preview:generateContent"
     );
+    assert!(
+        call(
+            &gm,
+            "text-to-audio",
+            Some("jazz"),
+            json!({"seed":1}),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &gm,
+            "text-to-audio",
+            Some("jazz"),
+            json!({"negative_prompt":"noise"}),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
 
     let vm = model(
         "vertex",
@@ -374,6 +396,43 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
             .path,
         "services/aigc/multimodal-generation/generation"
     );
+    let ts_other = model(
+        "together",
+        "cartesia/sonic-2",
+        "together-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert!(
+        call(
+            &ts_other,
+            "text-to-audio",
+            Some("hi"),
+            json!({}),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    let cosy = model(
+        "qwen",
+        "cosyvoice-v3.5-flash",
+        "qwen-speech",
+        &["text-to-audio"],
+        json!({}),
+    );
+    assert!(call(&cosy, "text-to-audio", Some("hi"), json!({}), &[], &conn).is_err());
+    let cosy_ok = call(
+        &cosy,
+        "text-to-audio",
+        Some("hi"),
+        json!({"voice":"longxiaochun","speed":1.2,"response_format":"mp3"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(cosy_ok.path, "services/audio/tts/SpeechSynthesizer");
+    assert_eq!(cosy_ok.data["parameters"]["rate"], json!(1.2));
 
     let es = model(
         "elevenlabs",
@@ -456,13 +515,7 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         .path,
         "gflow-cli"
     );
-    let gf_v = model(
-        "flow",
-        "veo-3.1-fast",
-        "gflow",
-        &["text-to-video"],
-        json!({}),
-    );
+    let gf_v = model("flow", "veo-lite", "gflow", &["text-to-video"], json!({}));
     assert_eq!(
         call(&gf_v, "text-to-video", Some("cat"), json!({}), &[], &conn)
             .unwrap()

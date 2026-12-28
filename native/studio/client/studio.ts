@@ -14,33 +14,54 @@ const PING_INTERVAL_MS = 4000;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 8;
 
-function getBasePrefix(): string {
-  return document.documentElement.dataset.studioBase ?? "";
-}
+const qId = <T extends Element = HTMLElement>(id: string): T | null =>
+  document.querySelector<T>(`#${CSS.escape(id)}`);
+const isNode = (t: EventTarget | null): t is Node =>
+  Boolean(t && "nodeType" in t && typeof t.nodeType === "number");
+const closestIn = <T extends Element>(
+  root: ParentNode,
+  t: EventTarget | null,
+  sel: string,
+): T | null =>
+  isNode(t)
+    ? (Array.from(root.querySelectorAll<T>(sel)).find((el) => el.contains(t)) ?? null)
+    : null;
+
+const getBasePrefix = (): string => document.documentElement.dataset.studioBase ?? "";
+
+const storageGet = (key: string): string | null => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const storageSet = (key: string, value: string): void => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+};
 
 function readPinnedKeys(): Array<string> {
+  const raw = storageGet(PIN_STORAGE_KEY);
+  if (!raw) {
+    return [];
+  }
   try {
-    const raw = window.localStorage.getItem(PIN_STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : [];
   } catch {
     return [];
   }
 }
 
-function writePinnedKeys(keys: Array<string>): void {
-  try {
-    window.localStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(keys));
-  } catch {
-    // Ignore storage quota or private-mode restrictions.
-  }
-}
+const writePinnedKeys = (keys: Array<string>): void =>
+  storageSet(PIN_STORAGE_KEY, JSON.stringify(keys));
 
 async function syncThemeCookie(url: string): Promise<void> {
   try {
@@ -51,116 +72,86 @@ async function syncThemeCookie(url: string): Promise<void> {
 }
 
 function applyTheme(next: "light" | "dark"): void {
-  const root = document.documentElement;
-  root.dataset.theme = next;
+  document.documentElement.dataset.theme = next;
   const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if (scheme) {
     scheme.content = next;
   }
-
-  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
+  const toggle = qId<HTMLButtonElement>("theme-toggle");
   if (toggle) {
     const upcoming = next === "light" ? "dark" : "light";
+    const word = upcoming === "dark" ? "Dark" : "Light";
     toggle.dataset.nextTheme = upcoming;
-    toggle.setAttribute("aria-label", `Switch to ${upcoming === "dark" ? "Dark" : "Light"} mode`);
+    toggle.setAttribute("aria-label", `Switch to ${word} mode`);
     const span = toggle.querySelector("span");
     if (span) {
-      span.textContent = upcoming === "dark" ? "Dark" : "Light";
+      span.textContent = word;
     }
   }
-
-  // Persist server-side cookie silently without full navigation.
-  const base = getBasePrefix();
   const route = window.location.pathname.split("/").pop() || "home";
-  const target = route === "action" ? "home" : route;
-  const url = `${base}${target}?theme=${next}`;
-  void syncThemeCookie(url);
+  void syncThemeCookie(`${getBasePrefix()}${route === "action" ? "home" : route}?theme=${next}`);
 }
 
 function initThemeSweep(): void {
-  const toggle = document.querySelector<HTMLButtonElement>("#theme-toggle");
-  if (!toggle) {
-    return;
-  }
-
-  toggle.addEventListener("click", (event) => {
+  const toggle = qId<HTMLButtonElement>("theme-toggle");
+  toggle?.addEventListener("click", (event) => {
     event.preventDefault();
     const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
     const next: "light" | "dark" = current === "light" ? "dark" : "light";
-    // godverify.com direction: Dark->Light sweeps right-to-left; Light->Dark sweeps left-to-right.
     const dir = current === "dark" && next === "light" ? "rtl" : "ltr";
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const doc = document as DocumentWithTransition;
-
-    if (reduced || typeof doc.startViewTransition !== "function") {
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof doc.startViewTransition !== "function"
+    ) {
       applyTheme(next);
       return;
     }
-
     document.documentElement.dataset.themeSweep = dir;
     const crest = document.createElement("div");
     crest.className = "theme-sweep-crest";
     crest.dataset.dir = dir;
     document.body.append(crest);
-
-    const transition = doc.startViewTransition(() => {
-      applyTheme(next);
-    });
-    void transition.finished.finally(() => {
-      delete document.documentElement.dataset.themeSweep;
-      crest.remove();
-    });
+    void doc
+      .startViewTransition(() => applyTheme(next))
+      .finished.finally(() => {
+        delete document.documentElement.dataset.themeSweep;
+        crest.remove();
+      });
   });
 }
 
 function renderPinnedSection(pinned: Array<string>): void {
-  const section = document.getElementById("pinned-section");
-  const list = document.getElementById("pinned-list");
+  const section = qId("pinned-section");
+  const list = qId("pinned-list");
   if (!section || !list) {
     return;
   }
-
   const set = new Set(pinned);
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-pin-key]")) {
     const key = btn.dataset.pinKey ?? "";
     const active = set.has(key);
-    const parentLabel = btn.closest<HTMLElement>(".nav-row")?.dataset.navLabel ?? key;
+    const lbl = btn.closest<HTMLElement>(".nav-row")?.dataset.navLabel ?? key;
     btn.classList.toggle("is-pinned", active);
-    btn.setAttribute("aria-pressed", active ? "true" : "false");
-    btn.setAttribute("aria-label", active ? `Unpin ${parentLabel}` : `Pin ${parentLabel}`);
+    btn.setAttribute("aria-pressed", String(active));
+    btn.setAttribute("aria-label", active ? `Unpin ${lbl}` : `Pin ${lbl}`);
     btn.title = active ? "Unpin from top" : "Pin to top";
   }
-
   list.replaceChildren();
-  const orderedRows: Array<HTMLElement> = [];
-  for (const key of pinned) {
-    const row = document.querySelector<HTMLElement>(`.nav-row[data-nav-key="${CSS.escape(key)}"]`);
-    if (row) {
-      orderedRows.push(row);
-    }
-  }
-
-  if (orderedRows.length === 0) {
-    section.hidden = true;
-    return;
-  }
-
-  section.hidden = false;
-  for (const row of orderedRows) {
+  const ordered = pinned.flatMap((k) => {
+    const r = document.querySelector<HTMLElement>(`.nav-row[data-nav-key="${CSS.escape(k)}"]`);
+    return r ? [r] : [];
+  });
+  section.hidden = ordered.length === 0;
+  for (const row of ordered) {
     const holder = document.createElement("div");
     holder.append(row.cloneNode(true));
     const clone = holder.querySelector<HTMLElement>(".nav-row");
-    if (!clone) {
-      continue;
+    if (clone) {
+      clone.hidden = false;
+      clone.dataset.pinnedClone = "1";
+      list.append(clone);
     }
-    clone.dataset.pinnedClone = "1";
-    const clonePin = clone.querySelector<HTMLButtonElement>("[data-pin-key]");
-    if (clonePin) {
-      clonePin.addEventListener("click", () => {
-        togglePin(clonePin.dataset.pinKey ?? "");
-      });
-    }
-    list.append(clone);
   }
 }
 
@@ -177,44 +168,51 @@ function togglePin(key: string): void {
 function initSidebar(): void {
   renderPinnedSection(readPinnedKeys());
 
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-pin-key]")) {
-    btn.addEventListener("click", () => {
-      togglePin(btn.dataset.pinKey ?? "");
+  const nav = qId("rail-nav");
+  if (nav) {
+    nav.addEventListener("click", (event) => {
+      const btn = closestIn<HTMLButtonElement>(nav, event.target, "[data-pin-key]");
+      if (!btn) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const key = btn.dataset.pinKey ?? "";
+      togglePin(key);
+      const orig = nav.querySelector<HTMLButtonElement>(
+        `.nav-row:not([data-pinned-clone="1"]) [data-pin-key="${CSS.escape(key)}"]`,
+      );
+      (btn.isConnected ? btn : orig)?.focus();
     });
   }
-
-  const filter = document.querySelector<HTMLInputElement>("#rail-filter");
-  if (!filter) {
-    return;
-  }
-  filter.addEventListener("input", () => {
+  const filter = qId<HTMLInputElement>("rail-filter");
+  filter?.addEventListener("input", () => {
+    if (document.documentElement.dataset.rail === "collapsed") {
+      return;
+    }
     const q = filter.value.trim().toLowerCase();
     for (const row of document.querySelectorAll<HTMLElement>("#rail-nav .nav-row")) {
-      if (row.dataset.pinnedClone === "1") {
-        continue;
+      if (row.dataset.pinnedClone !== "1") {
+        const hay = `${row.dataset.navLabel ?? ""} ${row.dataset.navKey ?? ""}`.toLowerCase();
+        row.hidden = q.length > 0 && !hay.includes(q);
       }
-      const lbl = (row.dataset.navLabel ?? "").toLowerCase();
-      const key = (row.dataset.navKey ?? "").toLowerCase();
-      row.hidden = q.length > 0 && !lbl.includes(q) && !key.includes(q);
     }
   });
 }
 
 function initConnectionMonitor(): void {
-  const pill = document.getElementById("conn-status");
+  const pill = qId("conn-status");
   if (!pill) {
     return;
   }
   const label = pill.querySelector<HTMLElement>(".conn-text");
   const pingUrl = `${getBasePrefix()}ping`;
-
-  const setState = (connected: boolean): void => {
-    pill.dataset.state = connected ? "ok" : "connecting";
+  const setState = (ok: boolean): void => {
+    pill.dataset.state = ok ? "ok" : "connecting";
     if (label) {
-      label.textContent = connected ? "Connected" : "Connecting...";
+      label.textContent = ok ? "Connected" : "Connecting...";
     }
   };
-
   let inFlight = false;
   const check = async (): Promise<void> => {
     if (inFlight || document.hidden) {
@@ -238,10 +236,7 @@ function initConnectionMonitor(): void {
       inFlight = false;
     }
   };
-
-  window.setInterval(() => {
-    void check();
-  }, PING_INTERVAL_MS);
+  window.setInterval(() => void check(), PING_INTERVAL_MS);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       void check();
@@ -250,7 +245,7 @@ function initConnectionMonitor(): void {
 }
 
 async function copyText(btn: HTMLButtonElement, value: string, original: string): Promise<void> {
-  if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+  if (!navigator.clipboard?.writeText) {
     return;
   }
   const labelTarget = btn.querySelector("span") ?? btn;
@@ -271,22 +266,19 @@ function initCopyButtons(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>(".copy-btn[data-copy]")) {
     btn.addEventListener("click", () => {
       const value = btn.dataset.copy ?? "";
-      if (!value) {
-        return;
+      if (value) {
+        const el = btn.querySelector("span") ?? btn;
+        void copyText(btn, value, el.textContent?.trim() || "Copy");
       }
-      const labelTarget = btn.querySelector("span") ?? btn;
-      const original = (labelTarget.textContent ?? "Copy").trim() || "Copy";
-      void copyText(btn, value, original);
     });
   }
 }
 
 function initProviderSearch(): void {
-  const input = document.querySelector<HTMLInputElement>("#provider-search-input");
-  const grid = document.getElementById("provider-directory-grid");
-  const empty = document.getElementById("provider-search-empty");
-  const count = document.getElementById("provider-search-count");
-  const clearBtn = document.getElementById("provider-search-clear");
+  const input = qId<HTMLInputElement>("provider-search-input");
+  const grid = qId("provider-directory-grid");
+  const empty = qId("provider-search-empty");
+  const count = qId("provider-search-count");
   if (!input || !grid) {
     return;
   }
@@ -295,11 +287,10 @@ function initProviderSearch(): void {
   );
   const apply = (): void => {
     const q = input.value.trim().toLowerCase();
-    // Per user spec: live filtering activates once at least 2 characters are typed.
     if (q.length < 2) {
-      for (const card of cards) {
-        card.hidden = false;
-      }
+      cards.forEach((c) => {
+        c.hidden = false;
+      });
       grid.hidden = false;
       if (empty) {
         empty.hidden = true;
@@ -311,8 +302,7 @@ function initProviderSearch(): void {
     }
     let shown = 0;
     for (const card of cards) {
-      const hay = card.dataset.providerSearch ?? "";
-      const match = hay.includes(q);
+      const match = (card.dataset.providerSearch ?? "").includes(q);
       card.hidden = !match;
       if (match) {
         shown += 1;
@@ -328,76 +318,69 @@ function initProviderSearch(): void {
     }
   };
   input.addEventListener("input", apply);
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      input.value = "";
-      apply();
-      input.focus();
-    });
-  }
+  qId("provider-search-clear")?.addEventListener("click", () => {
+    input.value = "";
+    apply();
+    input.focus();
+  });
   if (input.value.trim().length >= 2) {
     apply();
   }
 }
 
 function initModals(): void {
+  const compatDefaults = {
+    "anthropic-compatible": [
+      "my-anthropic-relay",
+      "https://gateway.example.com",
+      "claude-image-model",
+      "openai-responses",
+    ],
+    "openai-compatible": [
+      "my-openai-relay",
+      "https://gateway.example.com/v1",
+      "gpt-image-2",
+      "openai-images",
+    ],
+  } as const;
   for (const trigger of document.querySelectorAll<HTMLButtonElement>("[data-open-compatible]")) {
     trigger.addEventListener("click", () => {
-      const dialog = document.querySelector<HTMLDialogElement>("#compatible-modal");
-      const select = document.querySelector<HTMLSelectElement>("#compat-type-select");
-      const connInput = dialog?.querySelector<HTMLInputElement>('input[name="connection"]');
-      const baseInput = dialog?.querySelector<HTMLInputElement>('input[name="base_url"]');
-      const modelInput = dialog?.querySelector<HTMLInputElement>('input[name="models"]');
-      const adapterSelect = dialog?.querySelector<HTMLSelectElement>('select[name="adapter"]');
-      const kind = trigger.dataset.openCompatible;
-      if (select && (kind === "openai-compatible" || kind === "anthropic-compatible")) {
+      const dialog = qId<HTMLDialogElement>("compatible-modal");
+      const select = qId<HTMLSelectElement>("compat-type-select");
+      const kind =
+        trigger.dataset.openCompatible === "anthropic-compatible"
+          ? "anthropic-compatible"
+          : "openai-compatible";
+      const [connPh, basePh, modelPh, adapterVal] = compatDefaults[kind];
+      if (select) {
         select.value = kind;
       }
-      if (kind === "anthropic-compatible") {
-        if (connInput) {
-          connInput.placeholder = "my-anthropic-relay";
-        }
-        if (baseInput) {
-          baseInput.placeholder = "https://gateway.example.com";
-        }
-        if (modelInput) {
-          modelInput.placeholder = "claude-image-model";
-        }
-        if (adapterSelect) {
-          adapterSelect.value = "openai-responses";
-        }
-      } else {
-        if (connInput) {
-          connInput.placeholder = "my-openai-relay";
-        }
-        if (baseInput) {
-          baseInput.placeholder = "https://gateway.example.com/v1";
-        }
-        if (modelInput) {
-          modelInput.placeholder = "gpt-image-2";
-        }
-        if (adapterSelect) {
-          adapterSelect.value = "openai-images";
+      const pairs: ReadonlyArray<[string, string]> = [
+        ["connection", connPh],
+        ["base_url", basePh],
+        ["models", modelPh],
+      ];
+      for (const [name, ph] of pairs) {
+        const el = dialog?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+        if (el) {
+          el.placeholder = ph;
         }
       }
-      if (dialog) {
-        dialog.showModal();
+      const adapterSelect = dialog?.querySelector<HTMLSelectElement>('select[name="adapter"]');
+      if (adapterSelect) {
+        adapterSelect.value = adapterVal;
       }
+      dialog?.showModal();
     });
   }
-
   for (const closer of document.querySelectorAll<HTMLButtonElement>("[data-close-modal]")) {
     closer.addEventListener("click", () => {
       const targetId = closer.dataset.closeModal ?? "";
-      const dialog = targetId
-        ? document.querySelector<HTMLDialogElement>(`#${CSS.escape(targetId)}`)
-        : null;
-      if (dialog) {
-        dialog.close();
+      if (targetId) {
+        qId<HTMLDialogElement>(targetId)?.close();
       }
     });
   }
-
   for (const dialog of document.querySelectorAll<HTMLDialogElement>(
     "dialog.modal, dialog.lightbox",
   )) {
@@ -410,37 +393,56 @@ function initModals(): void {
 }
 
 function initImportFilter(): void {
-  const toggle = document.querySelector<HTMLInputElement>("#import-media-only");
-  if (!toggle) {
+  const toggle = qId<HTMLInputElement>("import-media-only");
+  const search = qId<HTMLInputElement>("import-model-search");
+  const status = qId("import-filter-status");
+  if (!toggle && !search) {
     return;
   }
   const sync = (): void => {
-    const onlyMedia = toggle.checked;
+    const onlyMedia = toggle?.checked ?? false;
+    const q = (search?.value ?? "").trim().toLowerCase();
+    let shown = 0,
+      total = 0;
     for (const row of document.querySelectorAll<HTMLElement>(".import-row")) {
-      row.hidden = onlyMedia && row.dataset.isMedia !== "1";
+      total += 1;
+      const hay = row.dataset.importSearch ?? row.textContent?.toLowerCase() ?? "";
+      row.hidden = (onlyMedia && row.dataset.isMedia !== "1") || (q.length > 0 && !hay.includes(q));
+      if (!row.hidden) {
+        shown += 1;
+      }
+    }
+    if (status) {
+      const hiddenCount = total - shown;
+      status.textContent =
+        onlyMedia && hiddenCount > 0 && !q
+          ? `Showing ${shown} media of ${total} discovered (${hiddenCount} hidden). Uncheck "Media generation only" to see all.`
+          : `Showing ${shown} of ${total} discovered.`;
+    }
+    if (qId("import-models-panel")) {
+      updateCheckGroupCount("import-models");
     }
   };
-  toggle.addEventListener("change", sync);
+  toggle?.addEventListener("change", sync);
+  search?.addEventListener("input", sync);
   sync();
 }
 
 function initLightbox(): void {
-  const dialog = document.querySelector<HTMLDialogElement>("#zoom-lightbox");
-  const stage = document.getElementById("zoom-stage");
-  const img = document.querySelector<HTMLImageElement>("#zoom-img");
-  const title = document.getElementById("zoom-title");
-  const pct = document.getElementById("zoom-pct");
+  const dialog = qId<HTMLDialogElement>("zoom-lightbox");
+  const stage = qId("zoom-stage");
+  const img = qId<HTMLImageElement>("zoom-img");
+  const title = qId("zoom-title");
+  const pct = qId("zoom-pct");
   if (!dialog || !stage || !img) {
     return;
   }
-
-  let scale = 1;
-  let panX = 0;
-  let panY = 0;
-  let dragging = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
-
+  let scale = 1,
+    panX = 0,
+    panY = 0,
+    dragging = false,
+    dragStartX = 0,
+    dragStartY = 0;
   const render = (): void => {
     img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
     if (pct) {
@@ -448,14 +450,6 @@ function initLightbox(): void {
     }
     stage.dataset.zoomed = scale > 1.05 ? "1" : "0";
   };
-
-  const resetFit = (): void => {
-    scale = 1;
-    panX = 0;
-    panY = 0;
-    render();
-  };
-
   const setZoom = (next: number): void => {
     scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next * 100) / 100));
     if (scale <= 1) {
@@ -464,7 +458,12 @@ function initLightbox(): void {
     }
     render();
   };
-
+  const resetFit = (): void => {
+    scale = 1;
+    panX = 0;
+    panY = 0;
+    render();
+  };
   for (const trigger of document.querySelectorAll<HTMLElement>(".zoom-trigger[data-zoom-src]")) {
     trigger.addEventListener("click", () => {
       const src = trigger.dataset.zoomSrc ?? "";
@@ -474,13 +473,12 @@ function initLightbox(): void {
       img.src = src;
       img.alt = trigger.dataset.zoomAlt ?? "Preview";
       if (title) {
-        title.textContent = trigger.dataset.zoomAlt ?? "Preview";
+        title.textContent = img.alt;
       }
       resetFit();
       dialog.showModal();
     });
   }
-
   for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-zoom-op]")) {
     btn.addEventListener("click", () => {
       const op = btn.dataset.zoomOp;
@@ -489,52 +487,36 @@ function initLightbox(): void {
       } else if (op === "out") {
         setZoom(scale / 1.35);
       } else if (op === "actual") {
-        const rendered = Math.max(1, img.clientWidth);
-        const nativeScale = img.naturalWidth > 0 ? img.naturalWidth / rendered : 2;
-        setZoom(Math.max(1, nativeScale));
+        setZoom(Math.max(1, img.naturalWidth / Math.max(1, img.clientWidth) || 2));
       } else {
         resetFit();
       }
     });
   }
-
   stage.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      const factor = event.deltaY < 0 ? 1.18 : 1 / 1.18;
-      setZoom(scale * factor);
+      setZoom(scale * (event.deltaY < 0 ? 1.18 : 1 / 1.18));
     },
     { passive: false },
   );
-
-  img.addEventListener("dblclick", () => {
-    if (scale > 1.1) {
-      resetFit();
-    } else {
-      setZoom(2.25);
-    }
-  });
-
+  img.addEventListener("dblclick", () => (scale > 1.1 ? resetFit() : setZoom(2.25)));
   stage.addEventListener("pointerdown", (event) => {
-    if (scale <= 1) {
-      return;
+    if (scale > 1) {
+      dragging = true;
+      dragStartX = event.clientX - panX;
+      dragStartY = event.clientY - panY;
+      stage.setPointerCapture(event.pointerId);
     }
-    dragging = true;
-    dragStartX = event.clientX - panX;
-    dragStartY = event.clientY - panY;
-    stage.setPointerCapture(event.pointerId);
   });
-
   stage.addEventListener("pointermove", (event) => {
-    if (!dragging) {
-      return;
+    if (dragging) {
+      panX = event.clientX - dragStartX;
+      panY = event.clientY - dragStartY;
+      render();
     }
-    panX = event.clientX - dragStartX;
-    panY = event.clientY - dragStartY;
-    render();
   });
-
   const endDrag = (): void => {
     dragging = false;
   };
@@ -568,33 +550,172 @@ function initConfirmForms(): void {
 }
 
 function initRailCollapse(): void {
-  const toggle = document.querySelector<HTMLButtonElement>("#rail-toggle");
-  if (!toggle) {
-    return;
+  const toggle = qId<HTMLButtonElement>("rail-toggle");
+  const mobileToggle = qId<HTMLButtonElement>("mobile-nav-toggle");
+  const nav = qId("rail-nav");
+  let savedGroupState: Array<boolean> = [];
+  let savedFilter = "";
+  const tip = document.createElement("div");
+  tip.className = "rail-floating-tip";
+  tip.hidden = true;
+  document.body.append(tip);
+
+  const hideTip = (): void => {
+    tip.hidden = true;
+  };
+  const showTip = (el: HTMLElement): void => {
+    const text = el.getAttribute("title") ?? el.getAttribute("aria-label") ?? "";
+    if (
+      !text ||
+      document.documentElement.dataset.rail !== "collapsed" ||
+      window.innerWidth <= 820
+    ) {
+      hideTip();
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    tip.textContent = text;
+    tip.style.left = `${Math.round(rect.right + 10)}px`;
+    tip.style.top = `${Math.round(rect.top + rect.height / 2 - 14)}px`;
+    tip.hidden = false;
+  };
+  if (nav) {
+    const onShow = (event: Event): void => {
+      const link = closestIn<HTMLElement>(nav, event.target, ".nav-link");
+      if (link) {
+        showTip(link);
+      }
+    };
+    nav.addEventListener("pointerover", onShow);
+    nav.addEventListener("focusin", onShow);
+    nav.addEventListener("pointerout", hideTip);
+    nav.addEventListener("focusout", hideTip);
+    nav.addEventListener("scroll", hideTip, { passive: true });
   }
-  const apply = (collapsed: boolean): void => {
+  const applyDesktop = (collapsed: boolean): void => {
+    const filter = qId<HTMLInputElement>("rail-filter");
+    const groups = Array.from(
+      document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
+    );
     if (collapsed) {
+      savedGroupState = groups.map((g) => g.open);
+      savedFilter = filter?.value ?? "";
+      groups.forEach((g) => {
+        g.open = true;
+      });
+      document.querySelectorAll<HTMLElement>("#rail-nav .nav-row").forEach((r) => {
+        r.hidden = false;
+      });
       document.documentElement.dataset.rail = "collapsed";
     } else {
       delete document.documentElement.dataset.rail;
+      hideTip();
+      if (savedGroupState.length === groups.length) {
+        groups.forEach((g, i) => {
+          g.open = savedGroupState[i] ?? true;
+        });
+      }
+      if (filter && savedFilter) {
+        filter.value = savedFilter;
+        filter.dispatchEvent(new Event("input"));
+      }
     }
-    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
-    toggle.setAttribute("aria-label", label);
-    toggle.title = label;
+    if (toggle) {
+      const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      toggle.setAttribute("aria-label", label);
+      toggle.title = label;
+    }
   };
-  try {
-    apply(window.localStorage.getItem(RAIL_STORAGE_KEY) === "collapsed");
-  } catch {
-    apply(false);
+  if (toggle) {
+    applyDesktop(storageGet(RAIL_STORAGE_KEY) === "collapsed");
+    toggle.addEventListener("click", () => {
+      if (window.innerWidth > 820) {
+        const next = document.documentElement.dataset.rail !== "collapsed";
+        applyDesktop(next);
+        storageSet(RAIL_STORAGE_KEY, next ? "collapsed" : "expanded");
+      }
+    });
   }
-  toggle.addEventListener("click", () => {
-    const next = document.documentElement.dataset.rail !== "collapsed";
-    apply(next);
-    try {
-      window.localStorage.setItem(RAIL_STORAGE_KEY, next ? "collapsed" : "expanded");
-    } catch {
-      // Ignore storage quota or private-mode restrictions.
+  if (mobileToggle) {
+    const setMobileOpen = (open: boolean): void => {
+      if (open) {
+        document.documentElement.dataset.mobileNav = "open";
+      } else {
+        delete document.documentElement.dataset.mobileNav;
+      }
+      mobileToggle.setAttribute("aria-expanded", String(open));
+      mobileToggle.setAttribute(
+        "aria-label",
+        open ? "Close navigation menu" : "Open navigation menu",
+      );
+    };
+    mobileToggle.addEventListener("click", () => {
+      setMobileOpen(document.documentElement.dataset.mobileNav !== "open");
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && document.documentElement.dataset.mobileNav === "open") {
+        setMobileOpen(false);
+        mobileToggle.focus();
+      }
+    });
+    window.addEventListener("resize", () => {
+      hideTip();
+      if (window.innerWidth > 820 && document.documentElement.dataset.mobileNav === "open") {
+        setMobileOpen(false);
+      }
+    });
+  }
+}
+
+function wireSelectPicker(searchId: string, selectId: string): void {
+  const input = qId<HTMLInputElement>(searchId);
+  const sel = qId<HTMLSelectElement>(selectId);
+  if (!input || !sel) {
+    return;
+  }
+  input.addEventListener("input", () => {
+    const q = input.value.trim().toLowerCase();
+    let firstVisible: HTMLOptionElement | null = null;
+    let selectedVisible = false;
+    for (const opt of Array.from(sel.options)) {
+      const show = !q || `${opt.textContent ?? ""} ${opt.value}`.toLowerCase().includes(q);
+      opt.hidden = !show;
+      if (show && !firstVisible) {
+        firstVisible = opt;
+      }
+      if (show && opt.selected) {
+        selectedVisible = true;
+      }
+    }
+    if (!selectedVisible && firstVisible) {
+      sel.value = firstVisible.value;
+    }
+  });
+}
+
+function initCreatePickers(): void {
+  wireSelectPicker("create-conn-search", "create-conn-select");
+  wireSelectPicker("create-model-search", "create-model-select");
+}
+
+function initCreatePromptValidation(): void {
+  const form = qId<HTMLFormElement>("create-compose-form");
+  const prompt = qId<HTMLTextAreaElement>("create-prompt");
+  const err = qId("create-prompt-error");
+  if (!form || !prompt || !err) {
+    return;
+  }
+  prompt.addEventListener("input", () => {
+    if (prompt.value.trim()) {
+      err.hidden = true;
+    }
+  });
+  form.addEventListener("submit", (event) => {
+    if (prompt.required && !prompt.value.trim()) {
+      event.preventDefault();
+      err.hidden = false;
+      prompt.focus();
     }
   });
 }
@@ -603,12 +724,7 @@ function updateCheckGroupCount(group: string): void {
   const boxes = document.querySelectorAll<HTMLInputElement>(
     `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
   );
-  let selected = 0;
-  for (const box of boxes) {
-    if (box.checked) {
-      selected += 1;
-    }
-  }
+  const selected = Array.from(boxes).filter((b) => b.checked).length;
   const counter = document.querySelector<HTMLElement>(`[data-check-count="${CSS.escape(group)}"]`);
   if (counter) {
     counter.textContent = `${selected} of ${boxes.length} selected`;
@@ -619,36 +735,31 @@ function initCheckGroupControls(): void {
   const seen = new Set<string>();
   for (const box of document.querySelectorAll<HTMLInputElement>("input[data-check-item]")) {
     const group = box.dataset.checkItem ?? "";
-    if (!group) {
-      continue;
+    if (group) {
+      seen.add(group);
+      box.addEventListener("change", () => updateCheckGroupCount(group));
     }
-    seen.add(group);
-    box.addEventListener("change", () => updateCheckGroupCount(group));
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>(
     "[data-check-group][data-check-op]",
   )) {
     const group = btn.dataset.checkGroup ?? "";
-    const op = btn.dataset.checkOp ?? "";
     if (!group) {
       continue;
     }
     btn.addEventListener("click", () => {
-      const checked = op === "all";
+      const checked = btn.dataset.checkOp === "all";
       for (const box of document.querySelectorAll<HTMLInputElement>(
         `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
       )) {
-        const row = box.closest<HTMLElement>("[hidden]");
-        if (!row) {
+        if (!box.closest("[hidden]")) {
           box.checked = checked;
         }
       }
       updateCheckGroupCount(group);
     });
   }
-  for (const group of seen) {
-    updateCheckGroupCount(group);
-  }
+  seen.forEach(updateCheckGroupCount);
 }
 
 function initHistoryBack(): void {
@@ -656,10 +767,9 @@ function initHistoryBack(): void {
     btn.addEventListener("click", () => {
       if (window.history.length > 1) {
         window.history.back();
-        return;
+      } else {
+        window.location.assign(btn.dataset.fallbackHref ?? "connections");
       }
-      const fallback = btn.dataset.fallbackHref ?? "connections";
-      window.location.assign(fallback);
     });
   }
 }
@@ -675,5 +785,7 @@ initImportFilter();
 initCheckGroupControls();
 initHistoryBack();
 initDetailModelFilter();
+initCreatePickers();
+initCreatePromptValidation();
 initConfirmForms();
 initLightbox();

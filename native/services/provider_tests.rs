@@ -262,7 +262,7 @@ fn run_gflow_artifact_validates_prompt_and_missing_bin() {
     assert_eq!(
         run_gflow_artifact(
             None,
-            "veo-3.1-fast",
+            "veo-lite",
             "text-to-video",
             Some("cat"),
             None,

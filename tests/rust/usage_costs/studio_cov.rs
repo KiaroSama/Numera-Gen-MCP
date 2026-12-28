@@ -264,9 +264,22 @@ async fn populated_studio_pages_cover_library_jobs_logs_usage_and_create() {
         ("usage", "Spending cap reached"),
         ("usage?refresh_balance=1", "Provider balances"),
         ("create", "Aspect ratio"),
-        ("create?tab=video", "Video controls"),
-        ("create?tab=audio", "Audio controls"),
-        ("create?tab=3d", "3D mesh controls"),
+        (
+            "create?connection=fal&model=custom-video&tab=video",
+            "Video controls",
+        ),
+        (
+            "create?connection=fal&model=custom-audio&tab=audio",
+            "Speech / TTS controls",
+        ),
+        (
+            "create?connection=fal&model=custom-3d&tab=3d",
+            "3D mesh controls",
+        ),
+        (
+            "create?connection=fal&model=fal-ai/flux/dev&tab=video",
+            "Dimensions &amp; Aspect Ratio",
+        ),
         ("create?connection=fal", "fal-ai/flux/dev"),
         ("library", "File unavailable"),
         ("library?kind=image", "File unavailable"),

@@ -4,7 +4,7 @@ Numera Gen MCP embeds **51 offline brand assets** covering all **45 catalog prov
 
 Every asset is listed with its source URL, source classification (`official` or `documented_alternative`), retrieval date, license/trademark notice, theme compatibility, MIME type, and SHA-256 checksum in [`native/studio/provider_icons/manifest.json`](../native/studio/provider_icons/manifest.json).
 
-## Key Fixes in v2.7.0
+## Key Fixes in v2.8.0
 
 - **Neutral fallback icon (`generic.svg`)**: Unknown or deleted connections never fall back to the OpenAI logo. `canonical_id()` returns `"generic"` for unknown IDs.
 - **Serving provider vs model developer**: `native/router/brand.rs` resolves the serving gateway from persisted receipt metadata, connection `provider`, API `baseUrl` host, and unique legacy `upstream_job.engine` values. A model such as `black-forest-labs/flux-2-pro` routed through Replicate, OpenRouter, fal, Venice, or Relay Fast always shows the serving provider's icon.

@@ -382,9 +382,15 @@ impl Generation {
                 .map(|value| Value::String(value.into())),
         );
         let model_str = model.checked_str().unwrap_or("");
+        let persisted_brand = crate::router::brand::resolve_serving_provider(
+            c["provider"].as_str().unwrap_or(""),
+            c["adapter"].as_str().unwrap_or(""),
+            c["baseUrl"].as_str().unwrap_or(""),
+            "",
+        );
         let req_serde = request.to_serde().unwrap_or(serde_json::json!({}));
         let est = crate::router::usage::estimate_cost(
-            crate::router::usage::lookup_catalog_model(model_str),
+            crate::router::usage::lookup_catalog_model_for(&persisted_brand, model_str),
             model_str,
             &req_serde,
         );
@@ -395,21 +401,12 @@ impl Generation {
         )? {
             warnings.push(json!(budget_warning));
         }
-        let persisted_brand = crate::router::brand::resolve_serving_provider(
-            c["provider"].as_str().unwrap_or(""),
-            c["adapter"].as_str().unwrap_or(""),
-            c["baseUrl"].as_str().unwrap_or(""),
-            "",
-        );
         let persisted_icon = c["iconUrl"]
             .as_str()
             .filter(|s| crate::config::managed::check_icon_url(s).is_ok());
-        let mut initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":c["adapter"],"operation":operation,"status":"prepared","requested_model":model,
-            "upstream_model":null,"outputs":[],"warnings":warnings,"deviations":[],"errors":[],"generation_outcome":"not_submitted","storage_outcome":"not_started",
+        let initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":c["adapter"],"operation":operation,"status":"prepared","requested_model":model,
+            "icon_url":persisted_icon,"upstream_model":null,"outputs":[],"warnings":warnings,"deviations":[],"errors":[],"generation_outcome":"not_submitted","storage_outcome":"not_started",
             "another_submission_may_charge":true,"output_requirements":required,"created_at":now,"updated_at":now});
-        if let Some(icon_url) = persisted_icon {
-            initial_json["icon_url"] = json!(icon_url);
-        }
         let initial = Receipt::new(initial_json);
         let preparing = std::time::Instant::now();
         let limits = crate::jobs::SubmissionLimits {

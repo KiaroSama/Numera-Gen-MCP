@@ -12,7 +12,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.7.0](https://img.shields.io/badge/release-v2.7.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.7.0)
+[![Release v2.8.0](https://img.shields.io/badge/release-v2.8.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.8.0)
 [![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -33,12 +33,12 @@ server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on W
 and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
 files, or falling back to a different model.
 
-## What changed in 2.7.0
+## What changed in 2.8.0
 
-- **Studio typography and layout:** embedded four local variable WOFF2 fonts (`Inter`, `Vazirmatn`, `Instrument Sans`, and `JetBrains Mono`) in `native/studio/font.css` with separate SIL OFL 1.1 notices and SHA-256 provenance under `docs/licenses/fonts/`. Added a collapsible desktop sidebar (`240px` expanded, `64px` collapsed) with `localStorage` persistence and hover/focus tooltips, a `60px` sticky header, a `360px` Create controls column, `dir="auto"` prompts and negative prompts, and `44px`/`16px` coarse-pointer inputs.
-- **Provider icons and brand attribution:** added a `51`-asset SHA-256 `native/studio/provider_icons/manifest.json`, a neutral `generic.svg` fallback (replacing the old OpenAI default), paired `midjourney-dark.svg` / `midjourney-light.svg` assets, `docs/PROVIDER-ICONS.md`, strict filename/extension icon serving with `ETag` and `?v=<sha8>` cache busting, and `native/router/brand.rs` to distinguish the serving provider from the model developer across Studio views and historical receipts.
-- **Connection setup and error recovery:** new connections now check all available executable models by default, include `Select all` / `Clear all` controls with a live selected count, and raise the per-connection cap from `100` to `1,000`. Error screens replace the dead-end link with `Go back`, `Connections`, `Providers`, and `Jobs & Logs` actions.
-- **Wire and `gflow-cli` hardening:** added `vertex-imagen` (`:predict`), Replicate non-image prediction dispatch (`video`, `audio`, `3d`), Qwen DashScope nested TTS payloads, an explicit Ideogram endpoint allowlist, a fail-closed `catalog::engine_supports_mode` registry, strict `audio/pcm` / `audio/l16` WAV wrapping, `gflow-cli 0.123.0` pre-spawn validation with `i2i`/`i2v` RAII reference temp dirs, concurrent bounded pipe draining, redaction, and `native/router/wire/tests_catalog_matrix.rs`.
+- **Modality-aware Create workspace:** the left Create controls column scales comfortably on wide displays (`clamp(360px, 31vw, 520px)`), stacks cleanly on narrower containers, and swaps controls by selected model modality. Pure text-to-speech routes now show dedicated Speech / TTS controls (30 Gemini prebuilt voices, OpenAI voices, language selector including `fa-IR`, speed, format, and style instructions) and hide image dimensions, background, mask, and upload widgets. Every `p.<key>` parameter emits at most once per form.
+- **Searchable pickers and discovery:** Create now provides searchable Connection (showing the serving provider name) and Model dropdowns across all configured models. Import from `/models` paginates (`pageSize=1000` / `nextPageToken` / `cursor`), adds a live search box and hidden-model counter, and keeps the `1,000`-model cap consistent across schema, config, form parsing, and save actions.
+- **Responsive Studio UI fixes:** single delegated pin toggling, bounded compact-rail scrolling with floating tooltips and restored filter/group state, an independent mobile navigation drawer (`<=820px`), `fieldset`/`legend` pill groups, `4K` preview ceiling, `rem` root scaling, button contrast, reduced-motion coverage, aligned `.conn-title` pills, base-prefixed error asset URLs, inline empty-prompt warnings, and honest setup pages for discovery-only and local-session (`gflow-cli`) providers.
+- **Wire contracts and usage history:** added per-model Replicate prediction contracts (`native/router/wire/replicate.rs`), fixed `deep-image` (`openai/images/generations`), Fireworks `n == 1`, Ideogram `4.0`/`4.6` edit/mask/quality rules, direct Gemini Lyria rejection of `seed`/`negative_prompt`, Together required voice validation, Qwen `SpeechSynthesizer` routing and `cosyvoice-v3.5` explicit voice enforcement, `gflow-cli 0.124.0` retirement of `veo-3.1-fast` in favor of `veo-lite` with EOF pipe draining and strict `image-to-video` frame ordering, provider-scoped `lookup_catalog_model_for`, multi-output cost estimation, and immutable serving-provider/`icon_url` receipt attribution.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -94,7 +94,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.7.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.8.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.7.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.8.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,

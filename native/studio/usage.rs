@@ -11,6 +11,7 @@ use crate::router::{
 };
 use hyper::{body::Bytes, header};
 use maud::html;
+use serde_json::json;
 
 fn money(v: f64) -> String {
     if v >= 100.0 {
@@ -377,8 +378,8 @@ impl Studio {
                                 thead { tr { th{"Connection"} th{"Model"} th{"Outputs"} th{"Cost"} th{"Source"} th{"Status"} th{"Time"} } }
                                 tbody {
                                     @for r in &summary.recent {
-                                        @let rconn = snapshot.config.value["connections"][&r.connection].to_serde().ok();
-                                        @let rbrand = crate::router::brand::resolve_route_brand(rconn.as_ref(), None, &r.model);
+                                        @let rrec = json!({"provider": &r.provider, "icon_url": &r.icon_url});
+                                        @let rbrand = crate::router::brand::resolve_route_brand(None, Some(&rrec), &r.model);
                                         tr {
                                             td { div.modelhead { (icons::route_badge(&rbrand, "sm", &r.provider)) a href=(url("jobs", &[("id", &r.request_id)])) { (r.connection) } } }
                                             td.mono { (r.model) }

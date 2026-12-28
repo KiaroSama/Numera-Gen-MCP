@@ -231,32 +231,49 @@ pub fn resolve_route_brand(
 ) -> RouteBrand {
     let receipt_provider = receipt.and_then(|r| r["provider"].as_str()).unwrap_or("");
     let conn_provider = conn.and_then(|c| c["provider"].as_str()).unwrap_or("");
-    let provider_hint = if !receipt_provider.is_empty() {
-        receipt_provider
+    // Honor an immutable persisted receipt identity (including explicit "generic") before consulting mutable connection state.
+    let provider_id = if receipt_provider.eq_ignore_ascii_case("generic") {
+        "generic".to_owned()
+    } else if !receipt_provider.is_empty() {
+        resolve_serving_provider(
+            receipt_provider,
+            receipt.and_then(|r| r["adapter"].as_str()).unwrap_or(""),
+            receipt.and_then(|r| r["base_url"].as_str()).unwrap_or(""),
+            receipt
+                .and_then(|r| r["upstream_job"]["engine"].as_str())
+                .or_else(|| receipt.and_then(|r| r["engine"].as_str()))
+                .unwrap_or(""),
+        )
     } else {
-        conn_provider
+        let adapter = receipt
+            .and_then(|r| r["adapter"].as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| conn.and_then(|c| c["adapter"].as_str()))
+            .unwrap_or("");
+        let base_url = conn
+            .and_then(|c| c["baseUrl"].as_str())
+            .or_else(|| receipt.and_then(|r| r["base_url"].as_str()))
+            .unwrap_or("");
+        let engine = receipt
+            .and_then(|r| r["upstream_job"]["engine"].as_str())
+            .or_else(|| receipt.and_then(|r| r["engine"].as_str()))
+            .unwrap_or("");
+        resolve_serving_provider(conn_provider, adapter, base_url, engine)
     };
-    let adapter = receipt
-        .and_then(|r| r["adapter"].as_str())
-        .filter(|s| !s.is_empty())
-        .or_else(|| conn.and_then(|c| c["adapter"].as_str()))
-        .unwrap_or("");
-    let base_url = conn
-        .and_then(|c| c["baseUrl"].as_str())
-        .or_else(|| receipt.and_then(|r| r["base_url"].as_str()))
-        .unwrap_or("");
-    let engine = receipt
-        .and_then(|r| r["upstream_job"]["engine"].as_str())
-        .or_else(|| receipt.and_then(|r| r["engine"].as_str()))
-        .unwrap_or("");
-    let provider_id = resolve_serving_provider(provider_hint, adapter, base_url, engine);
-    let custom_icon_url = valid_custom_icon(
-        receipt
-            .and_then(|r| r["icon_url"].as_str())
-            .or_else(|| receipt.and_then(|r| r["iconUrl"].as_str()))
-            .or_else(|| conn.and_then(|c| c["iconUrl"].as_str()))
-            .or_else(|| conn.and_then(|c| c["icon_url"].as_str())),
-    );
+    let receipt_has_icon_key =
+        receipt.is_some_and(|r| r.get("icon_url").is_some() || r.get("iconUrl").is_some());
+    let custom_icon_url = if receipt_has_icon_key {
+        valid_custom_icon(
+            receipt
+                .and_then(|r| r["icon_url"].as_str())
+                .or_else(|| receipt.and_then(|r| r["iconUrl"].as_str())),
+        )
+    } else {
+        valid_custom_icon(
+            conn.and_then(|c| c["iconUrl"].as_str())
+                .or_else(|| conn.and_then(|c| c["icon_url"].as_str())),
+        )
+    };
     let developer_id = model_developer_id(model_id)
         .filter(|dev| *dev != provider_id.as_str())
         .map(str::to_owned);
@@ -352,5 +369,17 @@ mod tests {
             resolve_route_brand(None, Some(&orphan), "black-forest-labs/flux-2-pro").provider_id,
             "generic"
         );
+
+        let generic_receipt = json!({
+            "provider": "generic",
+            "icon_url": null
+        });
+        let mutable_conn = json!({
+            "provider": "openai",
+            "iconUrl": "https://example.com/new.png"
+        });
+        let res = resolve_route_brand(Some(&mutable_conn), Some(&generic_receipt), "any-model");
+        assert_eq!(res.provider_id, "generic");
+        assert!(res.custom_icon_url.is_none());
     }
 }

@@ -32,10 +32,28 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let jpg_mask = ref_item(Kind::Image, "mask", "data:image/jpeg;base64,AA==");
     let conn = cjson!({"projectId":"proj-1","location":"us-central1"});
 
-    // ideogram edit & mask error clauses
+    // ideogram 4.0 rejects edits; 4.5 allows edits & mask errors; 4.6 enforces quality enum & mask bounds
+    let ideo4 = model(
+        "ideogram",
+        "ideogram-4.0",
+        "ideogram",
+        &["text-to-image", "image-to-image"],
+        json!({}),
+    );
+    assert!(
+        call(
+            &ideo4,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            std::slice::from_ref(&img),
+            &conn
+        )
+        .is_err()
+    );
     let ideo = model(
         "ideogram",
-        "ideogram-4",
+        "ideogram-4.5",
         "ideogram",
         &["text-to-image", "image-to-image"],
         json!({"max_references":3,"mask":true}),
@@ -154,6 +172,78 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
             &conn
         )
         .is_err()
+    );
+    let deep_t2i = model(
+        "deepinfra",
+        "black-forest-labs/FLUX-1-schnell",
+        "deep-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    assert_eq!(
+        call(&deep_t2i, "text-to-image", Some("p"), json!({}), &[], &conn)
+            .unwrap()
+            .path,
+        "openai/images/generations"
+    );
+    let fw = model(
+        "fireworks",
+        "accounts/fireworks/models/flux-1-schnell-fp8",
+        "openai-image",
+        &["text-to-image"],
+        json!({"max_n":1}),
+    );
+    assert!(call(&fw, "text-to-image", Some("p"), json!({"n":2}), &[], &conn).is_err());
+    let ideo46 = model(
+        "ideogram",
+        "ideogram-4.6",
+        "ideogram",
+        &["text-to-image", "image-to-image"],
+        json!({"max_references":5,"mask":true}),
+    );
+    assert!(
+        call(
+            &ideo46,
+            "text-to-image",
+            Some("p"),
+            json!({"quality":"hd"}),
+            &[],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &ideo46,
+            "text-to-image",
+            Some("p"),
+            json!({"quality":"very_low"}),
+            &[],
+            &conn
+        )
+        .is_ok()
+    );
+    assert!(
+        call(
+            &ideo46,
+            "image-to-image",
+            Some("p"),
+            json!({"size":"1024x1024"}),
+            &[img.clone(), mask.clone()],
+            &conn
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &ideo46,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            &[img.clone(), mask.clone()],
+            &conn
+        )
+        .is_ok()
     );
 
     // openrouter-image unadvertised option error

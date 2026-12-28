@@ -48,3 +48,21 @@ fn helpers_cover_every_clause() {
     );
     assert_eq!(infer_provider("", "fal-queue", "fal-ai/flux"), "fal");
 }
+
+#[test]
+fn estimate_cost_scales_with_output_count_and_provider_lookup() {
+    let m = lookup_catalog_model_for("google", "imagen-4.0-fast-generate-001")
+        .or_else(|| lookup_catalog_model_for("openai", "gpt-image-1"));
+    let base = estimate_cost(m, "gpt-image-1", &json!({}));
+    let multi = estimate_cost(m, "gpt-image-1", &json!({"n": 3}));
+    let variants = estimate_cost(m, "gpt-image-1", &json!({"variants": 2}));
+    if let (Some(b), Some(x3), Some(x2)) = (
+        base.estimated_usd,
+        multi.estimated_usd,
+        variants.estimated_usd,
+    ) {
+        assert!((x3 - b * 3.0).abs() < 1e-6, "base={b}, x3={x3}");
+        assert!((x2 - b * 2.0).abs() < 1e-6, "base={b}, x2={x2}");
+    }
+    assert!(lookup_catalog_model_for("nonexistent-provider", "gpt-image-1").is_none());
+}

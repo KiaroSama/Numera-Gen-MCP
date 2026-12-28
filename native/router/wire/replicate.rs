@@ -1,0 +1,200 @@
+//! Per-model Replicate prediction request builders with strict reference-role validation.
+use super::{Input, Operation, invalid};
+use crate::{error::Result, media::Kind};
+use serde_json::{Value, json};
+
+pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
+    let id = input.model.id.as_str();
+    let mut body = input.parameters.clone();
+    body["prompt"] = json!(input.prompt()?);
+
+    if matches!(id, "prunaai/p-image-edit" | "prunaai/p-image-edit-lora") {
+        let images = input.images()?;
+        if images.is_empty() || images.len() > 5 {
+            return Err(invalid(
+                "Pruna P-Image Edit requires 1 to 5 ordered source images.",
+            ));
+        }
+        body["images"] = json!(images);
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    if matches!(
+        id,
+        "flux-kontext-apps/text-removal" | "flux-kontext-apps/restore-image"
+    ) {
+        let img = input.one(Kind::Image, &["image", "base", "reference"])?;
+        body["input_image"] = json!(img.url);
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    if !input.refs.is_empty() {
+        let images = input.images()?;
+        if images.len() == 1 {
+            body["image"] = json!(images[0]);
+        } else {
+            body["images"] = json!(images);
+        }
+    }
+    Ok(Operation::new(
+        format!("models/{id}/predictions"),
+        json!({"input": body}),
+    ))
+}
+
+pub(super) fn prepare_media(input: &Input<'_>) -> Result<Operation> {
+    let id = input.model.id.as_str();
+    let mut body = input.parameters.clone();
+
+    if id == "tencent/hunyuan-3d-3.6" {
+        let has_prompt = input
+            .request
+            .prompt
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let has_refs = !input.refs.is_empty();
+        if has_prompt == has_refs {
+            return Err(invalid(
+                "Hunyuan 3D 3.6 requires either a prompt or an input image, not both.",
+            ));
+        }
+        if has_prompt {
+            body["prompt"] = json!(input.prompt()?);
+        } else {
+            let img = input.one(Kind::Image, &["image", "base", "reference"])?;
+            body["image"] = json!(img.url);
+        }
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    if id == "kwaivgi/kling-v4.5-preview" {
+        body["prompt"] = json!(input.prompt()?);
+        let mut start: Option<&str> = None;
+        let mut end: Option<&str> = None;
+        for r in input.refs {
+            if r.kind != Kind::Image {
+                return Err(invalid("Kling v4.5 Preview accepts image keyframes only."));
+            }
+            match r.role.as_str() {
+                "first_frame" | "image" | "base" if start.is_none() => start = Some(&r.url),
+                "last_frame" if end.is_none() => end = Some(&r.url),
+                _ => {
+                    return Err(invalid(
+                        "Kling v4.5 Preview accepts at most one start frame and one end frame.",
+                    ));
+                }
+            }
+        }
+        if input.request.mode == "image-to-video" && start.is_none() {
+            return Err(invalid(
+                "Kling v4.5 Preview image-to-video requires a start frame.",
+            ));
+        }
+        if let Some(s) = start {
+            body["start_image"] = json!(s);
+        }
+        if let Some(e) = end {
+            body["end_image"] = json!(e);
+        }
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    if matches!(id, "google/veo-3.1" | "google/veo-3.1-fast") {
+        body["prompt"] = json!(input.prompt()?);
+        let mut first: Option<&str> = None;
+        let mut last: Option<&str> = None;
+        let mut refs: Vec<Value> = Vec::new();
+        for r in input.refs {
+            if r.kind != Kind::Image {
+                return Err(invalid(
+                    "Veo 3.1 accepts image frame/reference inputs only.",
+                ));
+            }
+            match r.role.as_str() {
+                "first_frame" | "image" | "base" if first.is_none() => first = Some(&r.url),
+                "last_frame" if last.is_none() => last = Some(&r.url),
+                "reference" => refs.push(json!(r.url)),
+                _ => {
+                    return Err(invalid(
+                        "Veo 3.1 received duplicate or unsupported image reference roles.",
+                    ));
+                }
+            }
+        }
+        if let Some(f) = first {
+            body["image"] = json!(f);
+        }
+        if let Some(l) = last {
+            body["last_frame"] = json!(l);
+        }
+        if !refs.is_empty() {
+            body["reference_images"] = json!(refs);
+        }
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    if id == "google/lyria-4" {
+        body["prompt"] = json!(input.prompt()?);
+        if input.refs.len() > 1 {
+            return Err(invalid(
+                "Lyria 4 accepts at most one instrumental audio reference.",
+            ));
+        }
+        if let Some(r) = input.refs.first() {
+            if r.kind != Kind::Audio {
+                return Err(invalid("Lyria 4 reference input must be audio."));
+            }
+            body["audio"] = json!(r.url);
+        }
+        return Ok(Operation::new(
+            format!("models/{id}/predictions"),
+            json!({"input": body}),
+        ));
+    }
+
+    body["prompt"] = json!(input.prompt()?);
+    if input.refs.len() > 1 {
+        let kinds: Vec<Kind> = input.refs.iter().map(|r| r.kind).collect();
+        if kinds.iter().all(|k| *k == Kind::Image) {
+            body["images"] = json!(
+                input
+                    .refs
+                    .iter()
+                    .map(|r| r.url.as_str())
+                    .collect::<Vec<_>>()
+            );
+        } else {
+            return Err(invalid(
+                "This Replicate route accepts at most one non-image reference input.",
+            ));
+        }
+    } else if let Some(first) = input.refs.first() {
+        match first.kind {
+            Kind::Image => body["image"] = json!(first.url),
+            Kind::Video => body["video"] = json!(first.url),
+            Kind::Audio => body["audio"] = json!(first.url),
+            Kind::Model3d => {
+                return Err(invalid("Unsupported 3D reference input for Replicate."));
+            }
+        }
+    }
+    Ok(Operation::new(
+        format!("models/{id}/predictions"),
+        json!({"input": body}),
+    ))
+}

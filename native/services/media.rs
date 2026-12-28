@@ -218,19 +218,16 @@ pub(crate) async fn run_bound(
     let persisted_icon = selected["iconUrl"]
         .as_str()
         .filter(|s| crate::config::managed::check_icon_url(s).is_ok());
-    let mut initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":selected["adapter"],"operation":"media","mode":request.mode,
-        "requested_model":model,"status":"prepared","outputs":[],"errors":[],"warnings":["Provider retention and billing are independent of local waiting; no refund is implied."],"deviations":[],
+    let initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":selected["adapter"],"operation":"media","mode":request.mode,
+        "requested_model":model,"icon_url":persisted_icon,"status":"prepared","outputs":[],"errors":[],"warnings":["Provider retention and billing are independent of local waiting; no refund is implied."],"deviations":[],
         "generation_outcome":"not_submitted","storage_outcome":"not_started","another_submission_may_charge":false,
         "output_requirements":{"output_subdirectory":request.output_subdirectory.as_deref().unwrap_or(&now[..10]),"filename_prefix":request.filename_prefix,"media":expected_media},"created_at":now,"updated_at":now});
-    if let Some(icon_url) = persisted_icon {
-        initial_json["icon_url"] = json!(icon_url);
-    }
     let mut initial = Receipt::new(initial_json);
     let config = &generation.config.value;
     let est = crate::router::usage::estimate_cost(
-        crate::router::usage::lookup_catalog_model(&model),
+        crate::router::usage::lookup_catalog_model_for(&persisted_brand, &model),
         &model,
-        &serde_json::json!({}),
+        &effective,
     );
     if let Some(budget_warning) = crate::router::usage::check_budget(
         &*locked(&generation.store)?,

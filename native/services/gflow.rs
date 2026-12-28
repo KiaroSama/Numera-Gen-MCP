@@ -324,7 +324,7 @@ const IMAGE_ASPECTS: &[&str] = &[
 const VIDEO_ASPECTS: &[&str] = &["9:16", "16:9"];
 const MAX_PIPE_BYTES: u64 = 1024 * 1024;
 
-/// Map a catalog Flow model ID strictly to a real `gflow-cli 0.123.0` (`--provider flow`) alias.
+/// Map a catalog Flow model ID strictly to a real `gflow-cli 0.124.0` alias.
 pub fn validate_request_args(
     model_id: &str,
     mode: &str,
@@ -343,25 +343,31 @@ pub fn validate_request_args(
     let is_video = mode.ends_with("-video");
     let alias = if is_video {
         match lower.as_str() {
-            "veo-3.1-fast" | "veo-lite" => "veo-lite",
+            "veo-lite" | "veo_3_1_lite" => "veo-lite",
             "veo-3.1-low-priority" | "veo-lp" | "veo-lite-lp" => "veo-lite-lp",
             "omni-1.2-flash" | "omni-1.2" => "omni-1.2-flash",
+            "veo-3.1-fast" => {
+                return Err(NumeraError::new(
+                    "invalid_input",
+                    "veo-3.1-fast is retired; select veo-lite instead.",
+                ));
+            }
             _ => {
                 return Err(NumeraError::new(
                     "invalid_input",
-                    "This video model has no direct gflow-cli 0.123.0 alias.",
+                    "This video model has no direct gflow-cli 0.124.0 alias.",
                 ));
             }
         }
     } else {
         match lower.as_str() {
-            "nano-banana-2" | "nano2" => "nano2",
+            "nano-banana-2" | "nano2" | "nano2.1" => "nano2",
             "nano-banana-2-lite" | "nano2-lite" => "nano2-lite",
             "nano-banana-3" | "nano3" => "nano3",
             _ => {
                 return Err(NumeraError::new(
                     "invalid_input",
-                    "This image model has no direct gflow-cli 0.123.0 alias.",
+                    "This image model has no direct gflow-cli 0.124.0 alias.",
                 ));
             }
         }
@@ -433,6 +439,12 @@ pub fn build_media_args_with_refs(
             return Err(NumeraError::new(
                 "invalid_input",
                 "Provide an initial frame image for Google Flow image-to-video.",
+            ));
+        }
+        if is_i2v && refs.len() > 2 {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Google Flow image-to-video accepts at most 2 frames (initial and optional end frame).",
             ));
         }
         let mut v = vec![
@@ -515,9 +527,18 @@ fn drain_bounded<R: std::io::Read + Send + 'static>(
 ) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut buf = Vec::new();
-        if let Some(r) = pipe {
-            use std::io::Read;
-            let _ = r.take(MAX_PIPE_BYTES).read_to_end(&mut buf);
+        if let Some(mut r) = pipe {
+            let mut chunk = [0u8; 8192];
+            while let Ok(n) = r.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                if (buf.len() as u64) < MAX_PIPE_BYTES {
+                    let room = (MAX_PIPE_BYTES as usize).saturating_sub(buf.len());
+                    buf.extend_from_slice(&chunk[..n.min(room)]);
+                }
+                // Continue draining to EOF so verbose children never hit broken-pipe.
+            }
         }
         buf
     })

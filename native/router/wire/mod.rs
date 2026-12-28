@@ -3,6 +3,7 @@ mod audio_ext;
 mod image;
 mod media;
 mod novel;
+mod replicate;
 mod replies;
 mod tasks;
 #[cfg(test)]
@@ -59,6 +60,10 @@ pub struct Operation {
 }
 
 impl Operation {
+    pub fn data(&self) -> &Value {
+        &self.data
+    }
+
     fn new(path: impl Into<String>, data: Value) -> Self {
         Self {
             path: path.into(),
@@ -161,7 +166,13 @@ fn allowed(model: &Model) -> &'static str {
         "openai-speech" | "relay-speech" => "voice response_format speed instructions",
         "openai-audio" => "voice response_format format instructions",
         "gemini-speech" => "voice language_code",
-        "gemini-music" => "negative_prompt seed",
+        "gemini-music" => {
+            if model.provider == "vertex" {
+                "negative_prompt seed"
+            } else {
+                ""
+            }
+        }
         "together-speech" | "qwen-speech" => "voice response_format speed",
         "eleven-sfx" | "eleven-music" => "duration duration_seconds",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
@@ -423,7 +434,7 @@ impl Input<'_> {
             if let Some(res) = self.parameters.get("resolution") {
                 body["resolution"] = res.clone();
             }
-            // Validate gflow alias and aspect ratio offline before spawning any child process.
+            // Validate gflow alias, aspect ratio, and reference roles offline before spawning any child process.
             let _ = crate::services::gflow::validate_request_args(
                 &self.model.id,
                 &self.request.mode,
@@ -432,6 +443,41 @@ impl Input<'_> {
                 self.parameters["duration"].as_u64(),
                 self.parameters["resolution"].as_str(),
             )?;
+            if self.refs.iter().any(|r| r.kind != Kind::Image) {
+                return Err(invalid("Google Flow accepts image references only."));
+            }
+            let ordered_refs: Vec<String> = if self.request.mode == "image-to-video" {
+                let mut first = Vec::new();
+                let mut last = Vec::new();
+                for r in self.refs {
+                    match r.role.as_str() {
+                        "last_frame" | "end_frame" => last.push(r.url.clone()),
+                        "first_frame" | "image" | "base" => first.push(r.url.clone()),
+                        _ => {
+                            return Err(invalid(
+                                "Google Flow image-to-video accepts first_frame/image and optional last_frame roles only.",
+                            ));
+                        }
+                    }
+                }
+                if first.is_empty() && !last.is_empty() {
+                    return Err(invalid(
+                        "Google Flow image-to-video requires an initial frame before last_frame.",
+                    ));
+                }
+                if first.len() > 1 || last.len() > 1 || first.len() + last.len() > 2 {
+                    return Err(invalid(
+                        "Google Flow image-to-video accepts at most 2 frames (initial and optional end frame).",
+                    ));
+                }
+                first.extend(last);
+                first
+            } else {
+                self.refs.iter().map(|r| r.url.clone()).collect()
+            };
+            if !ordered_refs.is_empty() {
+                body["references"] = json!(ordered_refs);
+            }
             return Ok(Operation::new("gflow-cli", body));
         }
         if self.request.mode.ends_with("-image") {

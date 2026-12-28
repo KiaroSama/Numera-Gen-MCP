@@ -1,7 +1,6 @@
 //! Time-range filtered usage & cost analytics (OmniRoute Cost Overview / Analytics parity).
 use super::usage::{
-    BudgetStatus, ProviderBalance, RecentSpend, compute_budget_status, infer_provider,
-    lookup_catalog_model, resolve_actual_cost,
+    BudgetStatus, ProviderBalance, RecentSpend, compute_budget_status, resolve_actual_cost,
 };
 use crate::{error::Result, jobs::Store};
 use serde::Serialize;
@@ -177,9 +176,27 @@ pub fn summarize_filtered(
         let day = ts.get(..10).unwrap_or("").to_owned();
         let outputs = r["outputs"].as_array().map_or(0u64, |a| a.len() as u64);
         let conn_obj = connections.and_then(|m| m.get(&connection));
+        let receipt_provider = r["provider"].as_str().unwrap_or("");
         let conn_provider = conn_obj.and_then(|c| c["provider"].as_str()).unwrap_or("");
-        let adapter = conn_obj.and_then(|c| c["adapter"].as_str()).unwrap_or("");
-        let provider = infer_provider(conn_provider, adapter, &model_id);
+        let adapter = r["adapter"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| conn_obj.and_then(|c| c["adapter"].as_str()))
+            .unwrap_or("");
+        let base_url = conn_obj.and_then(|c| c["baseUrl"].as_str()).unwrap_or("");
+        let engine = r["upstream_job"]["engine"].as_str().unwrap_or("");
+        let provider = if receipt_provider.eq_ignore_ascii_case("generic") {
+            "generic".to_owned()
+        } else if !receipt_provider.is_empty() {
+            crate::router::brand::resolve_serving_provider(
+                receipt_provider,
+                r["adapter"].as_str().unwrap_or(""),
+                r["base_url"].as_str().unwrap_or(""),
+                engine,
+            )
+        } else {
+            crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
+        };
 
         let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64() {
             (
@@ -188,7 +205,7 @@ pub fn summarize_filtered(
             )
         } else if outputs > 0 || r.get("usage").is_some() {
             let usage_serde = r.get("usage").and_then(|u| u.to_serde().ok());
-            let model_ref = lookup_catalog_model(&model_id);
+            let model_ref = crate::router::usage::lookup_catalog_model_for(&provider, &model_id);
             let rec = resolve_actual_cost(
                 usage_serde.as_ref(),
                 model_ref,
@@ -265,10 +282,16 @@ pub fn summarize_filtered(
         me.2 = round6(me.2 + cost_val);
 
         if recent.len() < 40 && (outputs > 0 || cost_opt.is_some()) {
+            let icon_url = r["icon_url"]
+                .as_str()
+                .or_else(|| r["iconUrl"].as_str())
+                .filter(|s| crate::config::managed::check_icon_url(s).is_ok())
+                .map(str::to_owned);
             recent.push(RecentSpend {
                 request_id: req_id,
                 timestamp: ts,
                 provider,
+                icon_url,
                 connection,
                 model: model_id,
                 outputs,

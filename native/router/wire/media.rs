@@ -655,23 +655,7 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 .insert("x-model-version".into(), "video1_standard".into());
             Ok(op)
         }
-        "replicate" => {
-            let mut body = obj.clone();
-            if let Some(first) = input.refs.first() {
-                match first.kind {
-                    Kind::Image => body["image"] = json!(first.url),
-                    Kind::Video => body["video"] = json!(first.url),
-                    Kind::Audio => body["audio"] = json!(first.url),
-                    Kind::Model3d => {
-                        return Err(invalid("Unsupported 3D reference input for Replicate."));
-                    }
-                }
-            }
-            Ok(Operation::new(
-                format!("models/{id}/predictions"),
-                json!({"input": body}),
-            ))
-        }
+        "replicate" => super::replicate::prepare_media(input),
         _ => Err(invalid("The selected provider has no video route.")),
     }
 }

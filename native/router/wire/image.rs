@@ -7,6 +7,11 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let engine = input.model.engine.as_str();
     let edit = input.request.mode == "image-to-image";
     let mut obj = input.parameters.clone();
+    if input.model.provider == "fireworks" && obj["n"].as_u64().is_some_and(|n| n > 1) {
+        return Err(invalid(
+            "Fireworks serverless FLUX supports 1 image per request (n=1).",
+        ));
+    }
     let path = if edit {
         "images/edits"
     } else {
@@ -23,9 +28,45 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             }
             let endpoint = if ideogram {
                 match id.as_str() {
-                    "ideogram-4.6" | "ideogram-4-6" => "v2/image/generate/ideogram-4-6",
+                    "ideogram-4.6" | "ideogram-4-6" => {
+                        if let Some(q) = obj["quality"].as_str()
+                            && !matches!(q, "very_low" | "low" | "medium" | "high")
+                        {
+                            return Err(invalid(
+                                "Ideogram 4.6 quality must be very_low, low, medium, or high.",
+                            ));
+                        }
+                        if input.refs.len() > 5 {
+                            return Err(invalid("Ideogram 4.6 accepts up to 5 reference images."));
+                        }
+                        let mask_count = input.refs.iter().filter(|r| r.role == "mask").count();
+                        if mask_count > 0 {
+                            let non_mask_count = input.refs.len() - mask_count;
+                            if mask_count > 1 || non_mask_count == 0 || non_mask_count > 4 {
+                                return Err(invalid(
+                                    "Ideogram 4.6 mask edits accept 1 base image, 1 mask, and up to 3 references.",
+                                ));
+                            }
+                            if obj.get("size").is_some()
+                                || obj.get("resolution").is_some()
+                                || obj.get("aspect_ratio").is_some()
+                            {
+                                return Err(invalid(
+                                    "Ideogram 4.6 mask edits derive dimensions from the base image; omit size, resolution, and aspect_ratio.",
+                                ));
+                            }
+                        }
+                        "v2/image/generate/ideogram-4-6"
+                    }
                     "ideogram-4.5" | "ideogram-4-5" => "v2/image/generate/ideogram-4-5",
-                    "ideogram-4.0" | "ideogram-4" => "v2/image/generate/ideogram-4",
+                    "ideogram-4.0" | "ideogram-4" => {
+                        if edit {
+                            return Err(invalid(
+                                "Ideogram 4.0 supports text-to-image only. Select Ideogram 4.5 or 4.6 for edits.",
+                            ));
+                        }
+                        "v2/image/generate/ideogram-4"
+                    }
                     _ => {
                         return Err(invalid("This Ideogram model ID has no mapped v2 endpoint."));
                     }
@@ -87,7 +128,14 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                     _ => return Err(invalid("This model does not have an edit contract.")),
                 }
             }
-            Ok(Operation::new(path, obj))
+            Ok(Operation::new(
+                if engine == "deep-image" && !edit {
+                    "openai/images/generations"
+                } else {
+                    path
+                },
+                obj,
+            ))
         }
         "openrouter-image" => {
             require_advertised_options(input)?;
@@ -305,10 +353,7 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             id.as_str(),
             json!({"inputs":input.prompt()?,"parameters":input.parameters}),
         )),
-        "replicate" => Ok(Operation::new(
-            format!("models/{id}/predictions"),
-            json!({"input":obj}),
-        )),
+        "replicate" => super::replicate::prepare_image(input),
         _ => Err(invalid(
             "The selected provider has no image request contract.",
         )),

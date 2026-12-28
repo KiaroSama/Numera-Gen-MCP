@@ -22,7 +22,14 @@ pub async fn run(args: &[String], root: &Path) -> Result<String> {
         "models" => json!({
             "provider": "flow",
             "upstream": gflow::REPO_URL,
-            "models": ["veo-3.1-fast", "veo-3.1-quality", "imagen-4", "nano-banana-2"]
+            "models": [
+                "nano-banana-2",
+                "nano-banana-2-lite",
+                "nano-banana-3",
+                "veo-lite",
+                "veo-3.1-low-priority",
+                "omni-1.2-flash"
+            ]
         }),
         _ => {
             return Err(NumeraError::new(
@@ -43,7 +50,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("numera-cli-gflow-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let models = run(&["models".to_owned()], &dir).await.unwrap();
-        assert!(models.contains("veo-3.1-fast"));
+        assert!(models.contains("nano-banana-2"));
+        assert!(models.contains("omni-1.2-flash"));
+        assert!(models.contains("veo-lite"));
         assert!(models.contains("ffroliva/gflow-cli"));
         let status = run(&["status".to_owned()], &dir).await.unwrap();
         assert!(status.contains("\"submodule_present\""));

@@ -127,6 +127,12 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     "grok-edit" => {
                         params["operation"] = json!("edit");
                     }
+                    "qwen-speech" if model.id.starts_with("cosyvoice-v3.5") => {
+                        params["voice"] = json!("longxiaochun");
+                    }
+                    "together-speech" => {
+                        params["voice"] = json!("af_alloy");
+                    }
                     "novel-image" => {
                         params["human_confirmed"] = json!(true);
                     }
@@ -279,5 +285,100 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
     assert!(
         checked > 500,
         "expected >500 executable (model, mode) routes, got {checked}"
+    );
+}
+
+#[test]
+fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
+    let img_a = make_ref(Kind::Image, "image", PNG_1X1);
+    let img_b = make_ref(Kind::Image, "reference", "data:image/png;base64,AAAA");
+    let last = make_ref(Kind::Image, "last_frame", "data:image/png;base64,BBBB");
+    let conn_raw = json!({"provider": "replicate"});
+    let conn = ConfigValue::from_serde(&conn_raw).unwrap();
+    let cat = catalog::get().unwrap();
+
+    let run = |id: &str, mode: &str, prompt: Option<&str>, refs: &[Reference]| {
+        let m = cat.model("replicate", id).unwrap();
+        let req_refs = refs
+            .iter()
+            .map(|r| crate::services::media_request::Reference {
+                kind: r.kind,
+                role: r.role.clone(),
+                path: None,
+                output_id: None,
+                url: None,
+                data_url: Some(r.url.clone()),
+            })
+            .collect();
+        let req = Request {
+            connection: Some("rep".into()),
+            model: Some(id.into()),
+            mode: mode.into(),
+            prompt: prompt.map(str::to_owned),
+            references: req_refs,
+            parameters: json!({}),
+            request_id: Some("00000000-0000-4000-8000-000000000002".into()),
+            wait: false,
+            output_subdirectory: None,
+            filename_prefix: None,
+        };
+        let params = json!({});
+        Input {
+            model: m,
+            request: &req,
+            refs,
+            parameters: &params,
+            connection: &conn,
+        }
+        .prepare()
+    };
+
+    let pe = run(
+        "prunaai/p-image-edit",
+        "image-to-image",
+        Some("edit"),
+        &[img_a.clone(), img_b.clone()],
+    )
+    .unwrap();
+    assert_eq!(pe.data["input"]["images"].as_array().unwrap().len(), 2);
+
+    let tr = run(
+        "flux-kontext-apps/text-removal",
+        "image-to-image",
+        Some("remove text"),
+        std::slice::from_ref(&img_a),
+    )
+    .unwrap();
+    assert_eq!(tr.data["input"]["input_image"], PNG_1X1);
+
+    let hy_t = run("tencent/hunyuan-3d-3.6", "text-to-3d", Some("chair"), &[]).unwrap();
+    assert_eq!(hy_t.data["input"]["prompt"], "chair");
+    assert!(
+        run(
+            "tencent/hunyuan-3d-3.6",
+            "text-to-3d",
+            Some("chair"),
+            std::slice::from_ref(&img_a)
+        )
+        .is_err()
+    );
+
+    let kl = run(
+        "kwaivgi/kling-v4.5-preview",
+        "image-to-video",
+        Some("pan"),
+        &[img_a.clone(), last.clone()],
+    )
+    .unwrap();
+    assert_eq!(kl.data["input"]["start_image"], PNG_1X1);
+    assert_eq!(kl.data["input"]["end_image"], last.url);
+    assert!(
+        run(
+            "kwaivgi/kling-v4.5-preview",
+            "image-to-video",
+            Some("pan"),
+            std::slice::from_ref(&last)
+        )
+        .is_err()
     );
 }

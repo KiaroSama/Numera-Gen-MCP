@@ -91,7 +91,7 @@ pub use super::validate::check_icon_url;
 fn auth(provider: &catalog::Provider, base: &str) -> Result<Value> {
     let auth_type = provider.credential.as_deref().unwrap_or("none");
     let mut auth = match auth_type {
-        "none" => return Ok(json!({"type":"none"})),
+        "none" | "gflow" => return Ok(json!({"type":"none"})),
         kind @ ("bearer" | "key" | "cookie") => json!({"type":kind}),
         header => json!({"type":"header","header":header}),
     };
@@ -252,6 +252,8 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
                 .as_bool()
                 .ok_or_else(|| invalid("Enable must be a boolean."))?
         );
+    } else if previous.is_null() {
+        connection["enabled"] = json!(true);
     }
     let models = change["models"]
         .as_array()

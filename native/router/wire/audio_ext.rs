@@ -105,6 +105,11 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                     body,
                 ))
             } else {
+                if obj.get("seed").is_some() || obj.get("negative_prompt").is_some() {
+                    return Err(invalid(
+                        "Direct Gemini API Lyria does not accept seed or negative_prompt. Use Vertex AI or remove those fields.",
+                    ));
+                }
                 let body = json!({
                     "contents": [{ "parts": [{ "text": prompt }] }],
                     "generationConfig": {
@@ -144,11 +149,16 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             let mut body = obj.clone();
             body["model"] = json!(model);
             body["input"] = json!(prompt);
+            let low = model.to_ascii_lowercase();
             if body.get("voice").is_none() {
-                if model.to_ascii_lowercase().contains("kokoro") {
+                if low.contains("kokoro") {
                     body["voice"] = json!("af_alloy");
-                } else if model.to_ascii_lowercase().contains("qwen") {
+                } else if low.contains("qwen") {
                     body["voice"] = json!("Cherry");
+                } else {
+                    return Err(invalid(
+                        "Select a compatible voice ID for this Together speech model.",
+                    ));
                 }
             }
             if body.get("response_format").is_none() {
@@ -175,22 +185,54 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("music", body))
         }
         "qwen-speech" => {
-            let voice = obj["voice"].as_str().unwrap_or("Cherry");
-            let mut payload = json!({
-                "text": prompt,
-                "voice": voice,
-                "language_type": "Auto"
-            });
-            if let Some(fmt) = obj["response_format"].as_str() {
-                payload["format"] = json!(fmt);
+            let low = model.to_ascii_lowercase();
+            let is_synthesizer = low.contains("cosyvoice") || low.contains("qwen-audio-");
+            let voice = match obj["voice"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(v) => v.to_owned(),
+                None if low.starts_with("cosyvoice-v3.5") => {
+                    return Err(invalid(
+                        "CosyVoice v3.5 requires an explicit voice ID (no default voice).",
+                    ));
+                }
+                None => "Cherry".to_owned(),
+            };
+            if is_synthesizer {
+                let mut params = json!({
+                    "format": obj["response_format"].as_str().unwrap_or("mp3"),
+                    "sample_rate": obj["sample_rate"].as_u64().unwrap_or(24_000),
+                });
+                if let Some(speed) = obj.get("speed") {
+                    params["rate"] = speed.clone();
+                }
+                let input_obj = json!({ "text": prompt, "voice": voice });
+                Ok(Operation::new(
+                    "services/audio/tts/SpeechSynthesizer",
+                    json!({ "model": model, "input": input_obj, "parameters": params }),
+                ))
+            } else {
+                let mut payload = json!({
+                    "text": prompt,
+                    "voice": voice,
+                    "language_type": "Auto"
+                });
+                if let Some(speed) = obj.get("speed") {
+                    payload["rate"] = speed.clone();
+                }
+                if let Some(fmt) = obj["response_format"].as_str() {
+                    payload["format"] = json!(fmt);
+                }
+                Ok(Operation::new(
+                    "services/aigc/multimodal-generation/generation",
+                    json!({
+                        "model": model,
+                        "input": payload
+                    }),
+                ))
             }
-            Ok(Operation::new(
-                "services/aigc/multimodal-generation/generation",
-                json!({
-                    "model": model,
-                    "input": payload
-                }),
-            ))
         }
         _ => {
             let _ = field;

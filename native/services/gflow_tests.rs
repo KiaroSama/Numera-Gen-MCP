@@ -268,12 +268,13 @@ fn build_media_args_and_missing_run_media_cover_branches() {
         ("nano3", "text-to-image", "nano3"),
         ("veo-3.1-low-priority", "text-to-video", "veo-lite-lp"),
         ("omni-1.2-flash", "text-to-video", "omni-1.2-flash"),
-        ("veo-3.1-fast", "text-to-video", "veo-lite"),
+        ("veo-lite", "text-to-video", "veo-lite"),
     ] {
         let built = build_media_args(id, mode, "prompt", out, None).unwrap();
         assert!(built.contains(&expected.to_owned()), "{id} -> {built:?}");
     }
-    // Reject unmapped model IDs instead of silent fallback.
+    // Reject retired or unmapped model IDs instead of silent fallback.
+    assert!(build_media_args("veo-3.1-fast", "text-to-video", "wave", out, None).is_err());
     assert!(build_media_args("imagen-4", "text-to-image", "cat", out, None).is_err());
     assert!(build_media_args("nano-pro", "text-to-image", "cat", out, None).is_err());
     assert!(build_media_args("veo-3.1-quality", "text-to-video", "cat", out, None).is_err());
@@ -324,7 +325,7 @@ fn build_media_args_and_missing_run_media_cover_branches() {
     );
     assert!(
         build_media_args_with_refs(
-            "veo-3.1-fast",
+            "veo-lite",
             "image-to-video",
             "pan",
             out,
@@ -335,8 +336,26 @@ fn build_media_args_and_missing_run_media_cover_branches() {
         )
         .is_err()
     );
+    let three_refs = vec![
+        Path::new("r1.png").to_path_buf(),
+        Path::new("r2.png").to_path_buf(),
+        Path::new("r3.png").to_path_buf(),
+    ];
+    assert!(
+        build_media_args_with_refs(
+            "veo-lite",
+            "image-to-video",
+            "pan",
+            out,
+            None,
+            None,
+            None,
+            &three_refs
+        )
+        .is_err()
+    );
 
-    let v1 = build_media_args("veo-3.1-fast", "text-to-video", "wave", out, None).unwrap();
+    let v1 = build_media_args("veo-lite", "text-to-video", "wave", out, None).unwrap();
     assert_eq!(v1[0..2], ["video", "t2v"]);
     assert!(v1.contains(&"veo-lite".to_owned()));
     for bad in [
@@ -345,7 +364,7 @@ fn build_media_args_and_missing_run_media_cover_branches() {
         Some("4:3"),
         Some("12345678901234567:9"),
     ] {
-        assert!(build_media_args("veo-3.1-fast", "text-to-video", "cat", out, bad).is_err());
+        assert!(build_media_args("veo-lite", "text-to-video", "cat", out, bad).is_err());
     }
     assert!(build_media_args("nano-banana-2", "text-to-image", "cat", out, Some("bad")).is_err());
     assert!(

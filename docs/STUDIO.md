@@ -41,14 +41,14 @@ system browser window.
   logs, receipts, and tool responses.
 - Downloads verify SHA-256 against the saved job receipt before serving bytes.
 
-## `2.7.0` OmniRoute-parity workspace
+## `2.8.0` OmniRoute-parity workspace
 
 - **Typography, layout & collapsible rail:** four local variable WOFF2 fonts (`Inter`,
   `Vazirmatn`, `Instrument Sans`, and `JetBrains Mono`) load offline from `native/studio/font.css`
   (notices under `docs/licenses/fonts/`). The desktop sidebar (`#rail-toggle`) collapses between
   `240px` and `64px` with `localStorage` persistence and hover/focus tooltips, paired with a `60px`
   sticky header, `360px` Create controls column, `dir="auto"` prompt inputs, and a pinned
-  bottom-left `Numera Gen` / `v2.7.0` footer.
+  bottom-left `Numera Gen` / `v2.8.0` footer.
 - **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 45 connectable providers
   sorted A–Z with manifest-tracked icons ([PROVIDER-ICONS.md](PROVIDER-ICONS.md)), paired
   `midjourney-dark.svg` / `midjourney-light.svg` marks, a neutral `generic.svg` fallback,
