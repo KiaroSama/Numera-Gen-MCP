@@ -598,6 +598,12 @@ pub fn validate_provider(connection: &Compat) -> Result<()> {
             .ok_or_else(|| invalid("Check the model ID."))?;
         let row = catalog::get()?.model(provider, id)?;
         let declaration = &connection["modelOverrides"][id];
+        if provider == "replicate"
+            && row.engine == "catalog"
+            && super::replicate::legacy(row, declaration)?
+        {
+            continue;
+        }
         let modes = declaration["modes"]
             .as_array()
             .filter(|v| !v.is_empty())

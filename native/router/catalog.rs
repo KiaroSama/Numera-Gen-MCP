@@ -135,7 +135,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "deep-image" | "uncensored-image" | "hf-image" | "civitai" | "venice-image"
         | "vertex-imagen" => mode == "text-to-image",
         "venice-edit" | "venice-upscale" => mode == "image-to-image",
-        "replicate" => is_img || is_vid || is_aud || is_3d,
+        "replicate" => is_img || is_vid || is_aud || is_3d || mode == "audio-to-video",
         "kling" | "veo" | "grok-video" | "venice-video" | "relay-video" | "surplus-video"
         | "runway" | "firefly-video" => {
             matches!(mode, "text-to-video" | "image-to-video")
@@ -148,7 +148,8 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "kling-draft" | "grok-edit" => mode == "video-to-video",
         "pixai-video" => mode == "image-to-video",
         "deep-video" => matches!(mode, "text-to-video" | "image-to-video"),
-        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech" | "gemini-music"
+        "gemini-music" => is_aud,
+        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech"
         | "together-speech" | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech"
         | "surplus-speech" | "grok-speech" | "deep-speech" | "eleven" | "stable-audio"
         | "venice-music" | "surplus-music" => mode == "text-to-audio",
@@ -427,10 +428,10 @@ impl Catalog {
             .filter(|m| {
                 mode.is_none_or(|kind| m.modes.iter().any(|v| v == kind))
                     && (!available_only
-                        || matches!(
-                            m.availability(),
-                            "api" | "cookie" | "local_workflow" | "gflow"
-                        ))
+                        || match mode {
+                            Some(kind) => m.require(kind).is_ok(),
+                            None => m.modes.iter().any(|kind| m.require(kind).is_ok()),
+                        })
             })
             .collect();
         match sort {
@@ -628,6 +629,71 @@ mod tests {
                     );
                     item.require(mode)?;
                 }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn available_only_requires_the_selected_mode() -> Result<()> {
+        let mut cat = Catalog::load()?;
+        let id = "gemini-nano-banana-3";
+        let item = cat.models.get_mut("google").unwrap().get_mut(id).unwrap();
+        item.modes.push("text-to-video".to_owned());
+        assert_eq!(item.availability(), "api");
+        let visible = cat.list(&json!({
+            "provider": "google", "model": id, "mode": "text-to-video"
+        }))?;
+        assert_eq!(visible["total"], 1);
+        let available = cat.list(&json!({
+            "provider": "google", "model": id, "mode": "text-to-video",
+            "available_only": true
+        }))?;
+        assert_eq!(available["total"], 0);
+        let image = cat.list(&json!({
+            "provider": "google", "model": id, "mode": "text-to-image",
+            "available_only": true
+        }))?;
+        assert_eq!(image["total"], 1);
+        Ok(())
+    }
+
+    #[test]
+    fn route_report_matches_runtime_dispositions() -> Result<()> {
+        let cat = get()?;
+        let report: Value = serde_json::from_str(include_str!(
+            "../../docs/testing/route-coverage-report.json"
+        ))
+        .expect("valid route coverage report");
+        let rows = report["routes"].as_array().expect("route rows");
+        assert_eq!(rows.len(), cat.all().count());
+        assert_eq!(report["route_count"], json!(rows.len()));
+        assert_eq!(report["provider_count"], json!(cat.providers.len()));
+        let mut seen = BTreeSet::new();
+        let mut totals = BTreeMap::<&str, usize>::new();
+        let mut per_provider = BTreeMap::<(&str, &str), usize>::new();
+        for row in rows {
+            let provider = row["provider"].as_str().expect("provider ID");
+            let id = row["id"].as_str().expect("model ID");
+            assert!(seen.insert((provider, id)), "duplicate route {provider}/{id}");
+            let model = cat.model(provider, id)?;
+            let disposition = match model.availability() {
+                "unavailable" => "offline",
+                other => other,
+            };
+            assert_eq!(row["disposition"], disposition, "{provider}/{id}");
+            *totals.entry(disposition).or_default() += 1;
+            *per_provider.entry((provider, disposition)).or_default() += 1;
+        }
+        assert_eq!(report["summary"], json!(totals));
+        for provider in &cat.providers {
+            let id = provider.id.as_str();
+            let summary = &report["providers"][id];
+            assert_eq!(summary["total"], json!(cat.group(id).count()));
+            for status in ["api", "needs_contract", "offline", "cookie", "gflow",
+                "website", "local_workflow"] {
+                let expected = per_provider.get(&(id, status)).copied().unwrap_or(0);
+                assert_eq!(summary[status], json!(expected), "{id}/{status}");
             }
         }
         Ok(())

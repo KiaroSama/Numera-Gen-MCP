@@ -105,105 +105,14 @@ fn round6(v: f64) -> f64 {
     }
 }
 
-/// Published baseline USD per output when catalog `limits.unit_usd` is absent.
-fn fallback_unit_usd(model_id: &str, params: &Value) -> Option<(f64, &'static str)> {
-    let m = model_id.to_ascii_lowercase();
-    let quality = params["quality"].as_str().unwrap_or("medium");
-    let resolution = params["resolution"]
-        .as_str()
-        .or_else(|| params["size"].as_str())
-        .unwrap_or("1024x1024")
-        .to_ascii_lowercase();
-    let high_res = resolution.contains("2k")
-        || resolution.contains("4k")
-        || resolution.contains("8k")
-        || resolution.contains("2048")
-        || resolution.contains("1536")
-        || resolution.contains("1792");
-    let res_mult = if resolution.contains("8k") {
-        2.5
-    } else if resolution.contains("4k") {
-        1.8
-    } else if resolution.contains("2k") || resolution.contains("2048") {
-        1.35
-    } else {
-        1.0
+/// Explicit per-route rates in USD per million tokens; never infer from a model name.
+fn token_rates(model: Option<&Model>, model_id: &str) -> Option<(f64, f64, f64)> {
+    let model = model.filter(|m| m.id == model_id)?;
+    let rates = &model.limits["token_rates_usd"];
+    let rate = |key: &str| {
+        rates[key].as_f64().filter(|v| v.is_finite() && *v >= 0.0)
     };
-    let duration = params["duration"]
-        .as_f64()
-        .or_else(|| params["duration_seconds"].as_f64())
-        .unwrap_or(5.0)
-        .clamp(1.0, 120.0);
-
-    if m.contains("gpt-image") {
-        let base = match quality {
-            "low" => 0.011,
-            "high" => {
-                if high_res {
-                    0.25
-                } else {
-                    0.167
-                }
-            }
-            _ => {
-                if high_res {
-                    0.063
-                } else {
-                    0.042
-                }
-            }
-        };
-        Some((base, "openai_image_tier"))
-    } else if m.contains("gpt-6") || m.contains("sol") || m.contains("flare") {
-        Some((0.042 * res_mult, "openai_image_tier"))
-    } else if m.contains("dall-e-3") {
-        let base = match (quality == "hd", high_res) {
-            (true, true) => 0.12,
-            (true, false) => 0.08,
-            (false, true) => 0.08,
-            (false, false) => 0.04,
-        };
-        Some((base, "openai_dalle3_tier"))
-    } else if m.contains("veo")
-        || m.contains("kling")
-        || m.contains("runway")
-        || m.contains("gen-4")
-    {
-        Some((0.10 * duration, "video_per_second_est"))
-    } else if m.contains("mmaudio") || m.contains("music") || m.contains("eleven") {
-        Some((0.02 * (duration / 5.0).max(1.0), "audio_estimate"))
-    } else if m.contains("meshy") || m.contains("tripo") || m.contains("3d") {
-        Some((0.20, "3d_estimate"))
-    } else if m.contains("seedream") {
-        Some((0.03 * res_mult, "seedream_estimate"))
-    } else if m.contains("nano-banana") || m.contains("gemini") && m.contains("image") {
-        Some((0.039 * res_mult, "gemini_image_estimate"))
-    } else if m.contains("flux-2-pro") || m.contains("flux/pro") || m.contains("flux-pro") {
-        Some((0.05 * res_mult, "flux_pro_estimate"))
-    } else if m.contains("flux/dev") || m.contains("flux-dev") {
-        Some((0.025 * res_mult, "flux_dev_estimate"))
-    } else if m.contains("flux/schnell") || m.contains("schnell") {
-        Some((0.003 * res_mult, "flux_schnell_estimate"))
-    } else if m.contains("ideogram") {
-        Some((0.04 * res_mult, "ideogram_estimate"))
-    } else {
-        None
-    }
-}
-
-/// Token rates (USD per 1M tokens) for OpenAI / Gemini usage objects when cost isn't reported directly.
-fn token_rates(model_id: &str) -> (f64, f64, f64) {
-    let m = model_id.to_ascii_lowercase();
-    if m.contains("gpt-image") {
-        // (text_in $/1M, image_in $/1M, image_out $/1M)
-        (5.0, 10.0, 40.0)
-    } else if m.contains("gemini") && m.contains("flash") {
-        (0.30, 0.30, 30.0)
-    } else if m.contains("gemini") {
-        (1.25, 1.25, 30.0)
-    } else {
-        (5.0, 10.0, 40.0)
-    }
+    Some((rate("input_text")?, rate("input_image")?, rate("output_image")?))
 }
 
 pub fn infer_provider(conn_provider: &str, adapter: &str, _model_id: &str) -> String {
@@ -214,13 +123,16 @@ pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> C
     let count = params["n"]
         .as_u64()
         .or_else(|| params["num_images"].as_u64())
+        .or_else(|| params["number_of_images"].as_u64())
         .or_else(|| params["variants"].as_u64())
         .or_else(|| params["batchSize"].as_u64())
         .or_else(|| params["n_samples"].as_u64())
         .or_else(|| params["num_outputs"].as_u64())
         .unwrap_or(1)
         .max(1) as f64;
-    if let Some(unit) = model.and_then(|m| m.limits["unit_usd"].as_f64())
+    if let Some(unit) = model
+        .filter(|m| m.id == model_id)
+        .and_then(|m| m.limits["unit_usd"].as_f64())
         && unit.is_finite()
         && unit >= 0.0
     {
@@ -228,13 +140,6 @@ pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> C
             estimated_usd: Some(round6(unit * count)),
             source: "catalog_unit_usd".to_owned(),
             breakdown: format!("${unit:.4} × {count:.0} output(s)"),
-        };
-    }
-    if let Some((unit, source)) = fallback_unit_usd(model_id, params) {
-        return CostEstimate {
-            estimated_usd: Some(round6(unit * count)),
-            source: source.to_owned(),
-            breakdown: format!("~${unit:.4} × {count:.0} output(s)"),
         };
     }
     CostEstimate {
@@ -275,28 +180,20 @@ pub fn resolve_actual_cost(
             output_tokens,
         };
     }
-    // 2. Token-based calculation (OpenAI Images / Responses / Gemini)
-    if let Some(u) = usage {
-        let (text_in_rate, img_in_rate, img_out_rate) = token_rates(model_id);
-        let text_in = u["input_tokens_details"]["text_tokens"].as_u64();
-        let img_in = u["input_tokens_details"]["image_tokens"].as_u64();
-        let img_out = u["output_tokens_details"]["image_tokens"].as_u64();
-        if text_in.is_some() || img_in.is_some() || img_out.is_some() {
-            let total = (text_in.unwrap_or(0) as f64 * text_in_rate
-                + img_in.unwrap_or(0) as f64 * img_in_rate
-                + img_out.unwrap_or(0) as f64 * img_out_rate)
-                / 1_000_000.0;
-            return CostRecord {
-                cost_usd: Some(round6(total)),
-                source: "token_pricing".to_owned(),
-                input_tokens,
-                output_tokens,
-            };
-        }
-        if let (Some(in_t), Some(out_t)) = (input_tokens, output_tokens)
-            && (in_t > 0 || out_t > 0)
-        {
-            let total = (in_t as f64 * text_in_rate + out_t as f64 * img_out_rate) / 1_000_000.0;
+    // Apply only explicit per-route rates to a complete, typed image-token breakdown.
+    if let Some(u) = usage
+        && let Some((text_in_rate, img_in_rate, img_out_rate)) = token_rates(model, model_id)
+        && let (Some(text_in), Some(img_in), Some(img_out)) = (
+            u["input_tokens_details"]["text_tokens"].as_u64(),
+            u["input_tokens_details"]["image_tokens"].as_u64(),
+            u["output_tokens_details"]["image_tokens"].as_u64(),
+        )
+    {
+        let total = (text_in as f64 * text_in_rate
+            + img_in as f64 * img_in_rate
+            + img_out as f64 * img_out_rate)
+            / 1_000_000.0;
+        if total.is_finite() {
             return CostRecord {
                 cost_usd: Some(round6(total)),
                 source: "token_pricing".to_owned(),
@@ -305,10 +202,14 @@ pub fn resolve_actual_cost(
             };
         }
     }
-    // 3. Fallback model unit estimate scaled by actual outputs
+    // Only completed outputs can support an output-count estimate.
     let mut scaled_params = params.clone();
-    scaled_params["n"] = json!(outputs_count.max(1));
-    let est = estimate_cost(model, model_id, &scaled_params);
+    scaled_params["n"] = json!(outputs_count);
+    let est = if outputs_count == 0 {
+        estimate_cost(None, model_id, &scaled_params)
+    } else {
+        estimate_cost(model, model_id, &scaled_params)
+    };
     CostRecord {
         cost_usd: est.estimated_usd,
         source: if est.estimated_usd.is_some() {
@@ -321,6 +222,7 @@ pub fn resolve_actual_cost(
     }
 }
 
+/// Search-only helper for discovery. Billing and capabilities require the serving provider.
 pub fn lookup_catalog_model(model_id: &str) -> Option<&'static Model> {
     catalog::get().ok()?.find_any(model_id)
 }
@@ -552,7 +454,7 @@ pub fn check_budget_opt(
     if daily_lim.is_none() && monthly_lim.is_none() {
         return Ok(None);
     }
-    let Some(est_usd) = est_usd else {
+    let Some(est_usd) = est_usd.filter(|v| v.is_finite() && *v >= 0.0) else {
         let msg = "No published price estimate exists for this model, so spending cap cannot be verified.";
         if enforce {
             return Err(NumeraError::new("budget_exceeded", msg));

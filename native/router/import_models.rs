@@ -141,6 +141,7 @@ pub fn classify_modality(id: &str) -> &'static str {
         "audio"
     } else if [
         "qwen-image",
+        "photon",
         "wan2.1-t2i",
         "wan2.2-t2i",
         "wan2.5-t2i",
@@ -227,20 +228,8 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
                 } else {
                     None
                 }
-            })
-            .or_else(|| {
-                entry["supportedGenerationMethods"]
-                    .as_array()
-                    .and_then(|arr| {
-                        if arr.iter().any(|v| v == "predictLongRunning") {
-                            Some("video")
-                        } else if arr.iter().any(|v| v == "predict") {
-                            Some("image")
-                        } else {
-                            None
-                        }
-                    })
             });
+        // Method names alone do not establish output modality.
         let modality = meta_modality.unwrap_or_else(|| classify_modality(id));
         let is_media = modality != "other";
         out.push(DiscoveredModel {
@@ -420,6 +409,8 @@ mod tests {
         assert_eq!(classify_modality("tencent/hunyuan-3d-3.6"), "3d");
         assert_eq!(classify_modality("alibaba/wan-2.6-image"), "image");
         assert_eq!(classify_modality("minimax"), "other");
+        assert_eq!(classify_modality("luma/photon-1"), "image");
+        assert_eq!(classify_modality("luma/ray-2"), "video");
         assert!(parse_model_list(&json!({})).is_empty());
         let alt = parse_model_list(
             &json!({"models": ["flux-dev", "", "x".repeat(301), {"name": "models/kling-v2", "display_name": "Kling"}]}),
@@ -448,8 +439,8 @@ mod tests {
         assert_eq!(by_id("m-3d"), "3d");
         assert_eq!(by_id("m-img"), "image");
         assert_eq!(by_id("m-txt"), "other");
-        assert_eq!(by_id("m-lro"), "video");
-        assert_eq!(by_id("m-pred"), "image");
+        assert_eq!(by_id("m-lro"), "other");
+        assert_eq!(by_id("m-pred"), "other");
         assert_eq!(by_id("m-gen"), "other");
         assert_eq!(by_id("m-empty-mod"), "other");
     }

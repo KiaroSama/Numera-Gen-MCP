@@ -60,11 +60,11 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
             &json!({ "num_images": 3 })
         )
         .source,
-        "flux_dev_estimate"
+        "unknown"
     );
     assert_eq!(
         estimate_cost(None, "fal-ai/flux/schnell", &json!({ "num_outputs": 2 })).estimated_usd,
-        Some(0.006)
+        None
     );
 
     assert_eq!(
@@ -87,7 +87,7 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
             1,
         )
         .source,
-        "token_pricing"
+        "unknown"
     );
     assert_eq!(
         resolve_actual_cost(
@@ -98,7 +98,7 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
             1,
         )
         .source,
-        "token_pricing"
+        "unknown"
     );
     assert_eq!(
         resolve_actual_cost(
@@ -109,7 +109,7 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
             1,
         )
         .source,
-        "unit_estimate"
+        "unknown"
     );
     assert_eq!(
         resolve_actual_cost(
@@ -120,7 +120,7 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
             1,
         )
         .source,
-        "token_pricing"
+        "unknown"
     );
 
     assert!(lookup_catalog_model("completely-unknown-xyz-999").is_none());
@@ -227,6 +227,7 @@ fn usage_inference_estimation_tokens_and_summary_edge_branches() {
                 Receipt::new(cjson!({
                     "request_id": Uuid::new_v4().to_string(),
                     "connection": "openrouter",
+                    "provider": if i % 2 == 0 { "openrouter" } else { "bfl" },
                     "adapter": "openrouter-images",
                     "requested_model": model,
                     "status": "completed",

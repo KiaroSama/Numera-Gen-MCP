@@ -307,33 +307,15 @@ impl Studio {
         let model_id = form.required("model")?;
         let start = std::time::Instant::now();
         let snapshot = self.app.current()?;
-        let conn_name = snapshot.config.value["connections"]
-            .as_object()
-            .and_then(|map| {
-                let matches_provider = |c: &crate::compat::value::Value| {
-                    let inferred = super::icons::infer_provider_id(
-                        c["provider"].as_str().unwrap_or(""),
-                        c["adapter"].as_str().unwrap_or(""),
-                        c["defaultModel"].as_str().unwrap_or(""),
-                    );
-                    c["enabled"] == true
-                        && (c["provider"].as_str() == Some(provider_id)
-                            || inferred == provider_id
-                            || (provider_id == "fal" && c["adapter"] == "fal-queue"))
-                };
-                map.iter()
-                    .find(|(_, c)| {
-                        matches_provider(c)
-                            && crate::error::array(&c["configuredModels"])
-                                .iter()
-                                .any(|m| m["id"].as_str() == Some(model_id))
-                    })
-                    .or_else(|| map.iter().find(|(_, c)| matches_provider(c)))
-                    .map(|(k, _)| k.to_string())
-            });
-        let Some(conn) = conn_name else {
+        let names = super::pages::route_connections(&snapshot.config.value, provider_id, model_id);
+        let conn = match form.opt("connection") {
+            Some(name) => names.into_iter().find(|n| *n == name),
+            None if names.len() == 1 => names.first().copied(),
+            _ => None,
+        };
+        let Some(conn) = conn else {
             let msg = format!(
-                "No enabled connection found for {provider_id}. Add a connection first to test {model_id}."
+                "No enabled connection was selected for {provider_id} / {model_id}. Choose a connection that enables this model."
             );
             return self
                 .provider_detail_with_alert(provider_id, None, None, Some(&msg), true)
@@ -353,10 +335,16 @@ impl Studio {
                     .or_else(|| v["status"].as_str())
                     .unwrap_or("unknown");
                 let reason = v["probe"]["reason"].as_str().unwrap_or("");
-                let warn = matches!(
-                    status,
-                    "failed" | "setup_required" | "blocked" | "unavailable"
-                );
+                let listed = v["probe"]["model_listed"].as_bool();
+                let warn = status != "responded" || listed == Some(false);
+                let status = match (status, listed) {
+                    ("responded", Some(false)) => {
+                        "service responded, model absent from this response"
+                    }
+                    ("responded", Some(true)) => "model listed, generation untested",
+                    ("responded", None) => "service responded, model access unknown",
+                    _ => status,
+                };
                 let text = if reason.is_empty() {
                     format!(
                         "Route test for {model_id} via {conn}: {status} ({elapsed_ms} ms, no credits spent)."

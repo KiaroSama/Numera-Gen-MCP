@@ -488,8 +488,17 @@ function initRailCollapse(): void {
   const nav = qId("rail-nav");
   const mobileMq = window.matchMedia("(max-width: 820px)");
   let desktopCollapsed = storageGet(RAIL_STORAGE_KEY) === "collapsed";
-  let savedDesktopGroups: Array<boolean> = [];
-  let savedDesktopFilter = "";
+  const filter = document.querySelector<HTMLInputElement>("#rail-filter");
+  const groups = Array.from(
+    document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
+  );
+  const desktop = { groups: groups.map((g) => g.open), filter: "" };
+  const mobile = { groups: [...desktop.groups], filter: "" };
+  function remember(mobileView: boolean): void {
+    const state = mobileView ? mobile : desktop;
+    state.groups = groups.map((g) => g.open);
+    state.filter = filter?.value ?? "";
+  }
   let focusedTipEl: HTMLElement | null = null;
   const tip = document.createElement("div");
   tip.className = "rail-floating-tip";
@@ -546,17 +555,8 @@ function initRailCollapse(): void {
     );
   }
   const applyViewport = (): void => {
-    const filter = document.querySelector<HTMLInputElement>("#rail-filter");
-    const groups = Array.from(
-      document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
-    );
-    if (mobileMq.matches) {
-      delete document.documentElement.dataset.rail;
-      hideTip();
-      if (filter) {
-        filter.dispatchEvent(new Event("input"));
-      }
-    } else if (desktopCollapsed) {
+    hideTip();
+    if (!mobileMq.matches && desktopCollapsed) {
       groups.forEach((g) => {
         g.open = true;
       });
@@ -566,14 +566,12 @@ function initRailCollapse(): void {
       document.documentElement.dataset.rail = "collapsed";
     } else {
       delete document.documentElement.dataset.rail;
-      hideTip();
-      if (savedDesktopGroups.length === groups.length) {
-        groups.forEach((g, i) => {
-          g.open = savedDesktopGroups[i] ?? true;
-        });
-      }
+      const state = mobileMq.matches ? mobile : desktop;
+      groups.forEach((g, i) => {
+        g.open = state.groups[i] ?? true;
+      });
       if (filter) {
-        filter.value = savedDesktopFilter;
+        filter.value = state.filter;
         filter.dispatchEvent(new Event("input"));
       }
     }
@@ -584,34 +582,18 @@ function initRailCollapse(): void {
       toggle.title = label;
     }
   };
-  const setDesktopCollapsed = (collapsed: boolean): void => {
-    const filter = document.querySelector<HTMLInputElement>("#rail-filter");
-    const groups = Array.from(
-      document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
-    );
-    if (collapsed && !mobileMq.matches) {
-      savedDesktopGroups = groups.map((g) => g.open);
-      savedDesktopFilter = filter?.value ?? "";
+  applyViewport();
+  toggle?.addEventListener("click", () => {
+    if (mobileMq.matches) {
+      return;
     }
-    desktopCollapsed = collapsed;
-    applyViewport();
-  };
-  if (toggle) {
-    if (desktopCollapsed) {
-      const groups = Array.from(
-        document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
-      );
-      savedDesktopGroups = groups.map(() => true);
+    if (!desktopCollapsed) {
+      remember(false);
     }
+    desktopCollapsed = !desktopCollapsed;
     applyViewport();
-    toggle.addEventListener("click", () => {
-      if (!mobileMq.matches) {
-        const next = !desktopCollapsed;
-        setDesktopCollapsed(next);
-        storageSet(RAIL_STORAGE_KEY, next ? "collapsed" : "expanded");
-      }
-    });
-  }
+    storageSet(RAIL_STORAGE_KEY, desktopCollapsed ? "collapsed" : "expanded");
+  });
   if (mobileToggle) {
     const setMobileOpen = (open: boolean): void => {
       if (open) {
@@ -635,7 +617,10 @@ function initRailCollapse(): void {
       }
     });
     mobileMq.addEventListener("change", () => {
-      hideTip();
+      // The DOM still holds the previous viewport's state. Compact mode is temporary.
+      if (!mobileMq.matches || !desktopCollapsed) {
+        remember(!mobileMq.matches);
+      }
       if (!mobileMq.matches && document.documentElement.dataset.mobileNav === "open") {
         setMobileOpen(false);
       }

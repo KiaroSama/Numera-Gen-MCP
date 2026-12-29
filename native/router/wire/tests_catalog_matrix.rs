@@ -127,8 +127,8 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     "grok-edit" => {
                         params["operation"] = json!("edit");
                     }
-                    "qwen-speech" if model.id.starts_with("cosyvoice-v3.5") => {
-                        params["voice"] = json!("longxiaochun");
+                    "qwen-speech" => {
+                        params["voice"] = json!("fixture-voice-id");
                     }
                     "together-speech" => {
                         params["voice"] = json!("af_alloy");
@@ -220,7 +220,9 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         data_url: u.starts_with("data:").then(|| u.to_owned()),
                     });
                 } else if mode.starts_with("audio-to-") {
-                    let u = if use_public || model.engine != "bfl-video" {
+                    let u = if model.engine == "gemini-music" {
+                        "data:audio/wav;base64,UklGRg=="
+                    } else if use_public || model.engine != "bfl-video" {
                         "https://example.invalid/clip.wav"
                     } else {
                         "data:audio/wav;base64,UklGRg=="
@@ -259,6 +261,56 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     });
                 }
 
+                if model.engine == "replicate" {
+                    if super::prompt_rule(Some(model)) == super::PromptRule::Forbidden {
+                        prompt = None;
+                    }
+                    let mut add = |kind, role: &str, u: &str| {
+                        refs.push(make_ref(kind, role, u));
+                        req_refs.push(crate::services::media_request::Reference {
+                            kind,
+                            role: role.into(),
+                            path: None,
+                            output_id: None,
+                            url: Some(u.into()),
+                            data_url: None,
+                        });
+                    };
+                    match model.id.as_str() {
+                        "bria/eraser" | "bria/genfill" => {
+                            add(Kind::Image, "mask", "https://example.invalid/mask.png");
+                            if model.id == "bria/genfill" {
+                                params["negative_prompt"] = json!("blur");
+                            }
+                        }
+                        "bria/video-erase-object" => {
+                            add(Kind::Video, "video", "https://example.invalid/mask.mp4")
+                        }
+                        "prunaai/p-video-replace"
+                        | "prunaai/p-video-2-pro-replace"
+                        | "prunaai/p-video-animate"
+                        | "prunaai/p-image-try-on" => {
+                            add(Kind::Image, "image", "https://example.invalid/src.png")
+                        }
+                        "heygen/avatar-6"
+                        | "heygen/avatar-6-turbo"
+                        | "bytedance/omni-human-1.5"
+                        | "prunaai/p-video-avatar"
+                        | "prunaai/p-video-2-pro-avatar"
+                        | "lightricks/audio-to-video"
+                            if mode == "image-to-video" =>
+                        {
+                            add(Kind::Audio, "audio", "https://example.invalid/sound.wav")
+                        }
+                        "minimax/music-1.5" | "minimax/music-2.5" => {
+                            params["lyrics"] = json!("Offline fixture")
+                        }
+                        "prunaai/p-image-edit-lora" => {
+                            params["lora_weights"] = json!("huggingface.co/example/fixture")
+                        }
+                        _ => {}
+                    }
+                }
                 let req = Request {
                     model: Some(model.id.clone()),
                     connection: Some("test".into()),
@@ -345,6 +397,43 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
         .prepare()
     };
 
+    let tts = run(
+        "minimax/speech-2.8-turbo",
+        "text-to-audio",
+        Some("test"),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(tts.data["input"], json!({"text":"test"}));
+    let source = std::slice::from_ref(&img_a);
+    let nano = run(
+        "google/nano-banana-3",
+        "image-to-image",
+        Some("edit"),
+        source,
+    )
+    .unwrap();
+    assert_eq!(
+        nano.data["input"],
+        json!({"prompt":"edit","image_input":[PNG_1X1]})
+    );
+    let gpt = run("openai/gpt-image-2", "image-to-image", Some("edit"), source).unwrap();
+    assert_eq!(gpt.data["input"]["input_images"], json!([PNG_1X1]));
+    let ide = "ideogram-ai/ideogram-4-6-precise-edit";
+    let mut guides = vec![img_a.clone(), make_ref(Kind::Image, "mask", PNG_1X1)];
+    guides.extend(vec![img_b.clone(); 3]);
+    let edit = run(ide, "image-to-image", Some("edit"), &guides).unwrap();
+    assert_eq!(
+        edit.data["input"]["reference_images"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(edit.data["input"]["mask"], PNG_1X1);
+    guides.push(img_b.clone());
+    assert!(run(ide, "image-to-image", Some("edit"), &guides).is_err());
+    assert!(run("prunaai/p-video-avatar", "image-to-video", None, source).is_err());
     let pe = run(
         "prunaai/p-image-edit",
         "image-to-image",
@@ -357,11 +446,20 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let tr = run(
         "flux-kontext-apps/text-removal",
         "image-to-image",
-        Some("remove text"),
+        None,
         std::slice::from_ref(&img_a),
     )
     .unwrap();
-    assert_eq!(tr.data["input"]["input_image"], PNG_1X1);
+    assert_eq!(tr.data["input"], json!({"input_image":PNG_1X1}));
+    assert!(
+        run(
+            "flux-kontext-apps/text-removal",
+            "image-to-image",
+            Some("unsupported"),
+            source
+        )
+        .is_err()
+    );
 
     let hy_t = run("tencent/hunyuan-3d-3.6", "text-to-3d", Some("chair"), &[]).unwrap();
     assert_eq!(hy_t.data["input"]["prompt"], "chair");
@@ -397,7 +495,7 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let ri = run(
         "flux-kontext-apps/restore-image",
         "image-to-image",
-        Some("restore"),
+        None,
         std::slice::from_ref(&img_a),
     )
     .unwrap();

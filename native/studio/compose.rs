@@ -77,7 +77,15 @@ fn form_sources(model: Option<&Model>, active_tab: &str, q: &Form) -> Html {
     if is_pure_text_audio {
         return html! {};
     }
-    let frames = model.is_some_and(|m| m.modes.iter().any(|v| v == "image-to-video"));
+    if model
+        .is_some_and(|m| m.engine == "replicate" && m.modes.iter().all(|v| v.starts_with("text-")))
+    {
+        return html! {};
+    }
+    let frames = model.is_some_and(|m| {
+        m.modes.iter().any(|v| v == "image-to-video")
+            && (m.engine != "replicate" || m.limits["bindings"]["last_frame"].is_string())
+    });
     html! {
         details open[public||q.opt("source_id").is_some()]{
             summary{"Source media & references"}
@@ -206,24 +214,16 @@ impl Studio {
                 format!("{pname} · {cid}")
             }
         };
-        let mut est_params = serde_json::Map::new();
-        for key in ["n", "num_images", "variants", "batchSize", "num_outputs"] {
-            if let Ok(v) = q.get(&format!("p.{key}")).parse::<u64>() {
-                est_params.insert(key.to_owned(), json!(v));
-            }
-        }
-        if let Ok(d) = q.get("p.duration").parse::<f64>()
-            && d.is_finite()
-            && d > 0.0
-        {
-            est_params.insert("duration".to_owned(), json!(d));
-        }
-        for key in ["quality", "resolution", "size"] {
-            if let Some(v) = q.opt(&format!("p.{key}")) {
-                est_params.insert(key.to_owned(), json!(v));
-            }
-        }
-        let est = usage::estimate_cost(row, selected, &serde_json::Value::Object(est_params));
+        let est = controls_from_form(q, row)
+            .and_then(|params| {
+                crate::services::media_request::merge_parameters(c, selected, &params)
+            })
+            .map(|params| usage::estimate_cost(row, selected, &params))
+            .unwrap_or_else(|_| usage::CostEstimate {
+                estimated_usd: None,
+                source: "Check model parameters".into(),
+                breakdown: "Fix invalid controls before estimating the cost.".into(),
+            });
         let all = self.call("list_outputs", json!({"limit":1})).await?;
         let latest = rows(&all, "outputs").first();
         let tab_links = [
@@ -362,7 +362,7 @@ impl Studio {
                                 }
                                 p.warnbox id="create-prompt-error" role="alert" hidden { "Enter a prompt before reviewing your request." }
                             } @else {
-                                p.hint { "Upscaling does not use a main prompt. Use enhancePrompt below if you want guided enhancement." }
+                                p.hint { "This operation uses source media without a main prompt." }
                             }
                             (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
                             (full_controls(row, active_tab, q))
@@ -410,10 +410,38 @@ impl Studio {
     }
 }
 
+fn controls_from_form(form: &Form, row: Option<&Model>) -> Result<Value> {
+    let mut parameters = form.parse("parameters", json!({}))?;
+    if !parameters.is_object() {
+        return Err(invalid("Supply model parameters as a JSON object."));
+    }
+    for (field, value) in &form.fields {
+        if let Some(key) = field.strip_prefix("p.")
+            && !value.trim().is_empty()
+        {
+            if parameters.get(key).is_some() {
+                return Err(invalid(
+                    "Use either the named control or JSON for each option.",
+                ));
+            }
+            parameters[key] = parse_control(row, key, value.trim())?;
+        }
+    }
+    if row.is_some_and(|m| m.provider == "novelai") {
+        parameters["human_confirmed"] = json!(true);
+    }
+    Ok(parameters)
+}
+
 fn parse_control(model: Option<&Model>, key: &str, s: &str) -> Result<Value> {
     let kind = model
         .and_then(|m| m.limits["parameters"][key]["type"].as_str())
         .unwrap_or("");
+    if model.is_some_and(|m| m.engine == "replicate")
+        && matches!(kind, "number" | "integer" | "boolean")
+    {
+        return serde_json::from_str(s).map_err(|_| invalid("Check the number or boolean value."));
+    }
     if kind == "string"
         || matches!(
             key,
@@ -427,6 +455,7 @@ fn parse_control(model: Option<&Model>, key: &str, s: &str) -> Result<Value> {
                 | "user"
                 | "negative_prompt"
                 | "negativePrompts"
+                | "negativePrompt"
                 | "instructions"
                 | "lyrics"
                 | "lyrics_prompt"
@@ -465,25 +494,7 @@ impl Studio {
         let model = form.required("model")?.to_owned();
         let (_, c) = cfg.select(Some(&name))?;
         let row = model_row(&c, &model);
-        let mut parameters = form.parse("parameters", json!({}))?;
-        if !parameters.is_object() {
-            return Err(invalid("Supply model parameters as a JSON object."));
-        }
-        for (field, value) in &form.fields {
-            if let Some(key) = field.strip_prefix("p.")
-                && !value.trim().is_empty()
-            {
-                if parameters.get(key).is_some() {
-                    return Err(invalid(
-                        "Use either the named control or JSON for each option.",
-                    ));
-                }
-                parameters[key] = parse_control(row, key, value.trim())?;
-            }
-        }
-        if row.is_some_and(|m| m.provider == "novelai") {
-            parameters["human_confirmed"] = json!(true);
-        }
+        let parameters = controls_from_form(form, row)?;
         let mut refs = std::mem::take(&mut form.files);
         if let Some(id) = form.opt("source_id") {
             let (meta, _) = self.app.original_media(id)?;
@@ -521,7 +532,7 @@ impl Studio {
         let parsed =
             Request::parse_with_limits(Compat::from_serde(&draft)?, c["adapter"] == "generator")?;
         let effective = crate::services::media_request::effective_parameters(&c, &model, &parsed)?;
-        let est = usage::estimate_cost(row, &model, &parameters);
+        let est = usage::estimate_cost(row, &model, &effective);
         let mut operation = "generate_media";
         if c["adapter"] == "generator" {
             let route = crate::services::provider::lookup(&c, &model)?;

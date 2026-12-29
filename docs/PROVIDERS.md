@@ -1,11 +1,41 @@
 # Provider Profiles and Limits
 
-Numera Gen `2.9.0` ships **45 connectable provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `2.9.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`853` API, `786` discovery-only `needs_contract`, `19` offline/retired,
-`6` `gflow`, `3` cookie/web, `2` local workflow).
-Every card in Studio has a working auth route (API key, browser Cookie session, OAuth, or local
-ComfyUI). There is no dead placeholder card and no chatbots catalog.
+per-route breakdown (`850` API, `788` discovery-only `needs_contract`, `19` offline/retired,
+`6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
+34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
+are discovery-only profiles. A model with the same name on another provider has its own
+contract and access rules. Check availability on the selected connection before submission.
+
+## Replicate prediction inputs
+
+For a model ID such as `minimax/speech-2.8-turbo`, consult its
+[model schema](https://replicate.com/minimax/speech-2.8-turbo/api/schema).
+Substitute the exact owner and model slug in that URL for each prediction. The catalog records
+a supported subset of the schema. `limits.parameters` lists scalar controls and their types,
+bounds and choices. `limits.bindings` assigns prompt and file roles to wire fields.
+A trailing `[]` means the field stays an array even with one file. Source files must come
+through the reference pipeline. Do not supply credentials or file fields as scalar parameters.
+
+- Use `image-to-image` with a source and no prompt for [text removal](https://replicate.com/flux-kontext-apps/text-removal/api/schema)
+  and [restoration](https://replicate.com/flux-kontext-apps/restore-image/api/schema).
+- For [Ideogram Precise Edit](https://replicate.com/ideogram-ai/ideogram-4-6-precise-edit/api/schema)
+  supply an image, a prompt and an optional mask. Mark guide images with the `reference` role.
+  Use up to four guides, or three when a mask is present.
+- Supply one image and one video for [Kling motion control](https://replicate.com/kwaivgi/kling-v3-motion-control/api/schema).
+  Supply one image and one audio track for [HeyGen Avatar 6](https://replicate.com/heygen/avatar-6/api/schema).
+- Use the script field for MiniMax speech. Numera sends `text` and accepts `audio_format`.
+  For the Pruna video avatars, choose speech audio or `voice_script`.
+- [MiniMax voice cloning](https://replicate.com/minimax/voice-cloning/api/schema) returns structured voice data.
+  Recraft 20B SVG and Vectorize need vector output support. These three models remain
+  discoverable while submission is disabled. Existing generated 2.9 declarations are recognized
+  on load. The application leaves the original configuration file unchanged.
+- A listed model or a successful read-only probe does not establish generation access.
+  The offline dispatch matrix checks request preparation. Actual permissions, quotas, billing,
+  model-specific cross-field constraints and downloadable results still depend on the service.
+
+## Other media engines
 
 Audio, music, image, and multi-modal wire engines: `gemini-speech` (wraps explicit `audio/pcm` or
 `audio/l16` 24 kHz 16-bit LE mono PCM in a 44-byte RIFF `WAVE` header), `gemini-music` (Lyria on

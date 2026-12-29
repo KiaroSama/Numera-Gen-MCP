@@ -52,8 +52,12 @@ system browser window.
   `studio.js`, `logo.png`) send `ETag` and `Cache-Control: private, max-age=3600, immutable` with
   `304 Not Modified` support so provider switching stays immediate.
 - **In-dropdown searchable pickers & Google Flow (`gflow-cli v0.124.0`):** Create embeds search
-  inputs inside the Connection and Model dropdown popovers with keyboard navigation, clear buttons,
-  and submit blocking on zero matches. `GET /providers/flow` reads a 60-second background cache
+  inputs inside the Connection and Model dropdowns. Typing filters the list and blocks submission
+  while the current selection is absent. Use the arrow keys and Enter or click a result to apply it.
+  Escape cancels the search and returns focus to the picker. Without JavaScript, both native selects
+  remain usable. The mobile and desktop menus remember separate filters and expanded groups while
+  resizing the same page. Collapsing the desktop rail temporarily shows every group.
+  `GET /providers/flow` reads a 60-second background cache
   without blocking Tokio workers; Check status, Install, and Update run asynchronously with bounded
   timeouts and report the latest release tag and busy button labels.
 - **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 45 connectable providers

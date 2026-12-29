@@ -1,6 +1,11 @@
 //! Per-model Replicate prediction request builders with strict reference-role validation.
-use super::{Input, Operation, invalid};
+use super::{Input, Operation, PromptRule, invalid};
+use crate::router::catalog::Model;
+
+#[path = "replicate_contract.rs"]
+mod contract;
 use crate::{error::Result, media::Kind};
+pub(super) use contract::{prediction, prompt_rule};
 use serde_json::{Value, json};
 
 pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
@@ -44,12 +49,14 @@ pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
         body["prompt"] = json!(input.prompt()?);
         let mut base: Option<&str> = None;
         let mut mask: Option<&str> = None;
+        let mut references = Vec::new();
         for r in input.refs {
             if r.kind != Kind::Image {
                 return Err(invalid("Ideogram Precise Edit accepts image inputs only."));
             }
             match r.role.as_str() {
-                "image" | "base" | "reference" if base.is_none() => base = Some(&r.url),
+                "image" | "base" if base.is_none() => base = Some(&r.url),
+                "reference" => references.push(&r.url),
                 "mask" if mask.is_none() => mask = Some(&r.url),
                 _ => {
                     return Err(invalid(
@@ -61,6 +68,14 @@ pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
         let img =
             base.ok_or_else(|| invalid("Ideogram Precise Edit requires a base source image."))?;
         body["image"] = json!(img);
+        if references.len() + usize::from(mask.is_some()) > 4 {
+            return Err(invalid(
+                "Use up to four guide images, or three with a mask.",
+            ));
+        }
+        if !references.is_empty() {
+            body["reference_images"] = json!(references);
+        }
         if let Some(m) = mask {
             body["mask"] = json!(m);
         }
@@ -70,25 +85,13 @@ pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
         ));
     }
 
-    if id == "flux-kontext-apps/restore-image" {
-        if let Some(text) = input
-            .request
-            .prompt
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            body["prompt"] = json!(text);
+    if matches!(
+        id,
+        "flux-kontext-apps/restore-image" | "flux-kontext-apps/text-removal"
+    ) {
+        if input.request.prompt.is_some() {
+            return Err(invalid("This image tool does not accept a prompt."));
         }
-        let img = input.one(Kind::Image, &["image", "base", "reference"])?;
-        body["input_image"] = json!(img.url);
-        return Ok(Operation::new(
-            format!("models/{id}/predictions"),
-            json!({"input": body}),
-        ));
-    }
-
-    if id == "flux-kontext-apps/text-removal" {
-        body["prompt"] = json!(input.prompt()?);
         let img = input.one(Kind::Image, &["image", "base", "reference"])?;
         body["input_image"] = json!(img.url);
         return Ok(Operation::new(
@@ -116,7 +119,7 @@ pub(super) fn prepare_media(input: &Input<'_>) -> Result<Operation> {
     let id = input.model.id.as_str();
     let mut body = input.parameters.clone();
 
-    if id == "tencent/hunyuan-3d-3.6" {
+    if matches!(id, "tencent/hunyuan-3d-3.6" | "tencent/hunyuan-3d-3.1") {
         let has_prompt = input
             .request
             .prompt
@@ -125,21 +128,21 @@ pub(super) fn prepare_media(input: &Input<'_>) -> Result<Operation> {
         let has_image = !input.refs.is_empty();
         if has_prompt == has_image {
             return Err(invalid(
-                "Hunyuan 3D 3.6 requires either a prompt or a single reference image, not both.",
+                "Hunyuan 3D requires either a prompt or a single reference image, not both.",
             ));
         }
         if let Some(fc) = body["face_count"].as_u64()
             && !(40_000..=1_500_000).contains(&fc)
         {
             return Err(invalid(
-                "Hunyuan 3D 3.6 face_count must be between 40,000 and 1,500,000.",
+                "Hunyuan 3D face_count must be between 40,000 and 1,500,000.",
             ));
         }
         if let Some(gt) = body["generate_type"].as_str()
             && !matches!(gt, "Normal" | "LowPoly" | "Geometry" | "Sketch")
         {
             return Err(invalid(
-                "Hunyuan 3D 3.6 generate_type must be Normal, LowPoly, Geometry, or Sketch.",
+                "Hunyuan 3D generate_type must be Normal, LowPoly, Geometry, or Sketch.",
             ));
         }
         if has_prompt {

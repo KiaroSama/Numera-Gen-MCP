@@ -12,9 +12,48 @@ use symphonia::core::{
     meta::MetadataOptions,
 };
 
+pub(super) fn inspect_ogg_opus(bytes: &[u8]) -> Result<(&'static str, &'static str, Value)> {
+    let invalid = || super::invalid("Expected a valid Ogg/Opus audio stream (RFC 7845).");
+    if bytes.len() < 47 || !bytes.starts_with(b"OggS") {
+        return Err(invalid());
+    }
+    let page_segments = usize::from(bytes[26]);
+    let header_end = 27usize
+        .checked_add(page_segments)
+        .filter(|e| *e < bytes.len())
+        .ok_or_else(invalid)?;
+    let body = &bytes[header_end..];
+    if body.len() < 19 || !body.starts_with(b"OpusHead") {
+        return Err(invalid());
+    }
+    let version = body[8];
+    let channels = body[9];
+    let input_sample_rate = u32::from_le_bytes([body[12], body[13], body[14], body[15]]);
+    if version != 1 || !(1..=8).contains(&channels) {
+        return Err(invalid());
+    }
+    if !bytes[header_end + 19..].windows(4).any(|w| w == b"OggS") {
+        return Err(invalid());
+    }
+    Ok((
+        "audio/ogg",
+        "opus",
+        json!({
+            "sample_rate": 48_000u32,
+            "input_sample_rate": input_sample_rate,
+            "channels": channels,
+            "encoding": "opus",
+            "validation": "header"
+        }),
+    ))
+}
+
 pub(super) fn inspect(bytes: &[u8]) -> Result<(&'static str, &'static str, Value)> {
+    if bytes.starts_with(b"OggS") {
+        return inspect_ogg_opus(bytes);
+    }
     let invalid =
-        || super::invalid("Expected a complete MP3 or FLAC stream with valid audio frames.");
+        || super::invalid("Expected a complete MP3, FLAC, or Ogg/Opus stream with valid audio frames.");
     let flac = bytes.starts_with(b"fLaC");
     if !flac && !bytes.starts_with(b"ID3") && !matches!(bytes,[0xff,b,..] if b&0xe0==0xe0) {
         return Err(invalid());
@@ -108,6 +147,23 @@ mod tests {
             assert!(inspect(&sample[..9]).is_err());
         }
         assert!(inspect(b"not a track").is_err());
+        let mut ogg = vec![0u8; 64];
+        ogg[0..4].copy_from_slice(b"OggS");
+        ogg[26] = 1;
+        ogg[27] = 19;
+        ogg[28..36].copy_from_slice(b"OpusHead");
+        ogg[36] = 1; // version
+        ogg[37] = 2; // channels
+        ogg[40..44].copy_from_slice(&24_000u32.to_le_bytes());
+        ogg[47..51].copy_from_slice(b"OggS");
+        let (mime, ext, meta) = inspect(&ogg)?;
+        assert_eq!(mime, "audio/ogg");
+        assert_eq!(ext, "opus");
+        assert_eq!(meta["channels"], 2);
+        assert_eq!(meta["input_sample_rate"], 24_000);
+        let mut bad_ogg = ogg.clone();
+        bad_ogg[36] = 9;
+        assert!(inspect(&bad_ogg).is_err());
         Ok(())
     }
 }

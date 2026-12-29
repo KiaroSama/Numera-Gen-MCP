@@ -171,7 +171,7 @@ html[data-theme-sweep="ltr"]::view-transition-new(root) { animation: sweep-ltr 2
   box-shadow: inset 3px 0 0 var(--accent-blue);
 }
 .nav-row .nav-link .icon { width: 19px; height: 19px; flex-shrink: 0; opacity: 0.92; }
-@media (min-width: 821px) {
+@media (width > 820px) {
   html[data-rail="collapsed"] .layout { grid-template-columns: var(--rail-w-collapsed) minmax(0, 1fr); }
   html[data-rail="collapsed"] .rail { padding: 12px 6px 8px; overflow: hidden; z-index: 30; }
   html[data-rail="collapsed"] .rail-head { flex-direction: column; gap: 6px; }
@@ -410,7 +410,6 @@ details[open] > summary { margin-bottom: 12px; }
 .neg-prompt-field { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .neg-prompt { min-height: 68px; font-size: 1rem; resize: vertical; }
 .combo { position: relative; min-width: 0; width: 100%; }
-.combo-enhanced > select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
 .combo-trigger {
   width: 100%; min-height: 40px; padding: 8px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
@@ -424,7 +423,7 @@ details[open] > summary { margin-bottom: 12px; }
 .combo-pop {
   position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60;
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-lg); padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  box-shadow: var(--shadow-md); padding: 8px; display: flex; flex-direction: column; gap: 6px;
 }
 .combo-pop[hidden] { display: none; }
 .combo-search {
@@ -434,10 +433,11 @@ details[open] > summary { margin-bottom: 12px; }
 }
 .combo-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .combo-opt {
-  width: 100%; border: 0; background: transparent; color: var(--text); border-radius: 6px;
+  flex: none; white-space: normal; width: 100%; border: 0; background: transparent; color: var(--text); border-radius: 6px;
   padding: 7px 10px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 1px;
   font-size: 0.875rem;
 }
+.combo-opt > span, .combo-opt > small { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .combo-opt:hover, .combo-opt[data-active="1"] { background: var(--surface-hover); }
 .combo-opt[aria-selected="true"] { background: var(--accent-dim); color: var(--accent-strong); }
 .combo-opt small { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
@@ -592,7 +592,7 @@ progress.spend-meter::-webkit-progress-value, progress.spend-meter::-moz-progres
 @media (pointer: coarse) {
   .btn, .btn.small, button, button.small, .rail-toggle, .mobile-nav-toggle,
   input:not([type="checkbox"]):not([type="radio"]), select, .nav-row .nav-link, .pill, .ratio-pill,
-  .nav-group summary.navlabel, .pin-btn {
+  .nav-group summary.navlabel, .pin-btn, .combo-trigger, .combo-opt {
     min-height: 44px;
   }
   .rail-toggle, .mobile-nav-toggle, .pin-btn { min-width: 44px; }
