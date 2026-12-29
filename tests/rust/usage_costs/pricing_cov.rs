@@ -386,3 +386,50 @@ async fn balance_cli_tty_and_output_path_edge_branches() {
         );
     }
 }
+
+#[test]
+fn budget_opt_unknown_price_and_warning_edge_branches() {
+    use numera_gen_mcp::router::usage::{check_budget_opt, compute_budget_status};
+    let dir = super::TempDir::new("budget-opt-cov");
+    let state = dir.path.join("state");
+    fs::create_dir_all(&state).unwrap();
+    let store = numera_gen_mcp::jobs::Store::open(&state).unwrap();
+
+    // No cap -> Ok(None).
+    assert!(
+        check_budget_opt(&store, &cjson!({}), None)
+            .unwrap()
+            .is_none()
+    );
+    // Unknown price with soft vs enforced cap.
+    let soft_cfg = cjson!({ "budget": { "dailyLimitUsd": 5.0, "enforce": false } });
+    assert!(check_budget_opt(&store, &soft_cfg, None).unwrap().is_some());
+    let hard_cfg = cjson!({ "budget": { "dailyLimitUsd": 5.0, "enforce": true } });
+    assert_eq!(
+        check_budget_opt(&store, &hard_cfg, None).unwrap_err().code,
+        "budget_exceeded"
+    );
+    assert!(check_budget_opt(&store, &hard_cfg, Some(f64::NAN)).is_err());
+    assert!(check_budget_opt(&store, &hard_cfg, Some(-1.0)).is_err());
+    // Exceeded daily & monthly caps under soft vs enforced.
+    assert!(
+        check_budget_opt(&store, &soft_cfg, Some(10.0))
+            .unwrap()
+            .is_some()
+    );
+    assert!(check_budget_opt(&store, &hard_cfg, Some(10.0)).is_err());
+    let monthly_hard = cjson!({ "budget": { "monthlyLimitUsd": 2.0, "enforce": true } });
+    assert!(check_budget_opt(&store, &monthly_hard, Some(3.0)).is_err());
+
+    // 80% warning boundary & exceeded remaining clamp.
+    let b = compute_budget_status(
+        &cjson!({ "dailyLimitUsd": 10.0, "monthlyLimitUsd": 100.0 }),
+        8.0,
+        10.0,
+    );
+    assert!(b.warning && !b.exceeded);
+    assert_eq!(b.daily_remaining_usd, Some(2.0));
+    let b2 = compute_budget_status(&cjson!({ "dailyLimitUsd": 10.0 }), 15.0, 15.0);
+    assert!(b2.warning && b2.exceeded);
+    assert_eq!(b2.daily_remaining_usd, Some(0.0));
+}

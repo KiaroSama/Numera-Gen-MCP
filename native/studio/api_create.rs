@@ -283,3 +283,56 @@ impl Studio {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operation_selection_and_build_args_cover_all_modalities_and_roles() {
+        assert_eq!(operation_for_mode("text-to-image", false), "generate_image");
+        assert_eq!(operation_for_mode("text-to-image", true), "generate_media");
+        assert_eq!(
+            operation_for_mode("image-to-image", false),
+            "generate_media"
+        );
+        assert_eq!(operation_for_mode("text-to-audio", false), "generate_media");
+
+        assert!(build_args_from_item(&json!({})).is_err());
+        assert!(build_args_from_item(&json!({"connection": "art"})).is_err());
+
+        let (op, args, modality, _) = build_args_from_item(&json!({
+            "connection": "oa",
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "mode": "image-to-image",
+            "prompt": "edit",
+            "request_id": "custom-1",
+            "parameters": {"resolution": "2K"},
+            "references": [
+                {"kind": "image", "role": "reference", "data_url": "data:image/png;base64,AA=="},
+                {"kind": "audio", "role": "reference", "data_url": "data:audio/wav;base64,AA=="},
+                {"kind": "image", "role": "mask", "data_url": "data:image/png;base64,AA=="}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(op, "generate_media");
+        assert_eq!(modality, "image");
+        assert_eq!(args["request_id"], "custom-1");
+        assert_eq!(args["references"][0]["role"], "image");
+        assert_eq!(args["references"][1]["role"], "audio");
+        assert_eq!(args["references"][2]["role"], "mask");
+
+        let (op2, args2, mod2, _) = build_args_from_item(&json!({
+            "connection": "el",
+            "model": "eleven_v3",
+            "mode": "text-to-audio"
+        }))
+        .unwrap();
+        assert_eq!(op2, "generate_media");
+        assert_eq!(mod2, "audio");
+        assert!(args2.get("prompt").is_none());
+        assert!(args2.get("parameters").is_none());
+        assert!(args2.get("references").is_none());
+    }
+}

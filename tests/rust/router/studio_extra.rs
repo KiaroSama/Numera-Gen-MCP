@@ -544,6 +544,86 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
             .status(),
         StatusCode::BAD_REQUEST
     );
+    // Invalid JSON body, relay with URL, and empty/huge batch submit cover extra Studio branches.
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body("{invalid json")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body("")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/relay"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"enabled": true, "url": "https://relay.example.org"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/usage/budget"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"daily_limit_usd": 1.0, "monthly_limit_usd": 10.0, "enforce": true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.get(format!(
+            "{origin}{prefix}api/models?offset=0&limit=5&sort=name_asc&query=veo"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.get(format!("{origin}{prefix}unknown-spa-route"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.get(format!("{origin}{prefix}api/providers/no-such-provider"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
 
     stop.cancel();
     tokio::time::timeout(Duration::from_secs(10), task)

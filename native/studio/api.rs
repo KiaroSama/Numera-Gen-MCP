@@ -474,3 +474,94 @@ impl Studio {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_summary() -> usage::UsageSummary {
+        usage::UsageSummary {
+            utc_date: "2026-12-29".into(),
+            utc_month: "2026-12".into(),
+            total_cost_usd: 0.05,
+            daily_cost_usd: 0.05,
+            monthly_cost_usd: 0.05,
+            request_count: 2,
+            costed_requests: 1,
+            output_count: 1,
+            avg_cost_per_output_usd: Some(0.05),
+            by_provider: vec![],
+            by_model: vec![],
+            recent: vec![
+                usage::RecentSpend {
+                    request_id: "r1".into(),
+                    timestamp: "2026-12-20T10:00:00Z".into(),
+                    provider: "openai".into(),
+                    icon_url: None,
+                    connection: "oa".into(),
+                    model: "gpt-image-2".into(),
+                    outputs: 1,
+                    cost_usd: Some(0.05),
+                    cost_source: "provider".into(),
+                    status: "completed".into(),
+                },
+                usage::RecentSpend {
+                    request_id: "r2".into(),
+                    timestamp: "2026-12-28T10:00:00Z".into(),
+                    provider: "fal".into(),
+                    icon_url: None,
+                    connection: "fal".into(),
+                    model: "fal-ai/flux/dev".into(),
+                    outputs: 0,
+                    cost_usd: None,
+                    cost_source: "unknown".into(),
+                    status: "failed".into(),
+                },
+            ],
+            budget: usage::BudgetStatus {
+                daily_limit_usd: None,
+                monthly_limit_usd: None,
+                enforce: false,
+                daily_spent_usd: 0.0,
+                monthly_spent_usd: 0.0,
+                daily_pct: None,
+                monthly_pct: None,
+                daily_remaining_usd: None,
+                monthly_remaining_usd: None,
+                warning: false,
+                exceeded: false,
+            },
+        }
+    }
+
+    #[test]
+    fn clean_paths_and_usage_window_cover_all_branches() {
+        let mut v = json!({
+            "a": r"\\?\G:\out\1.png",
+            "b": [r"\\?\C:\x.png", "plain", 12],
+            "c": { "nested": r"\\?\D:\y.png" }
+        });
+        clean_paths_in_json(&mut v);
+        assert_eq!(v["a"], r"G:\out\1.png");
+        assert_eq!(v["b"][0], r"C:\x.png");
+        assert_eq!(v["b"][1], "plain");
+        assert_eq!(v["c"]["nested"], r"D:\y.png");
+
+        let mut none = sample_summary();
+        filter_usage_window(&mut none, None, None);
+        assert_eq!(none.request_count, 2);
+
+        let mut from_only = sample_summary();
+        filter_usage_window(&mut from_only, Some("2026-12-25"), None);
+        assert_eq!(from_only.request_count, 1);
+        assert_eq!(from_only.output_count, 0);
+        assert!(from_only.avg_cost_per_output_usd.is_none());
+
+        let mut to_only = sample_summary();
+        filter_usage_window(&mut to_only, None, Some("2026-12-25"));
+        assert_eq!(to_only.request_count, 1);
+        assert_eq!(to_only.output_count, 1);
+        assert_eq!(to_only.by_provider.len(), 1);
+        assert_eq!(to_only.by_model.len(), 1);
+    }
+}

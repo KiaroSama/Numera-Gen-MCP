@@ -5,6 +5,8 @@ mod api_create;
 mod api_jobs;
 mod api_providers;
 pub(crate) mod icons;
+#[cfg(test)]
+mod mod_tests;
 mod shell;
 mod web_assets;
 
