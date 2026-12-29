@@ -90,14 +90,14 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
     assert_eq!(est.estimated_usd, Some(0.10));
     assert_eq!(est.source, "catalog_unit_usd");
 
-    // Fallback table for known model families
+    // A familiar model name is not an exact provider quote.
     let fb = estimate_cost(
         None,
         "openai/gpt-image-1",
         &json!({ "quality": "high", "size": "2048x2048", "n": 1 }),
     );
-    assert!(fb.estimated_usd.is_some());
-    assert_eq!(fb.source, "openai_image_tier");
+    assert_eq!(fb.estimated_usd, None);
+    assert_eq!(fb.source, "unknown");
 
     // Direct provider-reported USD (OpenRouter usage.cost)
     let direct = resolve_actual_cost(
@@ -112,19 +112,28 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
     assert_eq!(direct.input_tokens, Some(120));
     assert_eq!(direct.output_tokens, Some(250));
 
-    // OpenAI token pricing details
+    // Exact route token pricing details (synthetic fixture, not a live rate card).
+    let token_model = Model {
+        provider: "openai".into(),
+        id: "gpt-image-1".into(),
+        name: "Fixture".into(),
+        modes: vec!["text-to-image".into()],
+        engine: "openai-image".into(),
+        limits: json!({"token_rates_usd":{"input_text":5.0,"input_image":10.0,"output_image":40.0}}),
+        note: None,
+    };
     let tok_detail = resolve_actual_cost(
         Some(&json!({
             "input_tokens_details": { "text_tokens": 1000, "image_tokens": 500 },
             "output_tokens_details": { "image_tokens": 2000 }
         })),
-        None,
+        Some(&token_model),
         "gpt-image-1",
         &json!({}),
         1,
     );
     assert_eq!(tok_detail.source, "token_pricing");
-    assert!(tok_detail.cost_usd.unwrap() > 0.08);
+    assert_eq!(tok_detail.cost_usd, Some(0.09));
 
     // Simple input/output tokens (Gemini style)
     let simple_tok = resolve_actual_cost(
@@ -134,8 +143,8 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
         &json!({}),
         1,
     );
-    assert_eq!(simple_tok.source, "token_pricing");
-    assert!(simple_tok.cost_usd.unwrap() > 0.0);
+    assert_eq!(simple_tok.source, "unknown");
+    assert_eq!(simple_tok.cost_usd, None);
 
     // Serving-provider inference (never guesses from model developer prefix; unknown -> "generic")
     assert_eq!(infer_provider("", "fal-queue", "fal-ai/flux/dev"), "fal");
@@ -269,8 +278,8 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
         runtime_paths::RuntimePaths,
     };
 
-    // Exercise every fallback_unit_usd tier & modality branch
-    for (model, params, expected_src) in [
+    // Every model family must remain unknown without a provider-scoped rate.
+    for (model, params, _former_estimate_source) in [
         (
             "openai/gpt-image-1",
             json!({"quality":"low","size":"1024x1024"}),
@@ -345,7 +354,8 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
         ("completely-unknown-xyz-999", json!({}), "unknown"),
     ] {
         let est = estimate_cost(None, model, &params);
-        assert_eq!(est.source, expected_src, "model={model}");
+        assert_eq!(est.source, "unknown", "model={model}");
+        assert_eq!(est.estimated_usd, None, "model={model}");
     }
 
     // Direct usage.total_cost + token details + unknown
@@ -362,7 +372,7 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
             1
         )
         .source,
-        "token_pricing"
+        "unknown"
     );
     assert_eq!(
         resolve_actual_cost(None, None, "completely-unknown-xyz-999", &json!({}), 1).source,
@@ -370,7 +380,7 @@ async fn comprehensive_pricing_balance_and_cli_usage_branches() {
     );
     assert_eq!(
         resolve_actual_cost(None, None, "fal-ai/flux/dev", &json!({}), 2).source,
-        "unit_estimate"
+        "unknown"
     );
 
     // Serving-provider inference: explicit provider/adapter wins over model prefix; unknown -> "generic"
