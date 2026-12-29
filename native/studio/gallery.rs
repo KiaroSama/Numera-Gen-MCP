@@ -33,6 +33,47 @@ pub(super) fn paging(q: &Form, route: &str, total: &Value, page: usize) -> Html 
     }}
 }
 
+/// Classify by output modality, not the reference media type.
+pub(super) fn generation_kind(mode: &str, operation: &str) -> &'static str {
+    match mode.rsplit("-to-").next().unwrap_or("") {
+        "image" => "image",
+        "video" => "video",
+        "audio" => "audio",
+        "3d" => "3d",
+        _ if matches!(operation, "generate_image" | "edit_image" | "generate" | "edit") => "image",
+        _ => "generic",
+    }
+}
+
+pub(super) fn generation_stage(kind: &str, state: &str, initially_hidden: bool) -> Html {
+    let label = match kind {
+        "image" => "Image",
+        "video" => "Video",
+        "audio" => "Audio",
+        "3d" => "3D model",
+        _ => "Media",
+    };
+    html! {
+        section.generation-stage data-generation-stage="" data-generation-kind=(kind) hidden[initially_hidden] aria-label="Generation status" {
+            div.generation-art aria-hidden="true" {
+                div.generation-orb {}
+                div.generation-sweep {}
+                @if kind == "audio" {
+                    div.generation-wave {
+                        @for _ in 0..9 { span {} }
+                    }
+                }
+                @if kind == "video" { div.generation-film { span {} span {} span {} } }
+                @if kind == "3d" { div.generation-ring {} }
+            }
+            div.generation-caption role="status" {
+                strong { (label) " · " (if state == "submitting" {"Submitting request"} else {"Generation pending"}) }
+                small { "Waiting for provider updates. Decorative animation, not a live preview or progress estimate." }
+            }
+        }
+    }
+}
+
 fn kind(v: &Value) -> &str {
     v["kind"].as_str().unwrap_or("image")
 }
@@ -629,6 +670,9 @@ impl Studio {
                     }
                     details{summary{"Receipt details"}(raw(&clean_job))}
                 }
+                @if matches!(state, "prepared" | "submitting" | "running" | "finalizing") {
+                    (generation_stage(generation_kind(string(job, "mode"), string(job, "operation")), state, false))
+                }
                 @for item in rows(job,"outputs"){(self.preview(item,false))}
             },
         )
@@ -641,6 +685,14 @@ mod tests {
 
     #[test]
     fn gallery_helpers_render_paging_kind_and_info() {
+        assert_eq!(generation_kind("video-to-audio", "media"), "audio");
+        assert_eq!(generation_kind("image-to-video", "media"), "video");
+        assert_eq!(generation_kind("3d-to-3d", "media"), "3d");
+        assert_eq!(generation_kind("", "edit"), "image");
+        assert_eq!(generation_kind("unknown", "media"), "generic");
+        let stage = generation_stage("video", "running", false).into_string();
+        assert!(stage.contains("Decorative animation"));
+        assert!(stage.contains("data-generation-kind=\"video\""));
         assert_eq!(kind(&json!({})), "image");
         assert_eq!(kind(&json!({"kind":"3d"})), "3d");
         let label = info(&json!({
