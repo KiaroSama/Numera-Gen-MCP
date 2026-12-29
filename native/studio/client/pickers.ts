@@ -36,12 +36,13 @@ function enhanceCombobox(container: HTMLElement): void {
   const emptyLabel = container.dataset.emptyLabel ?? "No matches";
   const statusEl = document.getElementById(`${key}-status`);
   const submitBtn = formEl.querySelector<HTMLButtonElement>('button[type="submit"]');
-  const initialValue = selectEl.value;
+  const label = selectEl.labels?.item(0);
+  const caption = label?.textContent?.trim() || searchPlaceholder;
 
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.className = "combo-trigger";
-  trigger.setAttribute("role", "combobox");
+  trigger.id = `${key}-trigger`;
   trigger.setAttribute("aria-haspopup", "listbox");
   trigger.setAttribute("aria-expanded", "false");
   trigger.setAttribute("aria-controls", `${key}-listbox`);
@@ -50,6 +51,7 @@ function enhanceCombobox(container: HTMLElement): void {
   const caret = document.createElement("span");
   caret.className = "combo-caret";
   caret.textContent = "▾";
+  caret.setAttribute("aria-hidden", "true");
   trigger.append(triggerText, caret);
 
   const pop = document.createElement("div");
@@ -61,13 +63,18 @@ function enhanceCombobox(container: HTMLElement): void {
   search.id = `${key}-search`;
   search.className = "combo-search";
   search.placeholder = searchPlaceholder;
+  search.setAttribute("role", "combobox");
   search.setAttribute("aria-label", searchPlaceholder);
+  search.setAttribute("aria-autocomplete", "list");
+  search.setAttribute("aria-expanded", "false");
+  search.setAttribute("aria-controls", `${key}-listbox`);
   search.autocomplete = "off";
 
   const list = document.createElement("div");
   list.id = `${key}-listbox`;
   list.className = "combo-list";
   list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", caption);
 
   const emptyBox = document.createElement("div");
   emptyBox.className = "combo-empty";
@@ -81,22 +88,34 @@ function enhanceCombobox(container: HTMLElement): void {
   emptyBox.append(emptyText, clearBtn);
 
   pop.append(search, list, emptyBox);
-  container.classList.add("combo-enhanced");
   container.append(trigger, pop);
+  // Keep a successful form control and a native fallback without two keyboard stops.
+  selectEl.hidden = true;
+  if (label) {
+    label.htmlFor = trigger.id;
+  }
 
-  let lastValidValue = initialValue;
   let activeIndex = -1;
-  let hasMatches = true;
 
   function syncTrigger(): void {
-    const chosen = Array.from(selectEl.options).find((o) => o.value === selectEl.value);
-    triggerText.textContent = chosen ? (chosen.textContent ?? chosen.value) : emptyLabel;
+    const chosen = selectEl.selectedOptions.item(0);
+    triggerText.textContent = chosen?.textContent ?? emptyLabel;
+    trigger.setAttribute("aria-label", `${caption}, ${triggerText.textContent}`);
+    selectEl.disabled = !selectEl.value;
+    if (submitBtn) {
+      submitBtn.disabled = selectEl.disabled;
+    }
   }
 
   function closePop(): void {
     pop.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
+    search.setAttribute("aria-expanded", "false");
+    search.removeAttribute("aria-activedescendant");
+    search.value = "";
     activeIndex = -1;
+    setStatus("");
+    syncTrigger();
   }
 
   function setStatus(text: string): void {
@@ -111,27 +130,23 @@ function enhanceCombobox(container: HTMLElement): void {
     const q = search.value.trim().toLowerCase();
     list.replaceChildren();
     let count = 0;
-    let firstVal: string | null = null;
-    let currentVisible = false;
+    search.removeAttribute("aria-activedescendant");
+    activeIndex = -1;
+    // Filtering only changes the list. Commit a new ID on explicit activation.
     for (const opt of Array.from(selectEl.options)) {
       const text = opt.textContent ?? opt.value;
       const show = !q || `${text} ${opt.value}`.toLowerCase().includes(q);
-      opt.hidden = !show;
       if (!show) {
         continue;
-      }
-      if (firstVal === null) {
-        firstVal = opt.value;
-      }
-      if (opt.value === lastValidValue) {
-        currentVisible = true;
       }
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "combo-opt";
+      btn.id = `${key}-option-${opt.index}`;
+      btn.tabIndex = -1;
       btn.setAttribute("role", "option");
       btn.dataset.optValue = opt.value;
-      const isSelected = opt.value === selectEl.value && hasMatches;
+      const isSelected = opt.selected;
       btn.setAttribute("aria-selected", String(isSelected));
       const { title, subtitle } = splitOptionLabel(text, opt.value);
       const strong = document.createElement("span");
@@ -144,45 +159,24 @@ function enhanceCombobox(container: HTMLElement): void {
       }
       btn.addEventListener("click", () => {
         selectEl.value = opt.value;
-        lastValidValue = opt.value;
-        hasMatches = true;
-        selectEl.disabled = false;
-        if (submitBtn) {
-          submitBtn.disabled = false;
-        }
-        syncTrigger();
-        setStatus("");
         closePop();
         formEl.requestSubmit();
       });
       list.append(btn);
       count += 1;
     }
-    hasMatches = count > 0;
-    emptyBox.hidden = hasMatches;
-    list.hidden = !hasMatches;
-    if (!hasMatches) {
-      selectEl.value = "";
-      selectEl.disabled = true;
-      if (submitBtn) {
-        submitBtn.disabled = true;
-      }
-      triggerText.textContent = emptyLabel;
-      setStatus(`${emptyLabel}. Clear the search to restore selection.`);
+    emptyBox.hidden = count > 0;
+    list.hidden = count === 0;
+    // A pending search must never submit a previous, invisible option.
+    selectEl.disabled = count === 0 || !list.querySelector('[aria-selected="true"]');
+    if (submitBtn) {
+      submitBtn.disabled = selectEl.disabled;
+    }
+    if (count === 0) {
+      setStatus(emptyLabel);
     } else {
-      selectEl.disabled = false;
-      if (submitBtn) {
-        submitBtn.disabled = false;
-      }
-      if (currentVisible) {
-        selectEl.value = lastValidValue;
-      } else if (firstVal !== null) {
-        selectEl.value = firstVal;
-      }
-      syncTrigger();
       setStatus(q ? `${count} match${count === 1 ? "" : "es"}` : "");
     }
-    activeIndex = -1;
   }
 
   function highlight(index: number): void {
@@ -195,6 +189,7 @@ function enhanceCombobox(container: HTMLElement): void {
     items.forEach((el, i) => {
       if (i === activeIndex) {
         el.dataset.active = "1";
+        search.setAttribute("aria-activedescendant", el.id);
         el.scrollIntoView({ block: "nearest" });
       } else {
         delete el.dataset.active;
@@ -202,45 +197,61 @@ function enhanceCombobox(container: HTMLElement): void {
     });
   }
 
+  function openPop(): void {
+    pop.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    search.setAttribute("aria-expanded", "true");
+    renderOptions();
+    search.focus();
+  }
+
   trigger.addEventListener("click", () => {
-    const opening = pop.hidden;
-    for (const other of document.querySelectorAll<HTMLElement>(".combo-pop")) {
-      other.hidden = true;
-    }
-    for (const trig of document.querySelectorAll<HTMLElement>(".combo-trigger")) {
-      trig.setAttribute("aria-expanded", "false");
-    }
-    if (opening) {
-      pop.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-      renderOptions();
-      search.focus();
-      search.select();
+    if (pop.hidden) {
+      openPop();
     } else {
       closePop();
+    }
+  });
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openPop();
+      highlight(event.key === "ArrowDown" ? 0 : -1);
     }
   });
 
   search.addEventListener("input", renderOptions);
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closePop();
-      trigger.focus();
-    } else if (event.key === "ArrowDown") {
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key === "ArrowDown") {
       event.preventDefault();
       highlight(activeIndex + 1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      highlight(activeIndex - 1);
+      highlight(activeIndex < 0 ? -1 : activeIndex - 1);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (!hasMatches) {
-        return;
-      }
-      const items = Array.from(list.querySelectorAll<HTMLButtonElement>(".combo-opt"));
-      const target = activeIndex >= 0 ? items[activeIndex] : items[0];
+      const target =
+        list.querySelector<HTMLButtonElement>('[data-active="1"]') ??
+        list.querySelector<HTMLButtonElement>('[aria-selected="true"]') ??
+        list.querySelector<HTMLButtonElement>(".combo-opt");
       target?.click();
+    }
+  });
+
+  container.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing && !pop.hidden) {
+      event.preventDefault();
+      closePop();
+      trigger.focus();
+    }
+  });
+  container.addEventListener("focusout", (event) => {
+    const next = event.relatedTarget;
+    if (!pop.hidden && isEventNode(next) && !container.contains(next)) {
+      closePop();
     }
   });
 
@@ -251,9 +262,13 @@ function enhanceCombobox(container: HTMLElement): void {
   });
 
   formEl.addEventListener("submit", (event) => {
-    if (!hasMatches || selectEl.disabled || !selectEl.value) {
+    if (selectEl.disabled || !selectEl.value) {
       event.preventDefault();
-      trigger.focus();
+      if (pop.hidden) {
+        trigger.focus();
+      } else {
+        search.focus();
+      }
     }
   });
 
