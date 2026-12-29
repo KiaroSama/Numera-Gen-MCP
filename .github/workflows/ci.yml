@@ -213,7 +213,7 @@ jobs:
         with:
           target: x86_64-unknown-linux-gnu
           coverage: 'true'
-          use-cache: 'true'
+          use-cache: 'false'
       - name: Show this job as pending beside the commit
         timeout-minutes: 1
         env:
