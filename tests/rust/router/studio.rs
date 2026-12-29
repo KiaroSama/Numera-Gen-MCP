@@ -582,17 +582,24 @@ async fn studio_v29_combobox_novalidate_tts_hint_and_etag_304() {
     let create_html = b
         .get("create?connection=google&model=gemini-2.5-flash-preview-tts&tab=audio")
         .await;
-    assert!(
-        create_html.contains("data-combo="),
-        "combobox markup missing"
-    );
+    for (field, key) in [("connection", "create-conn"), ("model", "create-model")] {
+        let marker = format!(r#"data-picker-form="{field}""#);
+        let (_, rest) = create_html.split_once(&marker).expect("picker form");
+        let (form, _) = rest.split_once("</form>").expect("picker end");
+        for part in [
+            format!(r#"label for="{key}-select""#),
+            format!(r#"data-combo="{key}""#),
+            format!(r#"select name="{field}" id="{key}-select" required"#),
+            format!(r#"id="{key}-status" aria-live="polite""#),
+            format!(r#"data-picker-submit="{key}-select""#),
+            r#"type="hidden" name="tab" value="audio""#.to_owned(),
+        ] {
+            assert!(form.contains(&part), "{field} picker missing {part}");
+        }
+    }
     assert!(
         create_html.contains("novalidate"),
         "create-compose-form must use novalidate"
-    );
-    assert!(
-        create_html.contains(r#"name="tab""#),
-        "hidden tab carryover missing"
     );
     assert!(
         create_html.contains("Spoken script") || create_html.contains("Say cheerfully"),
