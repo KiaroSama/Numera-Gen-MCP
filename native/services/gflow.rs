@@ -27,34 +27,81 @@ pub struct Status {
     pub uv_available: bool,
 }
 
-fn find_program(names: &[&str]) -> Option<String> {
-    for name in names {
-        let mut cmd = Command::new(name);
-        cmd.arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if cmd.output().is_ok_and(|o| o.status.success()) {
-            return Some((*name).to_owned());
+fn find_on_path(names: &[&str]) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    #[cfg(windows)]
+    let exts: Vec<String> = std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_owned())
+        .split(';')
+        .filter(|e| !e.is_empty())
+        .map(|e| e.to_ascii_lowercase())
+        .collect();
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+            #[cfg(windows)]
+            for ext in &exts {
+                let with_ext = dir.join(format!("{name}{ext}"));
+                if with_ext.is_file() {
+                    return Some(with_ext.to_string_lossy().into_owned());
+                }
+            }
         }
     }
     None
 }
 
-fn run_capture(program: &str, args: &[&str]) -> Result<std::process::Output> {
+fn find_program(names: &[&str]) -> Option<String> {
+    find_on_path(names)
+}
+
+fn run_capture_bounded(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(bool, String, String)> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    cmd.output().map_err(|_| {
+    let mut owned = crate::devtools::Owned::spawn(&mut cmd).map_err(|_| {
         NumeraError::new(
             "setup_required",
             &format!(
                 "Could not run optional tool `{program}`. Install it only if you need Google Flow."
             ),
         )
-    })
+    })?;
+    let pipes = owned.pipes().map_err(|_| NumeraError::runtime())?;
+    let out_handle = drain_bounded(Some(pipes.stdout));
+    let err_handle = drain_bounded(Some(pipes.stderr));
+    let start = std::time::Instant::now();
+    let code = loop {
+        if owned.exited().map_err(|_| NumeraError::runtime())? {
+            break owned
+                .stop(std::time::Instant::now() + Duration::from_secs(2))
+                .unwrap_or(1);
+        }
+        if start.elapsed() >= timeout {
+            let _ = owned.stop(std::time::Instant::now() + Duration::from_secs(2));
+            return Err(NumeraError::new(
+                "timeout",
+                &format!("Optional tool `{program}` timed out before finishing."),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let out_bytes = out_handle.join().unwrap_or_default();
+    let err_bytes = err_handle.join().unwrap_or_default();
+    Ok((
+        code == 0,
+        String::from_utf8_lossy(&out_bytes).into_owned(),
+        String::from_utf8_lossy(&err_bytes).into_owned(),
+    ))
 }
 
 fn parse_version(raw: &str) -> Option<String> {
@@ -192,26 +239,25 @@ pub fn status_with_bin(
             uv_available,
         };
     };
-    let version = run_capture(&bin, &["--version"])
+    let version = run_capture_bounded(&bin, &["--version"], Duration::from_secs(8))
         .ok()
-        .and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)));
+        .and_then(|(ok, out, _)| ok.then(|| parse_version(&out)).flatten());
     let update_available = match (&version, &latest_version) {
         (Some(cur), Some(lat)) => is_newer_semver(cur, lat),
         _ => false,
     };
-    let (authenticated, auth_detail) = match run_capture(&bin, &["auth", "status"]) {
-        Ok(o) => interpret_auth_output(
-            o.status.success(),
-            &String::from_utf8_lossy(&o.stdout),
-            &String::from_utf8_lossy(&o.stderr),
-        ),
-        Err(_) => (false, "Could not read gflow auth status.".to_owned()),
-    };
+    let (authenticated, auth_detail) =
+        match run_capture_bounded(&bin, &["auth", "status"], Duration::from_secs(8)) {
+            Ok((ok, out, err)) => interpret_auth_output(ok, &out, &err),
+            Err(_) => (false, "Could not read gflow auth status.".to_owned()),
+        };
     let credits = if authenticated {
-        run_capture(&bin, &["credits", "user"]).ok().and_then(|o| {
-            let s = String::from_utf8_lossy(&o.stdout).trim().to_owned();
-            (!s.is_empty() && o.status.success()).then(|| s.chars().take(120).collect())
-        })
+        run_capture_bounded(&bin, &["credits", "user"], Duration::from_secs(8))
+            .ok()
+            .and_then(|(ok, out, _)| {
+                let s = out.trim().to_owned();
+                (ok && !s.is_empty()).then(|| s.chars().take(120).collect())
+            })
     } else {
         None
     };
@@ -229,9 +275,34 @@ pub fn status_with_bin(
     }
 }
 
+/// Non-blocking filesystem-only status check used for instant Studio page loads.
+pub fn status_fast_local(root: &Path) -> Status {
+    let submodule_present = root.join("integrations/gflow-cli/pyproject.toml").is_file();
+    let uv_available = find_on_path(&["uv"]).is_some();
+    let binary = find_on_path(&["gflow"]);
+    let installed = binary.is_some();
+    let auth_detail = if installed {
+        "Checking local gflow-cli status…".to_owned()
+    } else {
+        "Optional gflow-cli is not installed.".to_owned()
+    };
+    Status {
+        installed,
+        binary_path: binary,
+        version: None,
+        latest_version: None,
+        update_available: false,
+        authenticated: false,
+        auth_detail,
+        credits: None,
+        submodule_present,
+        uv_available,
+    }
+}
+
 pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
-    let uv_available = find_program(&["uv"]).is_some();
-    let binary = find_program(&["gflow"]);
+    let uv_available = find_on_path(&["uv"]).is_some();
+    let binary = find_on_path(&["gflow"]);
     status_with_bin(root, binary, uv_available, latest_version)
 }
 
@@ -241,7 +312,10 @@ pub async fn status(root: &Path, check_latest: bool) -> Status {
     } else {
         None
     };
-    status_local(root, latest)
+    let root_owned = root.to_path_buf();
+    tokio::task::spawn_blocking(move || status_local(&root_owned, latest))
+        .await
+        .unwrap_or_else(|_| status_fast_local(root))
 }
 
 pub fn install_or_update_with(
@@ -260,10 +334,9 @@ pub fn install_or_update_with(
     let wheel_url = latest.as_ref().and_then(|(_, w)| w.as_deref());
     let args = install_args(update, wheel_url, &submodule);
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let out = run_capture(uv, &arg_refs)?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let msg: String = stderr.trim().chars().take(240).collect();
+    let (ok, _out, err) = run_capture_bounded(uv, &arg_refs, Duration::from_secs(120))?;
+    if !ok {
+        let msg: String = err.trim().chars().take(240).collect();
         let text = if msg.is_empty() {
             "gflow-cli installation failed.".to_owned()
         } else {
@@ -282,13 +355,18 @@ pub fn install_or_update_with(
 }
 
 pub async fn install_or_update(root: &Path, update: bool) -> Result<Value> {
-    let uv = find_program(&["uv"]);
+    let uv = find_on_path(&["uv"]);
     let latest = if uv.is_some() {
         fetch_latest_release().await
     } else {
         None
     };
-    install_or_update_with(root, uv.as_deref(), latest, update)
+    let root_owned = root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        install_or_update_with(&root_owned, uv.as_deref(), latest, update)
+    })
+    .await
+    .map_err(|_| NumeraError::runtime())?
 }
 
 pub fn login_command() -> &'static str {
@@ -557,25 +635,24 @@ pub fn run_media_with_cancel(
             "Optional gflow-cli is not installed. Run `Numera-Gen gflow install` first.",
         ));
     };
-    let mut child = Command::new(bin)
-        .args(args)
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| {
-            NumeraError::new(
-                "setup_required",
-                "Could not launch optional `gflow` CLI. Verify it is installed and on PATH.",
-            )
-        })?;
-    let out_handle = drain_bounded(child.stdout.take());
-    let err_handle = drain_bounded(child.stderr.take());
+        .stderr(Stdio::piped());
+    let mut owned = crate::devtools::Owned::spawn(&mut cmd).map_err(|_| {
+        NumeraError::new(
+            "setup_required",
+            "Could not launch optional `gflow` CLI. Verify it is installed and on PATH.",
+        )
+    })?;
+    let pipes = owned.pipes().map_err(|_| NumeraError::runtime())?;
+    let out_handle = drain_bounded(Some(pipes.stdout));
+    let err_handle = drain_bounded(Some(pipes.stderr));
     let start = std::time::Instant::now();
-    let status = loop {
+    let code = loop {
         if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = owned.stop(std::time::Instant::now() + Duration::from_secs(2));
             let _ = out_handle.join();
             let _ = err_handle.join();
             return Err(NumeraError::new(
@@ -583,27 +660,28 @@ pub fn run_media_with_cancel(
                 "Google Flow CLI run was cancelled.",
             ));
         }
-        match child.try_wait().map_err(|_| NumeraError::runtime())? {
-            Some(s) => break s,
-            None if start.elapsed() >= timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = out_handle.join();
-                let _ = err_handle.join();
-                return Err(NumeraError::new(
-                    "timeout",
-                    "Google Flow CLI timed out before finishing.",
-                ));
-            }
-            None => std::thread::sleep(Duration::from_millis(25)),
+        if owned.exited().map_err(|_| NumeraError::runtime())? {
+            break owned
+                .stop(std::time::Instant::now() + Duration::from_secs(2))
+                .unwrap_or(1);
         }
+        if start.elapsed() >= timeout {
+            let _ = owned.stop(std::time::Instant::now() + Duration::from_secs(2));
+            let _ = out_handle.join();
+            let _ = err_handle.join();
+            return Err(NumeraError::new(
+                "timeout",
+                "Google Flow CLI timed out before finishing.",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(25));
     };
     let out_bytes = out_handle.join().unwrap_or_default();
     let err_bytes = err_handle.join().unwrap_or_default();
     let stdout = String::from_utf8_lossy(&out_bytes).trim().to_owned();
     let stderr = String::from_utf8_lossy(&err_bytes).trim().to_owned();
     let combined_low = format!("{stdout} {stderr}").to_ascii_lowercase();
-    if !status.success() {
+    if code != 0 {
         if combined_low.contains("not authenticated")
             || combined_low.contains("not logged in")
             || combined_low.contains("no profiles found")

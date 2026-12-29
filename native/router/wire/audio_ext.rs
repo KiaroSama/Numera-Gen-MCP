@@ -110,11 +110,32 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                         "Direct Gemini API Lyria does not accept seed or negative_prompt. Use Vertex AI or remove those fields.",
                     ));
                 }
-                let body = json!({
-                    "contents": [{ "parts": [{ "text": prompt }] }],
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"]
+                let mut parts = vec![json!({ "text": prompt })];
+                for r in input.refs {
+                    if let Some((meta, b64)) = r.url.split_once(";base64,") {
+                        let mime = meta
+                            .strip_prefix("data:")
+                            .unwrap_or("application/octet-stream");
+                        parts.push(json!({ "inlineData": { "mimeType": mime, "data": b64 } }));
                     }
+                }
+                let mut gen_cfg = json!({
+                    "responseModalities": ["AUDIO"]
+                });
+                if let Some(fmt) = obj["output_format"].as_str() {
+                    match fmt {
+                        "mp3" => gen_cfg["responseMimeType"] = json!("audio/mpeg"),
+                        "wav" => gen_cfg["responseMimeType"] = json!("audio/wav"),
+                        _ => {
+                            return Err(invalid(
+                                "Direct Gemini Lyria supports mp3 or wav output_format.",
+                            ));
+                        }
+                    }
+                }
+                let body = json!({
+                    "contents": [{ "parts": parts }],
+                    "generationConfig": gen_cfg
                 });
                 Ok(Operation::new(
                     format!("models/{model}:generateContent"),
@@ -201,17 +222,45 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                 None => "Cherry".to_owned(),
             };
             if is_synthesizer {
-                let mut params = json!({
-                    "format": obj["response_format"].as_str().unwrap_or("mp3"),
-                    "sample_rate": obj["sample_rate"].as_u64().unwrap_or(24_000),
+                let fmt = obj["response_format"].as_str().unwrap_or("mp3");
+                if !matches!(fmt, "mp3" | "pcm" | "wav" | "opus") {
+                    return Err(invalid(
+                        "Alibaba SpeechSynthesizer supports mp3, pcm, wav, or opus format.",
+                    ));
+                }
+                let sr = obj["sample_rate"].as_u64().unwrap_or(24_000);
+                let sr_ok = match fmt {
+                    "opus" => matches!(sr, 8000 | 12000 | 16000 | 24000 | 48000),
+                    _ => matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000),
+                };
+                if !sr_ok {
+                    return Err(invalid(
+                        "Selected sample_rate is not supported for this Alibaba audio format.",
+                    ));
+                }
+                let mut input_obj = json!({
+                    "text": prompt,
+                    "voice": voice,
+                    "format": fmt,
+                    "sample_rate": sr,
                 });
                 if let Some(speed) = obj.get("speed") {
-                    params["rate"] = speed.clone();
+                    let rate = speed.as_f64().unwrap_or(-1.0);
+                    if !rate.is_finite() || !(0.5..=2.0).contains(&rate) {
+                        return Err(invalid(
+                            "Alibaba SpeechSynthesizer speed must be between 0.5 and 2.0.",
+                        ));
+                    }
+                    input_obj["rate"] = speed.clone();
                 }
-                let input_obj = json!({ "text": prompt, "voice": voice });
+                if fmt == "opus"
+                    && let Some(br) = obj.get("bit_rate")
+                {
+                    input_obj["bit_rate"] = br.clone();
+                }
                 Ok(Operation::new(
                     "services/audio/tts/SpeechSynthesizer",
-                    json!({ "model": model, "input": input_obj, "parameters": params }),
+                    json!({ "model": model, "input": input_obj }),
                 ))
             } else {
                 let mut payload = json!({
@@ -499,5 +548,66 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn qwen_synthesizer_nests_input_and_validates_opus_and_speed() {
+        use crate::services::media_request::Request;
+        let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
+        let m = Model {
+            provider: "qwen".into(),
+            id: "cosyvoice-v3.5-flash".into(),
+            name: "CosyVoice 3.5".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "qwen-speech".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let req = Request {
+            request_id: None,
+            connection: None,
+            model: Some(m.id.clone()),
+            mode: "text-to-audio".into(),
+            prompt: Some("Hello world".into()),
+            parameters: json!({}),
+            references: vec![],
+            wait: true,
+            output_subdirectory: None,
+            filename_prefix: None,
+        };
+        let ok_params = json!({"voice":"longxiaochun","response_format":"opus","sample_rate":24000,"speed":1.5,"bit_rate":64});
+        let op = prepare_audio(&Input {
+            model: &m,
+            request: &req,
+            parameters: &ok_params,
+            refs: &[],
+            connection: &conn,
+        })
+        .unwrap();
+        assert_eq!(op.path, "services/audio/tts/SpeechSynthesizer");
+        assert_eq!(op.data()["input"]["format"], "opus");
+        assert_eq!(op.data()["input"]["sample_rate"], 24000);
+        assert_eq!(op.data()["input"]["rate"], 1.5);
+        assert_eq!(op.data()["input"]["bit_rate"], 64);
+
+        for bad in [
+            json!({"voice":"longxiaochun","response_format":"opus","sample_rate":22050}),
+            json!({"voice":"longxiaochun","response_format":"opus","sample_rate":44100}),
+            json!({"voice":"longxiaochun","speed":0.4}),
+            json!({"voice":"longxiaochun","speed":2.1}),
+            json!({}),
+        ] {
+            assert!(
+                prepare_audio(&Input {
+                    model: &m,
+                    request: &req,
+                    parameters: &bad,
+                    refs: &[],
+                    connection: &conn,
+                })
+                .is_err(),
+                "expected error for {bad}"
+            );
+        }
     }
 }

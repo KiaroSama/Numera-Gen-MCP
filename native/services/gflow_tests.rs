@@ -90,7 +90,12 @@ fn release_auth_and_install_helpers_cover_branches() {
     let st = status_local(&empty, Some("9.9.9".to_owned()));
     assert!(!st.submodule_present);
     assert_eq!(st.latest_version.as_deref(), Some("9.9.9"));
-    assert!(run_capture("numera-nonexistent-binary-xyz", &[]).is_err());
+    assert!(
+        run_capture_bounded("numera-nonexistent-binary-xyz", &[], Duration::from_secs(2)).is_err()
+    );
+    assert!(find_on_path(&["numera-definitely-missing-cli-v29"]).is_none());
+    let fast = status_fast_local(&empty);
+    assert!(!fast.submodule_present);
     let _ = std::fs::remove_dir_all(&empty);
 }
 

@@ -246,6 +246,18 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     refs.clear();
                     req_refs.clear();
                 }
+                if model.id == "kwaivgi/kling-v3-motion-control" {
+                    let u = "https://example.invalid/motion.mp4";
+                    refs.push(make_ref(Kind::Video, "video", u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Video,
+                        role: "video".into(),
+                        path: None,
+                        output_id: None,
+                        url: Some(u.to_owned()),
+                        data_url: None,
+                    });
+                }
 
                 let req = Request {
                     model: Some(model.id.clone()),
@@ -405,11 +417,20 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
             "google/veo-3.1",
             "image-to-video",
             Some("pan"),
-            &[first, last.clone(), img_b.clone()],
+            &[first.clone(), last.clone()],
         )
         .unwrap();
         assert_eq!(ve.data["input"]["image"], PNG_1X1);
         assert_eq!(ve.data["input"]["last_frame"], last.url);
+        assert!(
+            run(
+                "google/veo-3.1",
+                "image-to-video",
+                Some("pan"),
+                &[first, last.clone(), img_b.clone()],
+            )
+            .is_err()
+        );
     }
     let six = vec![img_a.clone(); 6];
     assert!(run("prunaai/p-image-edit", "image-to-image", Some("edit"), &six).is_err());

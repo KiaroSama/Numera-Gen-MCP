@@ -74,7 +74,7 @@ impl Studio {
                     }
                     p {
                         "Source code, setup guides, release checksums, and issue tracking live on GitHub at "
-                        a.out href=(REPO_URL) target="_blank" rel="noreferrer noopener" { (REPO_URL) (icon("external")) }
+                        a.out.help-repo-link href=(REPO_URL) target="_blank" rel="noreferrer noopener" { (REPO_URL) (icon("external")) }
                         "."
                     }
                 }
@@ -156,6 +156,19 @@ pub(super) fn gflow_panel(
             }
             dl.facts {
                 dt { "Installed version" } dd.mono { (ver) }
+                @if let Some(latest) = &st.latest_version {
+                    dt { "Latest release" } dd.mono { "v" (latest) }
+                    dt { "Update status" }
+                    dd {
+                        @if st.update_available {
+                            span.tag.warn { "Update available" }
+                        } @else if st.installed {
+                            span.tag.ok { "Up to date" }
+                        } @else {
+                            "Not installed (optional)"
+                        }
+                    }
+                }
                 dt { "Submodule present" } dd { (if st.submodule_present { "Yes (integrations/gflow-cli)" } else { "Not checked out" }) }
                 dt { "uv available" } dd { (if st.uv_available { "Yes" } else { "Missing — install uv to manage gflow-cli" }) }
                 dt { "Auth status" } dd { (st.auth_detail) }
@@ -169,17 +182,17 @@ pub(super) fn gflow_panel(
                 }
             }
             div.actions {
-                form method="post" action=(action_url) {
+                form method="post" action=(action_url) data-busy-label="Checking…" {
                     (check_sec)
                     button.btn.small type="submit" { "Check status & latest release" }
                 }
                 @if !st.installed {
-                    form method="post" action=(action_url) {
+                    form method="post" action=(action_url) data-busy-label="Installing…" {
                         (install_sec)
                         button.btn.small.primary type="submit" { "Install gflow-cli (optional)" }
                     }
                 } @else {
-                    form method="post" action=(action_url) {
+                    form method="post" action=(action_url) data-busy-label="Updating…" {
                         (update_sec)
                         button.btn.small.primary type="submit" { "Update to latest release" }
                     }

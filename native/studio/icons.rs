@@ -403,9 +403,14 @@ pub fn route_badge(brand_info: &RouteBrand, size_class: &str, alt: &str) -> Html
         .as_deref()
         .filter(|u| crate::config::managed::check_icon_url(u).is_ok())
     {
+        let fallback = format!(
+            "{}provider-icon/generic.svg?v={}",
+            super::current_base(),
+            asset_version("generic.svg")
+        );
         return html! {
             span class=(format!("prov-icon {size_class}")) data-provider="custom" data-custom-icon="1" {
-                img src=(src) alt=(alt) loading="eager" decoding="async";
+                img src=(src) alt=(alt) loading="eager" decoding="async" referrerpolicy="no-referrer" data-fallback-src=(fallback);
             }
         };
     }

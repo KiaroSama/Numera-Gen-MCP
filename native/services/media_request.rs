@@ -185,8 +185,70 @@ pub fn decode_data(raw: &str, kind: Kind, limit: usize) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+fn normalize_fal_integers(
+    obj: &mut serde_json::Map<String, Json>,
+    fal_contract: Option<&Value>,
+) -> Result<()> {
+    const KNOWN_INTS: &[&str] = &[
+        "duration",
+        "duration_seconds",
+        "num_images",
+        "seed",
+        "num_inference_steps",
+        "steps",
+        "width",
+        "height",
+        "fps",
+        "frames",
+        "num_frames",
+        "n",
+        "variants",
+        "batchSize",
+        "num_outputs",
+        "face_count",
+        "sample_rate",
+        "bit_rate",
+    ];
+    let schema_ints: std::collections::HashSet<&str> = fal_contract
+        .and_then(|c| c["inputSchema"]["properties"].as_object())
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, prop)| {
+            if prop["type"] == "integer" {
+                k.as_str()
+            } else {
+                None
+            }
+        })
+        .collect();
+    for (key, val) in obj.iter_mut() {
+        let is_int_field = KNOWN_INTS.contains(&key.as_str()) || schema_ints.contains(key.as_str());
+        if !is_int_field {
+            continue;
+        }
+        if let Some(f) = val.as_f64() {
+            if !f.is_finite() {
+                return Err(invalid("Numeric parameter must be finite."));
+            }
+            if f.fract() == 0.0 && f >= (i64::MIN as f64) && f <= (i64::MAX as f64) && val.is_f64()
+            {
+                let i = f as i64;
+                if i >= 0 {
+                    *val = Json::from(i as u64);
+                } else {
+                    *val = Json::from(i);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn effective_parameters(connection: &Value, model: &str, request: &Request) -> Result<Json> {
     let mut parameters = serde_json::Map::new();
+    let fal_contract = connection["modelOverrides"]
+        .get(model)
+        .and_then(|entry| entry.get("falContract"));
     for defaults in [
         &connection["defaults"],
         &connection["modelOverrides"][model]["defaults"],
@@ -216,6 +278,9 @@ pub fn effective_parameters(connection: &Value, model: &str, request: &Request) 
             .ok_or_else(|| invalid("Native media parameters must be an object."))?
             .clone(),
     );
+    if connection["adapter"] == "fal-queue" || fal_contract.is_some() {
+        normalize_fal_integers(&mut parameters, fal_contract)?;
+    }
     Ok(Json::Object(parameters))
 }
 
@@ -344,4 +409,39 @@ pub async fn references(
         });
     }
     Ok((wire, Json::Array(hashes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_fal_integers_converts_exact_floats_only() {
+        let mut obj = serde_json::json!({
+            "duration": 5.0,
+            "num_images": 2.0,
+            "guidance_scale": 3.5,
+            "custom_int": 4.0
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let contract: Value = serde_json::from_value(serde_json::json!({
+            "inputSchema": {
+                "properties": {
+                    "custom_int": { "type": "integer" }
+                }
+            }
+        }))
+        .unwrap();
+        normalize_fal_integers(&mut obj, Some(&contract)).unwrap();
+        assert_eq!(obj["duration"].as_u64(), Some(5));
+        assert_eq!(obj["num_images"].as_u64(), Some(2));
+        assert_eq!(obj["custom_int"].as_u64(), Some(4));
+        assert_eq!(obj["guidance_scale"].as_f64(), Some(3.5));
+        let mut bad = serde_json::Map::new();
+        bad.insert("duration".to_owned(), Json::from(3.5));
+        normalize_fal_integers(&mut bad, None).unwrap();
+        assert_eq!(bad["duration"].as_f64(), Some(3.5));
+    }
 }

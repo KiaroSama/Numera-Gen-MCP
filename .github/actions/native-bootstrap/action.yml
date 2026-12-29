@@ -110,7 +110,7 @@ runs:
           .ci-cache/cargo/registry/cache
           .ci-cache/cargo/git/db
           target
-          !target/llvm-cov-target
+          !target/llvm-cov-target/**
           !target/**/*.profraw
           !target/**/*.profdata
         key: numera-cargo-v2-${{ inputs.target }}-${{ inputs.coverage }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["studio.ts"]
+  "include": ["pickers.ts", "interactions.ts", "studio.ts"]
 }

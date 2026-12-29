@@ -389,3 +389,35 @@ fn run_gflow_artifact_reads_output_and_reports_missing_file() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gflow_mime_sniff_and_dir_containment() {
+    assert_eq!(
+        sniff_gflow_mime(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a], false).unwrap(),
+        "image/png"
+    );
+    assert_eq!(
+        sniff_gflow_mime(&[0xFF, 0xD8, 0xFF, 0xE0], false).unwrap(),
+        "image/jpeg"
+    );
+    assert_eq!(
+        sniff_gflow_mime(b"RIFF\x00\x00\x00\x00WEBP", false).unwrap(),
+        "image/webp"
+    );
+    assert_eq!(
+        sniff_gflow_mime(b"\x00\x00\x00\x18ftypmp42", true).unwrap(),
+        "video/mp4"
+    );
+    assert!(sniff_gflow_mime(b"not-media", false).is_err());
+    let dir = std::env::temp_dir().join(format!("numera-gflow-cont-{}", uuid::Uuid::new_v4()));
+    let outside =
+        std::env::temp_dir().join(format!("numera-gflow-out-{}.png", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let inside = dir.join("ok.png");
+    std::fs::write(&inside, b"ok").unwrap();
+    std::fs::write(&outside, b"no").unwrap();
+    assert!(validate_inside_dir(&dir, &inside).is_ok());
+    assert!(validate_inside_dir(&dir, &outside).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&outside);
+}

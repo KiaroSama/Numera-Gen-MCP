@@ -11,8 +11,6 @@ type DocumentWithTransition = Document & {
 const PIN_STORAGE_KEY = "numera.studio.pinned.v1";
 const RAIL_STORAGE_KEY = "numera.studio.rail.v1";
 const PING_INTERVAL_MS = 4000;
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 8;
 
 function qId(id: string): HTMLElement | null {
   return document.getElementById(id);
@@ -154,18 +152,43 @@ function renderPinnedSection(pinned: Array<string>): void {
   }
 }
 
+let pinnedMemory: Array<string> = [];
+let pinnedLoaded = false;
+
+function getPinnedKeys(): Array<string> {
+  if (!pinnedLoaded) {
+    pinnedMemory = readPinnedKeys();
+    pinnedLoaded = true;
+  }
+  return pinnedMemory;
+}
+
 function togglePin(key: string): void {
   if (!key) {
     return;
   }
-  const current = readPinnedKeys();
+  const current = getPinnedKeys();
   const next = current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
+  pinnedMemory = next;
+  pinnedLoaded = true;
   writePinnedKeys(next);
   renderPinnedSection(next);
 }
 
+function isFocusableVisible(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected) {
+    return false;
+  }
+  if (el.closest("[hidden]")) {
+    return false;
+  }
+  return el.getClientRects().length > 0;
+}
+
 function initSidebar(): void {
-  renderPinnedSection(readPinnedKeys());
+  renderPinnedSection(getPinnedKeys());
+  const mobileMq = window.matchMedia("(max-width: 820px)");
+  const filter = document.querySelector<HTMLInputElement>("#rail-filter");
 
   const nav = qId("rail-nav");
   if (nav) {
@@ -181,12 +204,22 @@ function initSidebar(): void {
       const orig = nav.querySelector<HTMLButtonElement>(
         `.nav-row:not([data-pinned-clone="1"]) [data-pin-key="${CSS.escape(key)}"]`,
       );
-      (btn.isConnected ? btn : orig)?.focus();
+      const nextPin = nav.querySelector<HTMLButtonElement>("#pinned-list .nav-row [data-pin-key]");
+      if (isFocusableVisible(btn)) {
+        btn.focus();
+      } else if (isFocusableVisible(orig)) {
+        orig.focus();
+      } else if (isFocusableVisible(nextPin)) {
+        nextPin.focus();
+      } else if (isFocusableVisible(filter)) {
+        filter.focus();
+      }
     });
   }
-  const filter = document.querySelector<HTMLInputElement>("#rail-filter");
   filter?.addEventListener("input", () => {
-    if (document.documentElement.dataset.rail === "collapsed") {
+    const compactDesktop =
+      !mobileMq.matches && document.documentElement.dataset.rail === "collapsed";
+    if (compactDesktop) {
       return;
     }
     const q = filter.value.trim().toLowerCase();
@@ -206,6 +239,14 @@ function initConnectionMonitor(): void {
   }
   const label = pill.querySelector<HTMLElement>(".conn-text");
   const pingUrl = `${getBasePrefix()}ping`;
+  let navigating = false;
+  let consecutiveFails = 0;
+  window.addEventListener("beforeunload", () => {
+    navigating = true;
+  });
+  window.addEventListener("pagehide", () => {
+    navigating = true;
+  });
   const setState = (ok: boolean): void => {
     pill.dataset.state = ok ? "ok" : "connecting";
     if (label) {
@@ -214,12 +255,12 @@ function initConnectionMonitor(): void {
   };
   let inFlight = false;
   const check = async (): Promise<void> => {
-    if (inFlight || document.hidden) {
+    if (inFlight || document.hidden || navigating) {
       return;
     }
     inFlight = true;
     const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 2500);
+    const timer = window.setTimeout(() => ctrl.abort(), 4000);
     try {
       const res = await window.fetch(pingUrl, {
         method: "GET",
@@ -227,9 +268,22 @@ function initConnectionMonitor(): void {
         credentials: "same-origin",
         signal: ctrl.signal,
       });
-      setState(res.ok);
+      if (res.ok) {
+        consecutiveFails = 0;
+        setState(true);
+      } else if (!navigating) {
+        consecutiveFails += 1;
+        if (consecutiveFails >= 2) {
+          setState(false);
+        }
+      }
     } catch {
-      setState(false);
+      if (!navigating) {
+        consecutiveFails += 1;
+        if (consecutiveFails >= 2) {
+          setState(false);
+        }
+      }
     } finally {
       window.clearTimeout(timer);
       inFlight = false;
@@ -238,6 +292,7 @@ function initConnectionMonitor(): void {
   window.setInterval(() => void check(), PING_INTERVAL_MS);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
+      navigating = false;
       void check();
     }
   });
@@ -427,133 +482,15 @@ function initImportFilter(): void {
   sync();
 }
 
-function initLightbox(): void {
-  const dialog = document.querySelector<HTMLDialogElement>("#zoom-lightbox");
-  const stage = qId("zoom-stage");
-  const img = document.querySelector<HTMLImageElement>("#zoom-img");
-  const title = qId("zoom-title");
-  const pct = qId("zoom-pct");
-  if (!dialog || !stage || !img) {
-    return;
-  }
-  let scale = 1,
-    panX = 0,
-    panY = 0,
-    dragging = false,
-    dragStartX = 0,
-    dragStartY = 0;
-  const render = (): void => {
-    img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-    if (pct) {
-      pct.textContent = `${Math.round(scale * 100)}%`;
-    }
-    stage.dataset.zoomed = scale > 1.05 ? "1" : "0";
-  };
-  const setZoom = (next: number): void => {
-    scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next * 100) / 100));
-    if (scale <= 1) {
-      panX = 0;
-      panY = 0;
-    }
-    render();
-  };
-  const resetFit = (): void => {
-    scale = 1;
-    panX = 0;
-    panY = 0;
-    render();
-  };
-  for (const trigger of document.querySelectorAll<HTMLElement>(".zoom-trigger[data-zoom-src]")) {
-    trigger.addEventListener("click", () => {
-      const src = trigger.dataset.zoomSrc ?? "";
-      if (!src) {
-        return;
-      }
-      img.src = src;
-      img.alt = trigger.dataset.zoomAlt ?? "Preview";
-      if (title) {
-        title.textContent = img.alt;
-      }
-      resetFit();
-      dialog.showModal();
-    });
-  }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-zoom-op]")) {
-    btn.addEventListener("click", () => {
-      const op = btn.dataset.zoomOp;
-      if (op === "in") {
-        setZoom(scale * 1.35);
-      } else if (op === "out") {
-        setZoom(scale / 1.35);
-      } else if (op === "actual") {
-        setZoom(Math.max(1, img.naturalWidth / Math.max(1, img.clientWidth) || 2));
-      } else {
-        resetFit();
-      }
-    });
-  }
-  stage.addEventListener(
-    "wheel",
-    (event) => {
-      event.preventDefault();
-      setZoom(scale * (event.deltaY < 0 ? 1.18 : 1 / 1.18));
-    },
-    { passive: false },
-  );
-  img.addEventListener("dblclick", () => (scale > 1.1 ? resetFit() : setZoom(2.25)));
-  stage.addEventListener("pointerdown", (event) => {
-    if (scale > 1) {
-      dragging = true;
-      dragStartX = event.clientX - panX;
-      dragStartY = event.clientY - panY;
-      stage.setPointerCapture(event.pointerId);
-    }
-  });
-  stage.addEventListener("pointermove", (event) => {
-    if (dragging) {
-      panX = event.clientX - dragStartX;
-      panY = event.clientY - dragStartY;
-      render();
-    }
-  });
-  const endDrag = (): void => {
-    dragging = false;
-  };
-  stage.addEventListener("pointerup", endDrag);
-  stage.addEventListener("pointercancel", endDrag);
-}
-
-function initDetailModelFilter(): void {
-  const input = document.querySelector<HTMLInputElement>("#detail-model-filter");
-  if (!input) {
-    return;
-  }
-  input.addEventListener("input", () => {
-    const q = input.value.trim().toLowerCase();
-    for (const row of document.querySelectorAll<HTMLElement>("[data-model-search]")) {
-      const hay = row.dataset.modelSearch ?? "";
-      row.hidden = q.length > 0 && !hay.includes(q);
-    }
-  });
-}
-
-function initConfirmForms(): void {
-  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-confirm]")) {
-    form.addEventListener("submit", (event) => {
-      const msg = form.dataset.confirm ?? "Confirm this action?";
-      if (!window.confirm(msg)) {
-        event.preventDefault();
-      }
-    });
-  }
-}
-
 function initRailCollapse(): void {
   const toggle = document.querySelector<HTMLButtonElement>("#rail-toggle");
   const mobileToggle = document.querySelector<HTMLButtonElement>("#mobile-nav-toggle");
   const nav = qId("rail-nav");
-  let savedGroupState: Array<boolean> = [];
-  let savedFilter = "";
+  const mobileMq = window.matchMedia("(max-width: 820px)");
+  let desktopCollapsed = storageGet(RAIL_STORAGE_KEY) === "collapsed";
+  let savedDesktopGroups: Array<boolean> = [];
+  let savedDesktopFilter = "";
+  let focusedTipEl: HTMLElement | null = null;
   const tip = document.createElement("div");
   tip.className = "rail-floating-tip";
   tip.hidden = true;
@@ -561,18 +498,25 @@ function initRailCollapse(): void {
 
   const hideTip = (): void => {
     tip.hidden = true;
+    focusedTipEl = null;
   };
   const showTip = (el: HTMLElement): void => {
     const text = el.getAttribute("title") ?? el.getAttribute("aria-label") ?? "";
     if (
       !text ||
       document.documentElement.dataset.rail !== "collapsed" ||
-      window.innerWidth <= 820
+      mobileMq.matches ||
+      !el.isConnected
     ) {
       hideTip();
       return;
     }
     const rect = el.getBoundingClientRect();
+    if (rect.height === 0 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      hideTip();
+      return;
+    }
+    focusedTipEl = el;
     tip.textContent = text;
     tip.style.left = `${Math.round(rect.right + 10)}px`;
     tip.style.top = `${Math.round(rect.top + rect.height / 2 - 14)}px`;
@@ -589,16 +533,30 @@ function initRailCollapse(): void {
     nav.addEventListener("focusin", onShow);
     nav.addEventListener("pointerout", hideTip);
     nav.addEventListener("focusout", hideTip);
-    nav.addEventListener("scroll", hideTip, { passive: true });
+    nav.addEventListener(
+      "scroll",
+      () => {
+        if (focusedTipEl && document.activeElement === focusedTipEl) {
+          showTip(focusedTipEl);
+        } else {
+          hideTip();
+        }
+      },
+      { passive: true },
+    );
   }
-  const applyDesktop = (collapsed: boolean): void => {
+  const applyViewport = (): void => {
     const filter = document.querySelector<HTMLInputElement>("#rail-filter");
     const groups = Array.from(
       document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
     );
-    if (collapsed) {
-      savedGroupState = groups.map((g) => g.open);
-      savedFilter = filter?.value ?? "";
+    if (mobileMq.matches) {
+      delete document.documentElement.dataset.rail;
+      hideTip();
+      if (filter) {
+        filter.dispatchEvent(new Event("input"));
+      }
+    } else if (desktopCollapsed) {
       groups.forEach((g) => {
         g.open = true;
       });
@@ -609,29 +567,47 @@ function initRailCollapse(): void {
     } else {
       delete document.documentElement.dataset.rail;
       hideTip();
-      if (savedGroupState.length === groups.length) {
+      if (savedDesktopGroups.length === groups.length) {
         groups.forEach((g, i) => {
-          g.open = savedGroupState[i] ?? true;
+          g.open = savedDesktopGroups[i] ?? true;
         });
       }
-      if (filter && savedFilter) {
-        filter.value = savedFilter;
+      if (filter) {
+        filter.value = savedDesktopFilter;
         filter.dispatchEvent(new Event("input"));
       }
     }
     if (toggle) {
-      const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
-      toggle.setAttribute("aria-expanded", String(!collapsed));
+      const label = desktopCollapsed ? "Expand sidebar" : "Collapse sidebar";
+      toggle.setAttribute("aria-expanded", String(!desktopCollapsed));
       toggle.setAttribute("aria-label", label);
       toggle.title = label;
     }
   };
+  const setDesktopCollapsed = (collapsed: boolean): void => {
+    const filter = document.querySelector<HTMLInputElement>("#rail-filter");
+    const groups = Array.from(
+      document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
+    );
+    if (collapsed && !mobileMq.matches) {
+      savedDesktopGroups = groups.map((g) => g.open);
+      savedDesktopFilter = filter?.value ?? "";
+    }
+    desktopCollapsed = collapsed;
+    applyViewport();
+  };
   if (toggle) {
-    applyDesktop(storageGet(RAIL_STORAGE_KEY) === "collapsed");
+    if (desktopCollapsed) {
+      const groups = Array.from(
+        document.querySelectorAll<HTMLDetailsElement>("#rail-nav details.nav-group"),
+      );
+      savedDesktopGroups = groups.map(() => true);
+    }
+    applyViewport();
     toggle.addEventListener("click", () => {
-      if (window.innerWidth > 820) {
-        const next = document.documentElement.dataset.rail !== "collapsed";
-        applyDesktop(next);
+      if (!mobileMq.matches) {
+        const next = !desktopCollapsed;
+        setDesktopCollapsed(next);
         storageSet(RAIL_STORAGE_KEY, next ? "collapsed" : "expanded");
       }
     });
@@ -658,117 +634,12 @@ function initRailCollapse(): void {
         mobileToggle.focus();
       }
     });
-    window.addEventListener("resize", () => {
+    mobileMq.addEventListener("change", () => {
       hideTip();
-      if (window.innerWidth > 820 && document.documentElement.dataset.mobileNav === "open") {
+      if (!mobileMq.matches && document.documentElement.dataset.mobileNav === "open") {
         setMobileOpen(false);
       }
-    });
-  }
-}
-
-function wireSelectPicker(searchId: string, selectId: string): void {
-  const input = document.querySelector<HTMLInputElement>(`#${CSS.escape(searchId)}`);
-  const sel = document.querySelector<HTMLSelectElement>(`#${CSS.escape(selectId)}`);
-  if (!input || !sel) {
-    return;
-  }
-  input.addEventListener("input", () => {
-    const q = input.value.trim().toLowerCase();
-    let firstVisible: HTMLOptionElement | null = null;
-    let selectedVisible = false;
-    for (const opt of Array.from(sel.options)) {
-      const show = !q || `${opt.textContent ?? ""} ${opt.value}`.toLowerCase().includes(q);
-      opt.hidden = !show;
-      if (show && !firstVisible) {
-        firstVisible = opt;
-      }
-      if (show && opt.selected) {
-        selectedVisible = true;
-      }
-    }
-    if (!selectedVisible && firstVisible) {
-      sel.value = firstVisible.value;
-    }
-  });
-}
-
-function initCreatePickers(): void {
-  wireSelectPicker("create-conn-search", "create-conn-select");
-  wireSelectPicker("create-model-search", "create-model-select");
-}
-
-function initCreatePromptValidation(): void {
-  const form = document.querySelector<HTMLFormElement>("#create-compose-form");
-  const prompt = document.querySelector<HTMLTextAreaElement>("#create-prompt");
-  const err = qId("create-prompt-error");
-  if (!form || !prompt || !err) {
-    return;
-  }
-  prompt.addEventListener("input", () => {
-    if (prompt.value.trim()) {
-      err.hidden = true;
-    }
-  });
-  form.addEventListener("submit", (event) => {
-    if (prompt.required && !prompt.value.trim()) {
-      event.preventDefault();
-      err.hidden = false;
-      prompt.focus();
-    }
-  });
-}
-
-function updateCheckGroupCount(group: string): void {
-  const boxes = document.querySelectorAll<HTMLInputElement>(
-    `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
-  );
-  const selected = Array.from(boxes).filter((b) => b.checked).length;
-  const counter = document.querySelector<HTMLElement>(`[data-check-count="${CSS.escape(group)}"]`);
-  if (counter) {
-    counter.textContent = `${selected} of ${boxes.length} selected`;
-  }
-}
-
-function initCheckGroupControls(): void {
-  const seen = new Set<string>();
-  for (const box of document.querySelectorAll<HTMLInputElement>("input[data-check-item]")) {
-    const group = box.dataset.checkItem ?? "";
-    if (group) {
-      seen.add(group);
-      box.addEventListener("change", () => updateCheckGroupCount(group));
-    }
-  }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>(
-    "[data-check-group][data-check-op]",
-  )) {
-    const group = btn.dataset.checkGroup ?? "";
-    if (!group) {
-      continue;
-    }
-    btn.addEventListener("click", () => {
-      const checked = btn.dataset.checkOp === "all";
-      for (const box of document.querySelectorAll<HTMLInputElement>(
-        `input[type="checkbox"][data-check-item="${CSS.escape(group)}"]`,
-      )) {
-        if (!box.closest("[hidden]")) {
-          box.checked = checked;
-        }
-      }
-      updateCheckGroupCount(group);
-    });
-  }
-  seen.forEach(updateCheckGroupCount);
-}
-
-function initHistoryBack(): void {
-  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-history-back]")) {
-    btn.addEventListener("click", () => {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.location.assign(btn.dataset.fallbackHref ?? "connections");
-      }
+      applyViewport();
     });
   }
 }
@@ -781,10 +652,3 @@ initCopyButtons();
 initProviderSearch();
 initModals();
 initImportFilter();
-initCheckGroupControls();
-initHistoryBack();
-initDetailModelFilter();
-initCreatePickers();
-initCreatePromptValidation();
-initConfirmForms();
-initLightbox();

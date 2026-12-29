@@ -312,11 +312,20 @@ pub fn strip_ts(input: &str) -> String {
 
 pub fn generate() -> io::Result<()> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let ts_path = manifest_dir.join("native/studio/client/studio.ts");
-    println!("cargo:rerun-if-changed={}", ts_path.display());
+    let studio_ts = manifest_dir.join("native/studio/client/studio.ts");
+    let pickers_ts = manifest_dir.join("native/studio/client/pickers.ts");
+    let interactions_ts = manifest_dir.join("native/studio/client/interactions.ts");
+    println!("cargo:rerun-if-changed={}", studio_ts.display());
+    println!("cargo:rerun-if-changed={}", pickers_ts.display());
+    println!("cargo:rerun-if-changed={}", interactions_ts.display());
     println!("cargo:rerun-if-changed=build_studio_js.rs");
-    let ts_source = fs::read_to_string(&ts_path)?;
-    let js = strip_ts(&ts_source);
+    let combined = format!(
+        "{}\n{}\n{}\n",
+        fs::read_to_string(&pickers_ts)?,
+        fs::read_to_string(&interactions_ts)?,
+        fs::read_to_string(&studio_ts)?
+    );
+    let js = strip_ts(&combined);
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     fs::write(out_dir.join("studio.js"), js)
 }

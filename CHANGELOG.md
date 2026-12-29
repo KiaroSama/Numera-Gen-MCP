@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.9.0 — 2026-12-29
+
+### Added
+- In-dropdown searchable Combobox pickers (`native/studio/client/pickers.ts`) for Create's Connection and Model selectors with keyboard navigation, empty/clear states, and zero-match submit blocking.
+- Self-contained `native/studio/client/interactions.ts` extracted from `studio.ts` so every Studio TypeScript module stays well below the 800-line ceiling.
+- `ETag` and `Cache-Control: private, max-age=3600, immutable` headers with `304 Not Modified` responses for `studio.css`, `studio.js`, and `logo.png`.
+- Non-blocking `gflow_cache` (60s TTL + background warm-up), pure-PATH `find_on_path`, bounded subprocess timeouts, `Latest release` / `Update status` display, and `data-busy-label` feedback for Google Flow (`gflow-cli v0.124.0`).
+- `fal` exact-integer float normalization (`native/services/media_request.rs`), `PromptRule` (`venice-upscale` hides main prompt), `max_output_count` (`fireworks: 1`, `venice: 4`), `DiscoveryPage` truncation metadata, and generated `docs/testing/route-coverage-report.json` (`45` providers, `1,669` routes).
+
+### Changed
+- Tokio worker threads increased to `4`; `initConnectionMonitor` tolerates page unloads and waits for 2 consecutive failures before flagging offline, stopping false `"Connecting..."` flashes during provider clicks.
+- Managed `config/router.json` accepts `auth.type == "none"` strictly for `flow` (`engine: "gflow"`).
+- Replicate builders split `veo-3.1-fast` vs `veo-3.1` and cover `flux-kontext-pro`/`max`, `ideogram-4-5/4-6-precise-edit`, `restore-image`, `hunyuan-3d-3.6`, `kling-v3-motion-control`, and `kling-v4.5-preview` frame ordering.
+- Alibaba `qwen-speech` nests `text`, `voice`, `format`, `sample_rate`, `rate` (`0.5..=2.0`), and `bit_rate` inside `"input"` with `opus` sample-rate validation; direct Gemini Lyria supports inline refs and `output_format`.
+- `usage::estimate_cost` drops `.clamp(1, 16)`, `lookup_catalog_model_for` removes cross-provider `find_any` fallback, and hard budget caps block unknown-cost models when enforced.
+- `native/files/output.rs` strips Windows `\\?\` prefixes on creation; `native/jobs/store.rs` preserves tri-state `icon_url`; custom HTTPS icons add `referrerpolicy="no-referrer"` and `data-fallback-src`.
+- `#create-compose-form` uses `novalidate` for inline empty-prompt feedback, TTS routes display a voice-direction placeholder, and `.github/actions/native-bootstrap/action.yml` excludes `!target/llvm-cov-target/**` from Cargo cache archives.
+- Updated `async-compression` (`0.4.56`), `bitflags` (`2.13.3`), `compression-codecs` (`0.4.51`), and `pxfm` (`0.2.5`).
+
 ## 2.8.0 — 2026-12-28
 
 ### Added

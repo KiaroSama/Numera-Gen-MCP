@@ -1,15 +1,15 @@
 {
   "name": "numera-studio-client",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});new Function(js);})\"",
-    "check:bundle": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(fs.readFileSync('studio.ts','utf8'),{mode:'strip'});new Function(js);})\"",
+    "build": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(['pickers.ts','interactions.ts','studio.ts'].map(f=>fs.readFileSync(f,'utf8')).join('\\n'),{mode:'strip'});new Function(js);})\"",
+    "check:bundle": "node -e \"import('node:fs').then(async fs=>{const {stripTypeScriptTypes}=await import('node:module');const js=stripTypeScriptTypes(['pickers.ts','interactions.ts','studio.ts'].map(f=>fs.readFileSync(f,'utf8')).join('\\n'),{mode:'strip'});new Function(js);})\"",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
-    "fmt": "oxfmt --write studio.ts oxlint.config.ts",
-    "fmt:check": "oxfmt --check studio.ts oxlint.config.ts"
+    "fmt": "oxfmt --write pickers.ts interactions.ts studio.ts oxlint.config.ts",
+    "fmt:check": "oxfmt --check pickers.ts interactions.ts studio.ts oxlint.config.ts"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "latest",

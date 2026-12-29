@@ -66,3 +66,33 @@ fn estimate_cost_scales_with_output_count_and_provider_lookup() {
     }
     assert!(lookup_catalog_model_for("nonexistent-provider", "gpt-image-1").is_none());
 }
+
+#[test]
+fn estimate_cost_unclamped_and_unknown_budget_enforcement() {
+    let m = lookup_catalog_model_for("openai", "gpt-image-1");
+    let one = estimate_cost(m, "gpt-image-1", &json!({"n": 1}));
+    let twenty = estimate_cost(m, "gpt-image-1", &json!({"n": 20}));
+    if let (Some(b), Some(x20)) = (one.estimated_usd, twenty.estimated_usd) {
+        assert!((x20 - b * 20.0).abs() < 1e-6, "base={b}, x20={x20}");
+    }
+    let dir = std::env::temp_dir().join(format!("numera-budget-test-{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&dir);
+    let store = Store::open(&dir.join("jobs.db")).unwrap();
+    let enforced = crate::compat::value::Value::from_serde(&json!({
+        "budget": { "dailyLimitUsd": 5.0, "enforce": true }
+    }))
+    .unwrap();
+    let err = check_budget_opt(&store, &enforced, None).unwrap_err();
+    assert_eq!(err.code, "budget_exceeded");
+    let warn_only = crate::compat::value::Value::from_serde(&json!({
+        "budget": { "dailyLimitUsd": 5.0, "enforce": false }
+    }))
+    .unwrap();
+    assert!(
+        check_budget_opt(&store, &warn_only, None)
+            .unwrap()
+            .is_some()
+    );
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -8,6 +8,8 @@ mod studio;
 mod studio_extra;
 #[path = "router/studio_populated.rs"]
 mod studio_populated;
+#[path = "router/v29_contracts.rs"]
+mod v29_contracts;
 use numera_gen_mcp::{
     config::{Config, managed},
     router::{catalog, proxy},

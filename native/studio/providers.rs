@@ -405,6 +405,19 @@ impl Studio {
         notice: Option<&str>,
         is_warning: bool,
     ) -> Result<Html> {
+        self.provider_detail_with_gflow(id, imported, import_conn, notice, is_warning, None)
+            .await
+    }
+
+    pub(super) async fn provider_detail_with_gflow(
+        &self,
+        id: &str,
+        imported: Option<&[import_models::DiscoveredModel]>,
+        import_conn: Option<&str>,
+        notice: Option<&str>,
+        is_warning: bool,
+        gflow_override: Option<&crate::services::gflow::Status>,
+    ) -> Result<Html> {
         let cat = catalog::get()?;
         let snapshot = self.app.current()?;
         let conns = snapshot.config.value["connections"].as_object();
@@ -439,8 +452,9 @@ impl Studio {
                 })
                 .unwrap_or_default();
             let gflow_panel = if p.id == "flow" {
-                let root = &snapshot.runtime.root;
-                let st = crate::services::gflow::status_local(root, None);
+                let st = gflow_override
+                    .cloned()
+                    .unwrap_or_else(|| self.cached_or_fast_gflow_status(&snapshot.runtime.root));
                 Some(super::help::gflow_panel(
                     &self.security("gflow_check"),
                     &self.security("gflow_install"),

@@ -5,6 +5,18 @@ on:
     branches: [main]
     paths:
       - "native/studio/client/**"
+      - "native/studio/studio.css"
+      - "native/studio/*.rs"
+      - "build_studio_js.rs"
+      - "build.rs"
+      - ".github/workflows/studio-client.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "native/studio/client/**"
+      - "native/studio/studio.css"
+      - "native/studio/*.rs"
+      - "build_studio_js.rs"
       - "build.rs"
       - ".github/workflows/studio-client.yml"
   workflow_dispatch:

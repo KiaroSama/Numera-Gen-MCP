@@ -210,10 +210,11 @@ fn publish(
             return Err(error());
         }
     }
+    let clean_path = strip_windows_unc(target.to_str().ok_or_else(error)?);
     let mut output = json!({
         "output_id": output_id,
         "request_id": id,
-        "path": target.to_str().ok_or_else(error)?,
+        "path": clean_path,
     });
     for (key, value) in metadata.as_object().ok_or_else(error)? {
         output[key] = value.clone();

@@ -566,9 +566,10 @@ impl Store {
                         out["adapter"] = json!(a);
                     }
                     if out.get("icon_url").is_none()
-                        && let Some(ic) = r["icon_url"].as_str().or_else(|| r["iconUrl"].as_str())
+                        && let Some(ic) = r.get("icon_url").or_else(|| r.get("iconUrl"))
+                        && (ic.is_string() || ic.is_null())
                     {
-                        out["icon_url"] = json!(ic);
+                        out["icon_url"] = ic.clone();
                     }
                     if out.get("engine").is_none()
                         && let Some(eng) = r["upstream_job"]["engine"].as_str()

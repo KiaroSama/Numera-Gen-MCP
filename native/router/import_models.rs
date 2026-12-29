@@ -18,6 +18,14 @@ pub struct DiscoveredModel {
     pub modality: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveryPage {
+    pub models: Vec<DiscoveredModel>,
+    pub truncated: bool,
+    pub pages_fetched: usize,
+    pub reason: Option<String>,
+}
+
 const MEDIA_TOKENS: &[&str] = &[
     "image",
     "img",
@@ -87,12 +95,32 @@ const MEDIA_TOKENS: &[&str] = &[
 pub fn classify_modality(id: &str) -> &'static str {
     let low = id.to_ascii_lowercase();
     if [
-        "video", "sora", "veo", "kling", "wan", "hailuo", "runway", "luma", "pika", "hunyuan",
+        "whisper",
+        "embed",
+        "rerank",
+        "transcribe",
+        "speech-to-text",
+        "stt",
+        "moderation",
     ]
     .iter()
     .any(|t| low.contains(t))
     {
-        "video"
+        return "other";
+    }
+    if [
+        "3d",
+        "meshy",
+        "tripo",
+        "rodin",
+        "trellis",
+        "hunyuan-3d",
+        "hunyuan3d",
+    ]
+    .iter()
+    .any(|t| low.contains(t))
+    {
+        "3d"
     } else if [
         "audio",
         "tts",
@@ -102,19 +130,46 @@ pub fn classify_modality(id: &str) -> &'static str {
         "suno",
         "udio",
         "lyria",
-        "whisper",
         "elevenlabs",
+        "cosyvoice",
+        "acestep",
+        "ace-step",
     ]
     .iter()
     .any(|t| low.contains(t))
     {
         "audio"
-    } else if ["3d", "meshy", "tripo", "rodin", "trellis"]
-        .iter()
-        .any(|t| low.contains(t))
+    } else if [
+        "qwen-image",
+        "wan2.1-t2i",
+        "wan2.2-t2i",
+        "wan2.5-t2i",
+        "wan2.5-i2i",
+        "wan-2.5-t2i",
+        "wan-2.5-i2i",
+        "wan2.6-image",
+        "wan-2.6-image",
+        "wan2.6-t2i",
+        "wan-2.6-t2i",
+        "wan2.7-image",
+        "wan-2.7-image",
+        "wanx2.1-imageedit",
+    ]
+    .iter()
+    .any(|t| low.contains(t))
     {
-        "3d"
-    } else if MEDIA_TOKENS.iter().any(|t| low.contains(t)) {
+        "image"
+    } else if [
+        "video", "sora", "veo", "kling", "wan", "hailuo", "runway", "luma", "pika", "hunyuan",
+    ]
+    .iter()
+    .any(|t| low.contains(t))
+    {
+        "video"
+    } else if MEDIA_TOKENS
+        .iter()
+        .any(|t| *t != "minimax" && low.contains(t))
+    {
         "image"
     } else {
         "other"
@@ -167,6 +222,8 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
                     Some("3d")
                 } else if arr.iter().any(|v| v == "image") {
                     Some("image")
+                } else if !arr.is_empty() {
+                    Some("other")
                 } else {
                     None
                 }
@@ -202,11 +259,11 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
     out
 }
 
-/// Fetches models from an OpenAI-compatible or Anthropic-compatible connection using only GET.
-pub async fn fetch_models(
+/// Fetches models with explicit pagination/truncation metadata.
+pub async fn fetch_models_page(
     pin: &PinnedConnection,
     cancel: &CancellationToken,
-) -> Result<Vec<DiscoveredModel>> {
+) -> Result<DiscoveryPage> {
     let c = pin.value();
     if c["adapter"] == "comfyui" {
         return Err(invalid(
@@ -220,10 +277,15 @@ pub async fn fetch_models(
     };
     let mut all_models = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_cursors = std::collections::HashSet::new();
     let mut next_token: Option<String> = None;
+    let mut truncated = false;
+    let mut reason: Option<String> = None;
+    let mut pages_fetched = 0usize;
     let is_google = c["baseUrl"]
         .as_str()
-        .is_some_and(|u| u.contains("generativelanguage.googleapis.com"));
+        .and_then(|u| url::Url::parse(u).ok())
+        .is_some_and(|u| u.host_str() == Some("generativelanguage.googleapis.com"));
     for page in 0..10 {
         let query = if let Some(ref tok) = next_token {
             if is_google {
@@ -264,26 +326,63 @@ pub async fn fetch_models(
             }
         })?
         .to_serde()?;
+        pages_fetched += 1;
         for item in parse_model_list(&response) {
-            if seen_ids.insert(item.id.clone()) && all_models.len() < 2000 {
-                all_models.push(item);
+            if seen_ids.insert(item.id.clone()) {
+                if all_models.len() < 2000 {
+                    all_models.push(item);
+                } else {
+                    truncated = true;
+                    reason = Some("Reached the 2,000-model discovery bound.".to_owned());
+                }
             }
         }
-        next_token = response["nextPageToken"]
+        let cursor = response["nextPageToken"]
             .as_str()
             .or_else(|| response["next_cursor"].as_str())
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned);
-        if next_token.is_none() || all_models.len() >= 2000 {
+        if all_models.len() >= 2000 && cursor.is_some() {
+            truncated = true;
+            reason = Some("Reached the 2,000-model discovery bound.".to_owned());
             break;
         }
+        match cursor {
+            None => break,
+            Some(tok) if !seen_cursors.insert(tok.clone()) => {
+                truncated = true;
+                reason = Some("Provider repeated a pagination cursor.".to_owned());
+                break;
+            }
+            Some(tok) if page == 9 => {
+                truncated = true;
+                reason = Some("Reached the 10-page discovery limit.".to_owned());
+                next_token = Some(tok);
+                break;
+            }
+            Some(tok) => next_token = Some(tok),
+        }
     }
+    let _ = next_token;
     all_models.sort_by(|a, b| {
         b.is_media
             .cmp(&a.is_media)
             .then_with(|| a.id.to_ascii_lowercase().cmp(&b.id.to_ascii_lowercase()))
     });
-    Ok(all_models)
+    Ok(DiscoveryPage {
+        models: all_models,
+        truncated,
+        pages_fetched,
+        reason,
+    })
+}
+
+/// Fetches models from an OpenAI-compatible or Anthropic-compatible connection using only GET.
+pub async fn fetch_models(
+    pin: &PinnedConnection,
+    cancel: &CancellationToken,
+) -> Result<Vec<DiscoveredModel>> {
+    Ok(fetch_models_page(pin, cancel).await?.models)
 }
 
 #[cfg(test)]
@@ -315,6 +414,12 @@ mod tests {
         assert_eq!(classify_modality("meshy-5-3d"), "3d");
         assert_eq!(classify_modality("gpt-image-2"), "image");
         assert_eq!(classify_modality("llama-3.3-70b"), "other");
+        assert_eq!(classify_modality("openai/whisper-large-v3"), "other");
+        assert_eq!(classify_modality("text-embedding-3-large"), "other");
+        assert_eq!(classify_modality("bge-reranker-v2-m3"), "other");
+        assert_eq!(classify_modality("tencent/hunyuan-3d-3.6"), "3d");
+        assert_eq!(classify_modality("alibaba/wan-2.6-image"), "image");
+        assert_eq!(classify_modality("minimax"), "other");
         assert!(parse_model_list(&json!({})).is_empty());
         let alt = parse_model_list(
             &json!({"models": ["flux-dev", "", "x".repeat(301), {"name": "models/kling-v2", "display_name": "Kling"}]}),

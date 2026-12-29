@@ -17,36 +17,17 @@ use maud::html;
 use serde_json::json;
 use uuid::Uuid;
 
-/// Smart catalog match: resolves exact provider/model IDs AND stripped gateway prefixes
-/// (`openai/`, `cx/`, `deepinfra/`, `google/`, `antigravity/`, `bfl/`, `fal-ai/`, etc.).
+/// Exact serving-provider catalog lookup (no cross-provider capability or price borrowing).
 fn model_row<'a>(c: &Compat, model: &str) -> Option<&'a Model> {
     let cat = catalog::get().ok()?;
     let provider = c["provider"]
         .as_str()
-        .or_else(|| (c["adapter"] == "fal-queue").then_some("fal"));
-    if let Some(p) = provider
-        && let Ok(row) = cat.model(p, model)
-    {
-        return Some(row);
+        .or_else(|| (c["adapter"] == "fal-queue").then_some("fal"))?;
+    let p = provider.trim();
+    if p.is_empty() || p.eq_ignore_ascii_case("generic") || p.eq_ignore_ascii_case("custom") {
+        return None;
     }
-    if let Some(row) = usage::lookup_catalog_model(model) {
-        return Some(row);
-    }
-    let stripped = model
-        .trim()
-        .split_once('/')
-        .map(|(_, rest)| rest)
-        .unwrap_or(model.trim());
-    let stripped2 = stripped
-        .split_once('/')
-        .map(|(_, rest)| rest)
-        .unwrap_or(stripped);
-    cat.all().find(|m| {
-        let mid = m.id.to_ascii_lowercase();
-        mid == stripped.to_ascii_lowercase()
-            || mid == stripped2.to_ascii_lowercase()
-            || mid.ends_with(&format!("/{}", stripped2.to_ascii_lowercase()))
-    })
+    cat.model(p, model).ok()
 }
 
 fn max_resolution_badge(model: Option<&Model>) -> Option<String> {
@@ -195,17 +176,20 @@ impl Studio {
             });
         let detected_mod =
             super::compose_controls::detect_modality(row, q.opt("tab").unwrap_or("image"));
+        let can_edit = row.is_none_or(|m| {
+            m.modes
+                .iter()
+                .any(|md| matches!(md.as_str(), "image-to-image" | "inpaint" | "edit"))
+        });
         let active_tab = match q.opt("tab") {
-            Some("edit") => "edit",
+            Some("edit") if can_edit => "edit",
             Some(_) => detected_mod,
             None => detected_mod,
         };
-        let prompt_required = !row.is_some_and(|m| {
-            matches!(m.engine.as_str(), "kling-draft")
-                || m.id == "tencent/hunyuan-3d-3.6"
-                || (matches!(m.engine.as_str(), "meshy" | "tripo")
-                    && m.modes.iter().any(|md| md == "image-to-3d"))
-        });
+        let prompt_rule = crate::router::wire::prompt_rule(row);
+        let prompt_required = prompt_rule == crate::router::wire::PromptRule::Required;
+        let prompt_hidden = prompt_rule == crate::router::wire::PromptRule::Forbidden;
+        let is_gemini_tts = row.is_some_and(|m| m.engine == "gemini-speech");
         let cat_opt = crate::router::catalog::get().ok();
         let conn_label = |cid: &str| -> String {
             let co = &config["connections"][cid];
@@ -222,19 +206,24 @@ impl Studio {
                 format!("{pname} · {cid}")
             }
         };
-        let est = usage::estimate_cost(
-            row,
-            selected,
-            &json!({
-                "n": q.get("p.n").parse::<u64>().unwrap_or(1),
-                "num_images": q.get("p.num_images").parse::<u64>().unwrap_or(1),
-                "variants": q.get("p.variants").parse::<u64>().unwrap_or(1),
-                "quality": q.get("p.quality"),
-                "resolution": q.get("p.resolution"),
-                "size": q.get("p.size"),
-                "duration": q.get("p.duration").parse::<f64>().unwrap_or(5.0),
-            }),
-        );
+        let mut est_params = serde_json::Map::new();
+        for key in ["n", "num_images", "variants", "batchSize", "num_outputs"] {
+            if let Ok(v) = q.get(&format!("p.{key}")).parse::<u64>() {
+                est_params.insert(key.to_owned(), json!(v));
+            }
+        }
+        if let Ok(d) = q.get("p.duration").parse::<f64>()
+            && d.is_finite()
+            && d > 0.0
+        {
+            est_params.insert("duration".to_owned(), json!(d));
+        }
+        for key in ["quality", "resolution", "size"] {
+            if let Some(v) = q.opt(&format!("p.{key}")) {
+                est_params.insert(key.to_owned(), json!(v));
+            }
+        }
+        let est = usage::estimate_cost(row, selected, &serde_json::Value::Object(est_params));
         let all = self.call("list_outputs", json!({"limit":1})).await?;
         let latest = rows(&all, "outputs").first();
         let tab_links = [
@@ -244,20 +233,32 @@ impl Studio {
             ("3d", "3D"),
             ("edit", "Edit / Inpaint"),
         ];
-        let tab_model = |tk: &str| -> String {
+        let tab_target = |tk: &str| -> Option<String> {
             let want = if tk == "edit" { "image" } else { tk };
-            if super::compose_controls::detect_modality(row, want) == want {
-                return selected.to_owned();
+            let edit_ok = |m: Option<&Model>| {
+                tk != "edit"
+                    || m.is_none_or(|r| {
+                        r.modes
+                            .iter()
+                            .any(|md| matches!(md.as_str(), "image-to-image" | "inpaint" | "edit"))
+                    })
+            };
+            if super::compose_controls::detect_modality(row, want) == want && edit_ok(row) {
+                return Some(selected.to_owned());
             }
             for entry in models {
                 let mid = entry["id"].as_str().unwrap_or("");
                 if let Some(mrow) = model_row(c, mid)
                     && super::compose_controls::detect_modality(Some(mrow), want) == want
+                    && edit_ok(Some(mrow))
                 {
-                    return mid.to_owned();
+                    return Some(mid.to_owned());
                 }
             }
-            selected.to_owned()
+            if row.is_none() && tk != "edit" {
+                return Some(selected.to_owned());
+            }
+            None
         };
         Ok(frame(
             "create",
@@ -265,49 +266,60 @@ impl Studio {
             html! {
                 nav.pillbar aria-label="Generation modality" {
                     @for (tk, tl) in tab_links {
-                        @let tm = tab_model(tk);
-                        a.pill aria-current=[(tk == active_tab).then_some("true")] href=(url("create", &[("connection", name), ("model", &tm), ("tab", tk)])) {
-                            (icon(if tk == "edit" { "create" } else { tk })) (tl)
+                        @if let Some(tm) = tab_target(tk) {
+                            a.pill aria-current=[(tk == active_tab).then_some("true")] href=(url("create", &[("connection", name), ("model", &tm), ("tab", tk)])) {
+                                (icon(if tk == "edit" { "create" } else { tk })) (tl)
+                            }
+                        } @else {
+                            span.pill.is-disabled aria-disabled="true" title=(format!("No {tl} model configured on {name}")) {
+                                (icon(if tk == "edit" { "create" } else { tk })) (tl)
+                            }
                         }
                     }
                 }
                 div.studio{
                     div.compose{
                         div.pick-row {
-                            form method="get" action="create" class="pick"{
-                                label.pick-label {
-                                    "Provider / Connection"
-                                    input type="search" id="create-conn-search" class="picker-search" placeholder="Filter providers…" aria-label="Filter connections by provider" autocomplete="off";
-                                    select name="connection" id="create-conn-select" {
-                                        @for id in &enabled {
-                                            @let clbl = conn_label(id);
-                                            option value=(*id) selected[*id==name] { (clbl) }
+                            form method="get" action="create" class="pick" data-picker-form="connection" {
+                                (hidden("tab", active_tab))
+                                div.pick-field {
+                                    label for="create-conn-select" { "Provider / Connection" }
+                                    div.combo data-combo="create-conn" data-search-placeholder="Search providers…" data-empty-label="No matching providers" {
+                                        select name="connection" id="create-conn-select" required {
+                                            @for id in &enabled {
+                                                @let clbl = conn_label(id);
+                                                option value=(*id) selected[*id==name] { (clbl) }
+                                            }
                                         }
                                     }
+                                    p.hint.combo-status id="create-conn-status" aria-live="polite" hidden {}
                                 }
-                                button.small type="submit"{"Switch"}
+                                button.small type="submit" data-picker-submit="create-conn-select" {"Switch"}
                             }
-                            form method="get" action="create" class="pick"{
+                            form method="get" action="create" class="pick" data-picker-form="model" {
                                 (hidden("connection",name))
-                                label.pick-label {
-                                    (format!("Model ({})", models.len()))
-                                    input type="search" id="create-model-search" class="picker-search" placeholder="Search all models…" aria-label="Search configured models" autocomplete="off";
-                                    select name="model" id="create-model-select" required {
-                                        @let has_selected = models.iter().any(|entry| entry["id"].as_str() == Some(selected));
-                                        @if !selected.is_empty() && !has_selected {
-                                            option value=(selected) selected { (row.map(|m| m.name.as_str()).unwrap_or(selected)) " · " (selected) }
-                                        }
-                                        @for entry in models{
-                                            @let key=entry["id"].as_str().unwrap_or("");
-                                            option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
+                                (hidden("tab", active_tab))
+                                div.pick-field {
+                                    label for="create-model-select" { (format!("Model ({})", models.len())) }
+                                    div.combo data-combo="create-model" data-search-placeholder="Search models…" data-empty-label="No matching models" {
+                                        select name="model" id="create-model-select" required {
+                                            @let has_selected = models.iter().any(|entry| entry["id"].as_str() == Some(selected));
+                                            @if !selected.is_empty() && !has_selected {
+                                                option value=(selected) selected { (row.map(|m| m.name.as_str()).unwrap_or(selected)) " · " (selected) }
+                                            }
+                                            @for entry in models{
+                                                @let key=entry["id"].as_str().unwrap_or("");
+                                                option value=(key) selected[key==selected]{(entry["name"].as_str().unwrap_or(key))" · " (key)}
+                                            }
                                         }
                                     }
+                                    p.hint.combo-status id="create-model-status" aria-live="polite" hidden {}
                                 }
-                                button.small type="submit"{"Load"}
+                                button.small type="submit" data-picker-submit="create-model-select" {"Load"}
                             }
                         }
                         @if let Some(e)=error{p.warnbox role="alert"{(e)" Check your fields and reselect local files."}}
-                        form.stack id="create-compose-form" method="post" action="action" enctype="multipart/form-data"{
+                        form.stack id="create-compose-form" method="post" action="action" enctype="multipart/form-data" novalidate {
                             (self.security("compose")) (hidden("connection",name))(hidden("model",selected))
                             div.model-banner {
                                 div.model-banner-id {
@@ -331,11 +343,27 @@ impl Studio {
                                     }
                                 }
                             }
-                            label {
-                                (if active_tab == "audio" { "Text / Script" } else { "Prompt" })
-                                textarea class="prompt-input" id="create-prompt" name="prompt" rows="5" dir="auto" required[prompt_required] placeholder=(if active_tab == "audio" { "Enter the text to speak or describe the sound or music…" } else { "Describe the scene, style, lighting, motion, sound or 3D object…" }){(q.get("prompt"))}
+                            @if !prompt_hidden {
+                                label {
+                                    (if active_tab == "audio" {
+                                        "Text / Script"
+                                    } else if prompt_required {
+                                        "Prompt"
+                                    } else {
+                                        "Prompt (optional)"
+                                    })
+                                    textarea class="prompt-input" id="create-prompt" name="prompt" rows="5" dir="auto" required[prompt_required] placeholder=(if is_gemini_tts {
+                                        "Describe tone and text, e.g. Say cheerfully: Hello, welcome back."
+                                    } else if active_tab == "audio" {
+                                        "Enter the text to speak or describe the sound or music…"
+                                    } else {
+                                        "Describe the scene, style, lighting, motion, sound or 3D object…"
+                                    }){(q.get("prompt"))}
+                                }
+                                p.warnbox id="create-prompt-error" role="alert" hidden { "Enter a prompt before reviewing your request." }
+                            } @else {
+                                p.hint { "Upscaling does not use a main prompt. Use enhancePrompt below if you want guided enhancement." }
                             }
-                            p.warnbox id="create-prompt-error" role="alert" hidden { "Enter a prompt before reviewing your request." }
                             (select("mode","Mode",&modes,q.get("mode"),"Auto · infer from prompt and sources"))
                             (full_controls(row, active_tab, q))
                             (form_sources(row, active_tab, q))

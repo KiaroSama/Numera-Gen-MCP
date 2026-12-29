@@ -146,7 +146,12 @@ impl Browser {
     async fn get(&self, route: &str) -> String {
         let reply = self.request(route).send().await.unwrap();
         assert!(reply.status().is_success(), "{route} {}", reply.status());
-        assert_eq!(reply.headers()[header::CACHE_CONTROL], "private, no-store");
+        let expected_cc = if matches!(route, "studio.css" | "studio.js" | "logo.png") {
+            "private, max-age=3600, immutable"
+        } else {
+            "private, no-store"
+        };
+        assert_eq!(reply.headers()[header::CACHE_CONTROL], expected_cc);
         assert!(
             reply.headers()[header::CONTENT_SECURITY_POLICY]
                 .to_str()
@@ -293,8 +298,8 @@ async fn local_studio_session_and_all_read_only_pages() {
         "bottom-left version footer missing"
     );
     assert!(
-        providers_html.contains("v2.8.0"),
-        "v2.8.0 version pill missing"
+        providers_html.contains("v2.9.0"),
+        "v2.9.0 version pill missing"
     );
     assert!(providers_html.contains(
         "<button class=\"btn small ghost theme-toggle\" type=\"button\" id=\"theme-toggle\""
@@ -555,5 +560,72 @@ async fn model_review_uploads_and_commit_are_separate() {
         b.action().multipart(broken).send().await.unwrap().status(),
         StatusCode::BAD_REQUEST
     );
+    b.finish().await;
+}
+
+#[tokio::test]
+async fn studio_v29_combobox_novalidate_tts_hint_and_etag_304() {
+    let f = Fixture::new();
+    managed::initialize(&f.0).unwrap();
+    edit(
+        &f.0,
+        json!({
+            "action": "save",
+            "connection": "google",
+            "provider": "google",
+            "models": ["gemini-2.5-flash-preview-tts", "gemini-nano-banana-3"],
+            "default": true
+        }),
+    )
+    .unwrap();
+    let b = Browser::start(&f).await;
+    let create_html = b
+        .get("create?connection=google&model=gemini-2.5-flash-preview-tts&tab=audio")
+        .await;
+    assert!(
+        create_html.contains("data-combo="),
+        "combobox markup missing"
+    );
+    assert!(
+        create_html.contains("novalidate"),
+        "create-compose-form must use novalidate"
+    );
+    assert!(
+        create_html.contains(r#"name="tab""#),
+        "hidden tab carryover missing"
+    );
+    assert!(
+        create_html.contains("Spoken script") || create_html.contains("Say cheerfully"),
+        "TTS placeholder hint missing"
+    );
+
+    let flow_html = b.get("providers/flow").await;
+    assert!(flow_html.contains("Latest release") || flow_html.contains("gflow"));
+
+    let css_resp = b.request("studio.css").send().await.unwrap();
+    assert_eq!(css_resp.status(), StatusCode::OK);
+    let etag = css_resp
+        .headers()
+        .get(header::ETAG)
+        .expect("studio.css missing ETag")
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let cc = css_resp
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .expect("studio.css missing Cache-Control")
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(cc.contains("immutable"), "Cache-Control={cc}");
+
+    let not_mod = b
+        .request("studio.css")
+        .header(header::IF_NONE_MATCH, etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
     b.finish().await;
 }

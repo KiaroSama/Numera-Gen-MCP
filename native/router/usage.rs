@@ -219,7 +219,7 @@ pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> C
         .or_else(|| params["n_samples"].as_u64())
         .or_else(|| params["num_outputs"].as_u64())
         .unwrap_or(1)
-        .clamp(1, 16) as f64;
+        .max(1) as f64;
     if let Some(unit) = model.and_then(|m| m.limits["unit_usd"].as_f64())
         && unit.is_finite()
         && unit >= 0.0
@@ -325,20 +325,14 @@ pub fn lookup_catalog_model(model_id: &str) -> Option<&'static Model> {
     catalog::get().ok()?.find_any(model_id)
 }
 
-/// Prefer the exact `(serving_provider, model_id)` catalog entry before any cross-provider fallback.
+/// Strictly resolve the exact `(serving_provider, model_id)` catalog entry without cross-provider borrowing.
 pub fn lookup_catalog_model_for(provider: &str, model_id: &str) -> Option<&'static Model> {
     let cat = catalog::get().ok()?;
     let p = provider.trim();
-    if !p.is_empty()
-        && !p.eq_ignore_ascii_case("generic")
-        && let Ok(exact) = cat.model(p, model_id)
-    {
-        return Some(exact);
+    if p.is_empty() || p.eq_ignore_ascii_case("generic") || p.eq_ignore_ascii_case("custom") {
+        return None;
     }
-    if p.is_empty() || p.eq_ignore_ascii_case("generic") {
-        return cat.find_any(model_id);
-    }
-    None
+    cat.model(p, model_id).ok()
 }
 
 pub fn summarize_usage(
@@ -538,6 +532,16 @@ pub fn check_budget(
     config: &crate::compat::value::Value,
     est_usd: f64,
 ) -> Result<Option<String>> {
+    check_budget_opt(store, config, Some(est_usd))
+}
+
+/// Checks daily/monthly caps with explicit unknown-price handling.
+/// When `enforce == true` and a hard cap is active, an unknown price estimate blocks submission.
+pub fn check_budget_opt(
+    store: &Store,
+    config: &crate::compat::value::Value,
+    est_usd: Option<f64>,
+) -> Result<Option<String>> {
     let enforce = config["budget"]["enforce"].as_bool().unwrap_or(false);
     let daily_lim = config["budget"]["dailyLimitUsd"]
         .as_f64()
@@ -548,6 +552,13 @@ pub fn check_budget(
     if daily_lim.is_none() && monthly_lim.is_none() {
         return Ok(None);
     }
+    let Some(est_usd) = est_usd else {
+        let msg = "No published price estimate exists for this model, so spending cap cannot be verified.";
+        if enforce {
+            return Err(NumeraError::new("budget_exceeded", msg));
+        }
+        return Ok(Some(msg.to_owned()));
+    };
     let summary = summarize_usage(store, config)?;
     if let Some(limit) = daily_lim
         && summary.daily_cost_usd + est_usd > limit

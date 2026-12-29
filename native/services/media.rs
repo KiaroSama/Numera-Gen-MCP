@@ -229,10 +229,10 @@ pub(crate) async fn run_bound(
         &model,
         &effective,
     );
-    if let Some(budget_warning) = crate::router::usage::check_budget(
+    if let Some(budget_warning) = crate::router::usage::check_budget_opt(
         &*locked(&generation.store)?,
         config,
-        est.estimated_usd.unwrap_or(0.0),
+        est.estimated_usd,
     )? && let Some(arr) = initial.value["warnings"].as_array_mut()
     {
         arr.push(json!(budget_warning));

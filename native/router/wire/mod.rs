@@ -125,6 +125,9 @@ fn allowed(model: &Model) -> &'static str {
         "bfl-image" => {
             "width height seed aspect_ratio output_format safety_tolerance prompt_upsampling"
         }
+        "ideogram" if model.id == "ideogram-4" || model.id == "ideogram-4-0" => {
+            "size quality background seed num_images magic_prompt rendering_speed enable_copyright_detection"
+        }
         "ideogram" => {
             "size quality background seed num_images magic_prompt enable_copyright_detection"
         }
@@ -138,6 +141,22 @@ fn allowed(model: &Model) -> &'static str {
             "width height modelVersion cfgScale steps seed negativePrompt engine model operation"
         }
         "hf-image" => "width height num_inference_steps guidance_scale negative_prompt seed",
+        "replicate" if model.id == "tencent/hunyuan-3d-3.6" => {
+            "face_count generate_type enable_pbr seed"
+        }
+        "replicate" if model.id == "kwaivgi/kling-v3-motion-control" => {
+            "character_orientation mode keep_original_sound"
+        }
+        "replicate" if matches!(model.id.as_str(), "google/veo-3.1" | "google/veo-3.1-fast") => {
+            "aspect_ratio duration resolution generate_audio negative_prompt seed"
+        }
+        "replicate" if model.id == "prunaai/p-image-edit-lora" => {
+            "aspect_ratio output_format output_quality seed lora_weights lora_scale"
+        }
+        "replicate" if model.id == "google/lyria-4" => "output_format",
+        "replicate" if model.id.contains("/speech-") || model.id.contains("minimax/speech") => {
+            "voice_id speed pitch emotion volume language_boost output_format"
+        }
         "replicate" => {
             "aspect_ratio num_outputs num_inference_steps output_format output_quality seed duration resolution"
         }
@@ -170,10 +189,11 @@ fn allowed(model: &Model) -> &'static str {
             if model.provider == "vertex" {
                 "negative_prompt seed"
             } else {
-                ""
+                "output_format"
             }
         }
-        "together-speech" | "qwen-speech" => "voice response_format speed",
+        "together-speech" => "voice response_format speed",
+        "qwen-speech" => "voice response_format sample_rate bit_rate speed",
         "eleven-sfx" | "eleven-music" => "duration duration_seconds",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
         "grok-speech" => "voice_id language",
@@ -188,9 +208,57 @@ fn allowed(model: &Model) -> &'static str {
             "model req_type width height defry seed effort declared_blur_sigma human_confirmed"
         }
         "novel-image" => novel::FIELDS,
-        "gflow" => "aspect_ratio duration resolution",
+        "gflow" if model.modes.iter().any(|m| m.ends_with("-video")) => {
+            "aspect_ratio duration resolution"
+        }
+        "gflow" => "aspect_ratio resolution",
+        "pollinations-image" => "width height seed",
         _ => "",
     }
+}
+
+/// Shared prompt requirement rule across Studio HTML, JS, CLI, MCP, and wire preflight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptRule {
+    Required,
+    Optional,
+    Forbidden,
+}
+
+pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
+    let Some(m) = model else {
+        return PromptRule::Required;
+    };
+    if m.engine == "venice-upscale" {
+        return PromptRule::Forbidden;
+    }
+    if matches!(m.engine.as_str(), "kling-draft")
+        || matches!(
+            m.id.as_str(),
+            "tencent/hunyuan-3d-3.6"
+                | "flux-kontext-apps/restore-image"
+                | "kwaivgi/kling-v3-motion-control"
+        )
+        || (matches!(m.engine.as_str(), "meshy" | "tripo")
+            && m.modes.iter().any(|md| md == "image-to-3d"))
+    {
+        return PromptRule::Optional;
+    }
+    PromptRule::Required
+}
+
+/// Per-model maximum output count bound enforced in both HTML controls and wire validation.
+pub fn max_output_count(model: Option<&Model>) -> u64 {
+    let Some(m) = model else {
+        return 10;
+    };
+    if m.provider == "fireworks" {
+        return 1;
+    }
+    if m.provider == "venice" && matches!(m.id.as_str(), "flux-3-1-image" | "muse-image-2") {
+        return 4;
+    }
+    m.limits["max_outputs"].as_u64().unwrap_or(10)
 }
 
 pub fn controls(model: &Model) -> Vec<String> {
@@ -235,6 +303,16 @@ fn valid_field(key: &str, value: &Value) -> bool {
         "steps" | "samplingSteps" | "num_inference_steps" | "num_frames" => int(1, 512),
         "stability" | "similarity_boost" | "style" | "enhanceCreativity" => num(0., 1.),
         "speed" => num(0.25, 4.),
+        "sample_rate" => matches!(
+            value.as_u64(),
+            Some(8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000)
+        ),
+        "bit_rate" => int(8, 512),
+        "face_count" => int(40_000, 1_500_000),
+        "lora_scale" => num(0., 2.),
+        "pitch" => value.as_i64().is_some_and(|n| (-12..=12).contains(&n)),
+        "volume" => num(0., 10.),
+        "keep_original_sound" => value.is_boolean(),
         "temperature"
         | "cfg_scale"
         | "cfgScale"
@@ -284,6 +362,8 @@ fn valid_field(key: &str, value: &Value) -> bool {
                     | "webp"
                     | "wav"
                     | "mp3"
+                    | "pcm"
+                    | "opus"
                     | "flac"
                     | "mp3_44100_128"
                     | "b64_json"

@@ -432,7 +432,7 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
     )
     .unwrap();
     assert_eq!(cosy_ok.path, "services/audio/tts/SpeechSynthesizer");
-    assert_eq!(cosy_ok.data["parameters"]["rate"], json!(1.2));
+    assert_eq!(cosy_ok.data["input"]["rate"], json!(1.2));
 
     let es = model(
         "elevenlabs",

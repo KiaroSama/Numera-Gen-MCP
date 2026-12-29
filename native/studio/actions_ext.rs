@@ -177,9 +177,23 @@ impl Studio {
             return Err(invalid("Connection not found."));
         }
         let pin = snapshot_credentials(&connection, &snapshot.env, &snapshot.runtime).await?;
-        let list = import_models::fetch_models(&pin, &self.app.stop.child_token()).await?;
-        self.provider_detail(back_provider, Some(&list), Some(conn))
-            .await
+        let page = import_models::fetch_models_page(&pin, &self.app.stop.child_token()).await?;
+        let notice = page.truncated.then(|| {
+            format!(
+                "Discovery returned {} models across {} page(s) and stopped early: {}",
+                page.models.len(),
+                page.pages_fetched,
+                page.reason.as_deref().unwrap_or("bounded limit reached")
+            )
+        });
+        self.provider_detail_with_alert(
+            back_provider,
+            Some(&page.models),
+            Some(conn),
+            notice.as_deref(),
+            page.truncated,
+        )
+        .await
     }
 
     pub(super) async fn import_models_save(&self, form: Form) -> Result<Html> {
@@ -296,18 +310,25 @@ impl Studio {
         let conn_name = snapshot.config.value["connections"]
             .as_object()
             .and_then(|map| {
+                let matches_provider = |c: &crate::compat::value::Value| {
+                    let inferred = super::icons::infer_provider_id(
+                        c["provider"].as_str().unwrap_or(""),
+                        c["adapter"].as_str().unwrap_or(""),
+                        c["defaultModel"].as_str().unwrap_or(""),
+                    );
+                    c["enabled"] == true
+                        && (c["provider"].as_str() == Some(provider_id)
+                            || inferred == provider_id
+                            || (provider_id == "fal" && c["adapter"] == "fal-queue"))
+                };
                 map.iter()
                     .find(|(_, c)| {
-                        let inferred = super::icons::infer_provider_id(
-                            c["provider"].as_str().unwrap_or(""),
-                            c["adapter"].as_str().unwrap_or(""),
-                            c["defaultModel"].as_str().unwrap_or(""),
-                        );
-                        c["enabled"] == true
-                            && (c["provider"].as_str() == Some(provider_id)
-                                || inferred == provider_id
-                                || (provider_id == "fal" && c["adapter"] == "fal-queue"))
+                        matches_provider(c)
+                            && crate::error::array(&c["configuredModels"])
+                                .iter()
+                                .any(|m| m["id"].as_str() == Some(model_id))
                     })
+                    .or_else(|| map.iter().find(|(_, c)| matches_provider(c)))
                     .map(|(k, _)| k.to_string())
             });
         let Some(conn) = conn_name else {
@@ -327,15 +348,10 @@ impl Studio {
         let elapsed_ms = start.elapsed().as_millis();
         let (msg, is_warning) = match result {
             Ok(v) => {
-                let raw_status = v["probe"]["access"]
+                let status = v["probe"]["access"]
                     .as_str()
                     .or_else(|| v["status"].as_str())
-                    .unwrap_or("configured");
-                let status = if raw_status == "unknown" {
-                    "configured"
-                } else {
-                    raw_status
-                };
+                    .unwrap_or("unknown");
                 let reason = v["probe"]["reason"].as_str().unwrap_or("");
                 let warn = matches!(
                     status,
@@ -367,18 +383,41 @@ impl Studio {
     pub(super) async fn gflow_action(&self, mode: &str) -> Result<Html> {
         let snapshot = self.app.current()?;
         let root = &snapshot.runtime.root;
-        let (msg, warn) = match mode {
-            "install" => format_gflow_install(
-                false,
-                crate::services::gflow::install_or_update(root, false).await,
-            ),
-            "update" => format_gflow_install(
-                true,
-                crate::services::gflow::install_or_update(root, true).await,
-            ),
-            _ => format_gflow_status(&crate::services::gflow::status(root, true).await),
+        let (msg, warn, st_opt) = match mode {
+            "install" => {
+                let res = crate::services::gflow::install_or_update(root, false).await;
+                let ok = res.is_ok();
+                let (m, w) = format_gflow_install(false, res);
+                let st = if ok {
+                    let s = crate::services::gflow::status(root, true).await;
+                    self.store_gflow_status(s.clone());
+                    Some(s)
+                } else {
+                    None
+                };
+                (m, w, st)
+            }
+            "update" => {
+                let res = crate::services::gflow::install_or_update(root, true).await;
+                let ok = res.is_ok();
+                let (m, w) = format_gflow_install(true, res);
+                let st = if ok {
+                    let s = crate::services::gflow::status(root, true).await;
+                    self.store_gflow_status(s.clone());
+                    Some(s)
+                } else {
+                    None
+                };
+                (m, w, st)
+            }
+            _ => {
+                let st = crate::services::gflow::status(root, true).await;
+                self.store_gflow_status(st.clone());
+                let (m, w) = format_gflow_status(&st);
+                (m, w, Some(st))
+            }
         };
-        self.provider_detail_with_alert("flow", None, None, Some(&msg), warn)
+        self.provider_detail_with_gflow("flow", None, None, Some(&msg), warn, st_opt.as_ref())
             .await
     }
 }

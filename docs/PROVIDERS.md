@@ -1,6 +1,9 @@
 # Provider Profiles and Limits
 
-Numera Gen `2.8.0` ships **45 connectable provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `2.9.0` ships **45 connectable provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
+per-route breakdown (`853` API, `786` discovery-only `needs_contract`, `19` offline/retired,
+`6` `gflow`, `3` cookie/web, `2` local workflow).
 Every card in Studio has a working auth route (API key, browser Cookie session, OAuth, or local
 ComfyUI). There is no dead placeholder card and no chatbots catalog.
 

@@ -339,7 +339,7 @@ fn main() {
         }
         // No target compiler/build/install or helper subprocess is required in production.
         let executor = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(4)
             .enable_all()
             .build()
             .map_err(|_| NumeraError::runtime())?;

@@ -4,7 +4,7 @@ description: Generate images on Civitai and Civitai.red using the official Civit
 license: MIT
 metadata:
   author: Numera Gen MCP (adapted from civitai/civitai-gen-skill)
-  version: "2.8.0"
+  version: "2.9.0"
   homepage: https://github.com/civitai/civitai-gen-skill
 ---
 

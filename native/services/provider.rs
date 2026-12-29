@@ -211,6 +211,72 @@ impl Drop for TempDirGuard {
 
 const MAX_GFLOW_OUTPUT_BYTES: u64 = 128 * 1024 * 1024;
 
+fn sniff_gflow_mime(bytes: &[u8], is_video: bool) -> Result<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Ok("image/png");
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Ok("image/jpeg");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Ok("image/webp");
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        return Ok("video/mp4");
+    }
+    if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        return Ok("video/webm");
+    }
+    let _ = is_video;
+    Err(NumeraError::new(
+        "invalid_response",
+        "Google Flow CLI returned an unrecognized or non-media output file.",
+    ))
+}
+
+fn validate_inside_dir(
+    root: &std::path::Path,
+    candidate: &std::path::Path,
+) -> Result<std::path::PathBuf> {
+    let meta = std::fs::symlink_metadata(candidate).map_err(|_| {
+        NumeraError::new(
+            "invalid_response",
+            "Google Flow CLI finished without writing the expected output file.",
+        )
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(NumeraError::new(
+            "invalid_response",
+            "Google Flow CLI output must be a regular file inside the working directory.",
+        ));
+    }
+    let canon_root = std::fs::canonicalize(root).map_err(|_| NumeraError::storage())?;
+    let canon_file = std::fs::canonicalize(candidate).map_err(|_| NumeraError::storage())?;
+    if !canon_file.starts_with(&canon_root) {
+        return Err(NumeraError::new(
+            "invalid_response",
+            "Google Flow CLI output escaped the temporary working directory.",
+        ));
+    }
+    Ok(canon_file)
+}
+
+fn json_output_candidate(cli_out: &serde_json::Value) -> Option<std::path::PathBuf> {
+    let direct = cli_out["output"]
+        .as_str()
+        .or_else(|| cli_out["path"].as_str())
+        .or_else(|| cli_out["file"].as_str());
+    if let Some(s) = direct {
+        return Some(std::path::PathBuf::from(s));
+    }
+    cli_out["files"]
+        .as_array()
+        .or_else(|| cli_out["outputs"].as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str().or_else(|| v["path"].as_str()))
+        .map(std::path::PathBuf::from)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_gflow_artifact(
     bin: Option<&str>,
@@ -225,11 +291,7 @@ fn run_gflow_artifact(
 ) -> Result<crate::media::fal::Artifact> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     let is_video = mode.ends_with("-video");
-    let (mime, kind) = if is_video {
-        ("video/mp4", Kind::Video)
-    } else {
-        ("image/png", Kind::Image)
-    };
+    let kind = if is_video { Kind::Video } else { Kind::Image };
     let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
     let work_dir = std::env::temp_dir().join(format!("numera-gflow-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&work_dir).map_err(|_| NumeraError::storage())?;
@@ -273,30 +335,46 @@ fn run_gflow_artifact(
         resolution,
         &ref_paths,
     )?;
-    let _ = super::gflow::run_media_with_cancel(
+    let cli_out = super::gflow::run_media_with_cancel(
         bin,
         &args,
         std::time::Duration::from_secs(240),
         Some(cancel),
     )?;
-    let out_file = if is_video {
-        out_target
+    let picked = if let Some(candidate) = json_output_candidate(&cli_out) {
+        let full = if candidate.is_absolute() {
+            candidate
+        } else {
+            work_dir.join(candidate)
+        };
+        validate_inside_dir(&work_dir, &full)?
+    } else if is_video {
+        validate_inside_dir(&work_dir, &out_target)?
     } else {
-        std::fs::read_dir(&out_target)
+        let mut media_files: Vec<std::path::PathBuf> = std::fs::read_dir(&out_target)
             .ok()
-            .and_then(|rd| {
-                rd.filter_map(|e| e.ok())
-                    .map(|e| e.path())
-                    .find(|p| p.is_file())
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| {
+                p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "webp"
+                    )
+                })
             })
-            .ok_or_else(|| {
-                NumeraError::new(
-                    "invalid_response",
-                    "Google Flow CLI finished without writing an output image.",
-                )
-            })?
+            .collect();
+        media_files.sort();
+        let first = media_files.into_iter().next().ok_or_else(|| {
+            NumeraError::new(
+                "invalid_response",
+                "Google Flow CLI finished without writing an output image.",
+            )
+        })?;
+        validate_inside_dir(&work_dir, &first)?
     };
-    let meta = std::fs::metadata(&out_file).map_err(|_| {
+    let meta = std::fs::metadata(&picked).map_err(|_| {
         NumeraError::new(
             "invalid_response",
             "Google Flow CLI finished without writing the expected output file.",
@@ -308,7 +386,8 @@ fn run_gflow_artifact(
             "Google Flow CLI output file is empty or exceeds the size limit.",
         ));
     }
-    let bytes = std::fs::read(&out_file).map_err(|_| NumeraError::storage())?;
+    let bytes = std::fs::read(&picked).map_err(|_| NumeraError::storage())?;
+    let mime = sniff_gflow_mime(&bytes, is_video)?;
     Ok(crate::media::fal::Artifact {
         kind,
         role: kind.as_str().into(),

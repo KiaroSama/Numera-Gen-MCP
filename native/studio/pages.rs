@@ -231,15 +231,15 @@ impl Studio {
                     p.hint { "Paste this entry into Claude Desktop, Claude Code (.mcp.json), Cursor, or Codex." }
                     @let mcp_json = r#"{"mcpServers":{"numera-gen":{"command":"Numera-Gen","args":["bridge"]}}}"#;
                     @let codex_toml = "[mcp_servers.numera-gen]\ncommand = \"Numera-Gen\"\nargs = [\"bridge\"]";
-                    div.ctrl-grid-2 {
-                        div {
+                    div.tools-snippet-grid {
+                        div.tools-snippet-card {
                             div.between {
                                 strong { "JSON (Claude / Cursor / .mcp.json)" }
                                 button.btn.small.ghost.copy-btn type="button" data-copy=(mcp_json) { "Copy" }
                             }
                             pre tabindex="0" { code { (mcp_json) } }
                         }
-                        div {
+                        div.tools-snippet-card {
                             div.between {
                                 strong { "TOML (Codex)" }
                                 button.btn.small.ghost.copy-btn type="button" data-copy=(codex_toml) { "Copy" }

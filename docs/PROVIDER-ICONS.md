@@ -4,8 +4,9 @@ Numera Gen MCP embeds **51 offline brand assets** covering all **45 catalog prov
 
 Every asset is listed with its source URL, source classification (`official` or `documented_alternative`), retrieval date, license/trademark notice, theme compatibility, MIME type, and SHA-256 checksum in [`native/studio/provider_icons/manifest.json`](../native/studio/provider_icons/manifest.json).
 
-## Key Fixes in v2.8.0
+## Key Fixes in v2.9.0
 
+- **Tri-state `icon_url` & broken-icon fallback**: `native/jobs/store.rs` distinguishes omitted (`None`, preserve) from explicit `null` (`Some(None)`, clear), and custom HTTPS icons emit `referrerpolicy="no-referrer"` with a CSP-safe `data-fallback-src` to local `generic.svg`.
 - **Neutral fallback icon (`generic.svg`)**: Unknown or deleted connections never fall back to the OpenAI logo. `canonical_id()` returns `"generic"` for unknown IDs.
 - **Serving provider vs model developer**: `native/router/brand.rs` resolves the serving gateway from persisted receipt metadata, connection `provider`, API `baseUrl` host, and unique legacy `upstream_job.engine` values. A model such as `black-forest-labs/flux-2-pro` routed through Replicate, OpenRouter, fal, Venice, or Relay Fast always shows the serving provider's icon.
 - **Historical receipts and custom icons**: New receipts persist `provider` and validated `icon_url` values so Dashboard, Providers, Connections, Create, Library, Jobs, Usage, and Balances preserve the original icon even after a connection is edited or deleted.

@@ -394,10 +394,10 @@ impl Generation {
             model_str,
             &req_serde,
         );
-        if let Some(budget_warning) = crate::router::usage::check_budget(
+        if let Some(budget_warning) = crate::router::usage::check_budget_opt(
             &*locked(&self.store)?,
             config,
-            est.estimated_usd.unwrap_or(0.0),
+            est.estimated_usd,
         )? {
             warnings.push(json!(budget_warning));
         }

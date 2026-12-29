@@ -577,6 +577,7 @@ pub fn validate_provider(connection: &Compat) -> Result<()> {
     let auth = &connection["auth"];
     match info.credential.as_deref() {
         Some("none") => {}
+        Some("gflow") if provider == "flow" && auth["type"] == "none" => {}
         Some("bearer") if auth["type"] == "bearer" => {}
         Some("key") if auth["type"] == "key" => {}
         Some("cookie") if auth["type"] == "cookie" => {}

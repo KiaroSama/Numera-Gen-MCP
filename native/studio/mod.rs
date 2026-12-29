@@ -64,6 +64,37 @@ use uuid::Uuid;
 type Reply = Response<Full<Bytes>>;
 const SHEET: &str = concat!(include_str!("font.css"), "\n", include_str!("studio.css"));
 const SCRIPT: &str = include_str!(concat!(env!("OUT_DIR"), "/studio.js"));
+const GFLOW_CACHE_TTL: Duration = Duration::from_secs(60);
+
+fn asset_etag(tag: &str, len: usize) -> String {
+    format!("\"{tag}-{}-{len}\"", crate::build_identity::VERSION)
+}
+
+fn cached_static(
+    req: &Request<Incoming>,
+    mime: &str,
+    bytes: &'static [u8],
+    tag: &str,
+) -> Result<Reply> {
+    let etag = asset_etag(tag, bytes.len());
+    let matched = req
+        .headers()
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == etag || v == "*");
+    let mut resp = if matched {
+        empty(StatusCode::NOT_MODIFIED)
+    } else {
+        binary(mime, Bytes::from_static(bytes))?
+    };
+    insert(
+        &mut resp,
+        header::CACHE_CONTROL,
+        "private, max-age=3600, immutable",
+    )?;
+    insert(&mut resp, header::ETAG, &etag)?;
+    Ok(resp)
+}
 
 fn token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
@@ -83,6 +114,8 @@ pub struct Studio {
     csrf: String,
     review: Mutex<HashMap<Uuid, actions::Review>>,
     uploads: tokio::sync::Semaphore,
+    gflow_cache: Arc<Mutex<Option<(std::time::Instant, crate::services::gflow::Status)>>>,
+    gflow_warming: Arc<AtomicBool>,
 }
 impl Studio {
     pub fn new(app: Arc<Application>, port: u16) -> Result<Self> {
@@ -100,7 +133,47 @@ impl Studio {
             csrf: token(),
             review: Mutex::new(HashMap::new()),
             uploads: tokio::sync::Semaphore::new(3),
+            gflow_cache: Arc::new(Mutex::new(None)),
+            gflow_warming: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    pub(super) fn store_gflow_status(&self, st: crate::services::gflow::Status) {
+        if let Ok(mut guard) = self.gflow_cache.lock() {
+            *guard = Some((std::time::Instant::now(), st));
+        }
+    }
+
+    pub(super) fn cached_or_fast_gflow_status(
+        &self,
+        root: &std::path::Path,
+    ) -> crate::services::gflow::Status {
+        let now = std::time::Instant::now();
+        if let Ok(guard) = self.gflow_cache.lock()
+            && let Some((ts, ref st)) = *guard
+            && now.duration_since(ts) < GFLOW_CACHE_TTL
+        {
+            return st.clone();
+        }
+        let fast = crate::services::gflow::status_fast_local(root);
+        if fast.installed
+            && self
+                .gflow_warming
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            let cache = self.gflow_cache.clone();
+            let warming = self.gflow_warming.clone();
+            let root_owned = root.to_path_buf();
+            tokio::spawn(async move {
+                let st = crate::services::gflow::status(&root_owned, false).await;
+                if let Ok(mut guard) = cache.lock() {
+                    *guard = Some((std::time::Instant::now(), st));
+                }
+                warming.store(false, Ordering::Release);
+            });
+        }
+        fast
     }
 
     fn host_matches(&self, value: &str) -> bool {
@@ -289,19 +362,20 @@ impl Studio {
         };
         match *req.method() {
             Method::GET => match route {
-                "studio.css" => binary(
-                    "text/css; charset=utf-8",
-                    Bytes::from_static(SHEET.as_bytes()),
-                ),
-                "studio.js" => binary(
+                "studio.css" => {
+                    cached_static(&req, "text/css; charset=utf-8", SHEET.as_bytes(), "css")
+                }
+                "studio.js" => cached_static(
+                    &req,
                     "text/javascript; charset=utf-8",
-                    Bytes::from_static(SCRIPT.as_bytes()),
+                    SCRIPT.as_bytes(),
+                    "js",
                 ),
                 "ping" => binary(
                     "application/json; charset=utf-8",
                     Bytes::from_static(b"{\"ok\":true}"),
                 ),
-                "logo.png" => binary("image/png", Bytes::from_static(crate::build_identity::LOGO)),
+                "logo.png" => cached_static(&req, "image/png", crate::build_identity::LOGO, "logo"),
                 r if r.starts_with("provider-icon/")
                     && (r.ends_with(".svg") || r.ends_with(".png")) =>
                 {
@@ -468,14 +542,15 @@ impl Studio {
                     if done.is_some_and(|r|r.is_err()){break Err(NumeraError::runtime());}
                 }
                 socket=listener.accept()=>{
+                    while tasks.try_join_next().is_some() {}
                     let Ok((socket,peer))=socket else{break Err(NumeraError::runtime());};
-                    if !peer.ip().is_loopback()||tasks.len()>=32{continue;}
+                    if !peer.ip().is_loopback()||tasks.len()>=128{continue;}
                     let state=studio.clone();
                     let close=stop.clone();
                     tasks.spawn(async move{
                         let handler=service_fn(move|request| state.clone().respond(request));
                         let mut builder=http1::Builder::new();
-                        builder.timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).max_buf_size(65536);
+                        builder.timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(15)).max_buf_size(65536);
                         let future=builder.serve_connection(TokioIo::new(socket),handler);
                         tokio::pin!(future);
                         tokio::select!{

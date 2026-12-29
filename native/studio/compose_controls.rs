@@ -5,64 +5,9 @@ use maud::{Html, html};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-const GEMINI_VOICES: &[&str] = &[
-    "Zephyr",
-    "Puck",
-    "Charon",
-    "Kore",
-    "Fenrir",
-    "Leda",
-    "Orus",
-    "Aoede",
-    "Callirrhoe",
-    "Autonoe",
-    "Enceladus",
-    "Iapetus",
-    "Umbriel",
-    "Algieba",
-    "Despina",
-    "Erinome",
-    "Algenib",
-    "Rasalgethi",
-    "Laomedeia",
-    "Achernar",
-    "Alnilam",
-    "Schedar",
-    "Gacrux",
-    "Pulcherrima",
-    "Achird",
-    "Zubenelgenubi",
-    "Vindemiatrix",
-    "Sadachbia",
-    "Sadaltager",
-    "Sulafat",
-];
-
-const OPENAI_VOICES: &[&str] = &[
-    "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse",
-    "marin", "cedar",
-];
-
-const LANG_PRESETS: &[(&str, &str)] = &[
-    ("en-US", "English (US)"),
-    ("en-GB", "English (UK)"),
-    ("fa-IR", "Persian (Iran)"),
-    ("ar-XA", "Arabic"),
-    ("de-DE", "German"),
-    ("es-US", "Spanish (US)"),
-    ("fr-FR", "French"),
-    ("hi-IN", "Hindi"),
-    ("id-ID", "Indonesian"),
-    ("it-IT", "Italian"),
-    ("ja-JP", "Japanese"),
-    ("ko-KR", "Korean"),
-    ("nl-NL", "Dutch"),
-    ("pl-PL", "Polish"),
-    ("pt-BR", "Portuguese (BR)"),
-    ("ru-RU", "Russian"),
-    ("tr-TR", "Turkish"),
-    ("zh-CN", "Chinese (CN)"),
-];
+#[path = "compose_presets.rs"]
+mod presets;
+use presets::{GEMINI_VOICES, LANG_PRESETS, OPENAI_VOICES};
 
 fn value_text(v: &Value) -> String {
     v.as_str()
@@ -185,20 +130,64 @@ pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
         return lang_select(&name, shown);
     }
     if key == "speed" {
+        let is_qwen = model.is_some_and(|m| m.engine == "qwen-speech");
+        let (min_s, max_s, lbl) = if is_qwen {
+            ("0.5", "2", "Speed (0.5x–2.0x)")
+        } else {
+            ("0.25", "4", "Speed (0.25x–4.0x)")
+        };
         return html! {
             label {
-                "Speed (0.25x–4.0x)"
-                input type="number" step="0.05" min="0.25" max="4" name=(name) value=(shown) placeholder="1.0";
+                (lbl)
+                input type="number" step="0.05" min=(min_s) max=(max_s) name=(name) value=(shown) placeholder="1.0";
             }
         };
     }
     if key == "instructions" {
         return html! {
-            label {
+            label.neg-prompt-field {
                 "Voice style & delivery instructions"
                 textarea class="prompt-input neg-prompt" name=(name) rows="2" dir="auto" placeholder="e.g. Warm, calm narrator pace…"{(shown)}
             }
         };
+    }
+    if matches!(
+        key,
+        "negative_prompt" | "negativePrompts" | "negativePrompt"
+    ) {
+        return html! {
+            label.neg-prompt-field {
+                (shell::label(key))
+                textarea class="prompt-input neg-prompt" name=(name) rows="2" dir="auto" placeholder="Things to avoid in the output…"{(shown)}
+            }
+        };
+    }
+    if key == "sample_rate" {
+        return preset_select(
+            &name,
+            "Sample rate (Hz)",
+            shown,
+            &["8000", "12000", "16000", "22050", "24000", "44100", "48000"],
+        );
+    }
+    if key == "generate_type" {
+        return preset_select(
+            &name,
+            "Generate type",
+            shown,
+            &["Normal", "LowPoly", "Geometry", "Sketch"],
+        );
+    }
+    if key == "character_orientation" {
+        return preset_select(&name, "Character orientation", shown, &["image", "video"]);
+    }
+    if key == "rendering_speed" {
+        return preset_select(
+            &name,
+            "Rendering speed",
+            shown,
+            &["TURBO", "DEFAULT", "QUALITY"],
+        );
     }
     if key == "response_format"
         && model.is_some_and(|m| m.engine.contains("speech") || m.engine == "openai-audio")
@@ -302,20 +291,26 @@ pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
             | "use_speaker_boost"
             | "camera_fixed"
     ) || spec.is_some_and(|s| s["type"] == "boolean");
-    let min = spec
-        .and_then(|s| s["min"].as_u64())
-        .map(|n| n.to_string())
-        .or_else(|| match key {
-            "duration" => lim_u64("min_duration"),
-            "width" | "height" => lim_u64("min_side"),
-            _ => None,
-        });
     let max = spec
         .and_then(|s| s["max"].as_u64())
         .map(|n| n.to_string())
         .or_else(|| match key {
             "duration" => lim_u64("max_duration"),
             "width" | "height" => lim_u64("max_side"),
+            "n" | "num_images" | "variants" | "num_outputs" | "n_samples" => {
+                Some(wire::max_output_count(model).to_string())
+            }
+            "face_count" => Some("1500000".to_owned()),
+            _ => None,
+        });
+    let min = spec
+        .and_then(|s| s["min"].as_u64())
+        .map(|n| n.to_string())
+        .or_else(|| match key {
+            "duration" => lim_u64("min_duration"),
+            "width" | "height" => lim_u64("min_side"),
+            "n" | "num_images" | "variants" | "num_outputs" | "n_samples" => Some("1".to_owned()),
+            "face_count" => Some("40000".to_owned()),
             _ => None,
         });
     let caption = match key {
