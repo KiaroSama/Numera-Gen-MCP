@@ -23,8 +23,6 @@ path = "native/main.rs"
 libc = "=0.2.192"
 
 [dependencies]
-maud = "=0.28.0"
-multer = "=3.1.0"
 symphonia = { version = "=0.6.1", default-features = false, features = ["mp3", "flac"] }
 zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rmcp = { version = "=3.17.1", default-features = false, features = ["client", "server", "transport-streamable-http-server", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
@@ -522,6 +520,9 @@ path = "tests/rust/identity_contracts.rs"
 [[test]]
 name = "usage_costs"
 path = "tests/rust/usage_costs.rs"
+
+[dev-dependencies]
+maud = "=0.28.0"
 
 [profile.release]
 lto = "thin"

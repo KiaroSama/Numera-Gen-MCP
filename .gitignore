@@ -49,6 +49,10 @@
 /config/.http-*.tmp
 /inputs/
 /target/
+/native/studio/web/node_modules/
+/native/studio/web/.next/
+/native/studio/web/out/
+/native/studio/web/next-env.d.ts
 /.runtime/
 /bin/
 *.profraw

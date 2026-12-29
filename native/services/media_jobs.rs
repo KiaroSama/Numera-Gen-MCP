@@ -176,6 +176,25 @@ pub(super) async fn get_until_pinned(
         };
         match parsed_status {
             fal::Status::InQueue | fal::Status::InProgress => {
+                let is_queue = matches!(parsed_status, fal::Status::InQueue);
+                let label = if is_queue {
+                    status["queue_position"]
+                        .as_u64()
+                        .map(|pos| format!("Queued at position {pos}."))
+                        .unwrap_or_else(|| "Queued at provider.".to_owned())
+                } else {
+                    status["logs"]
+                        .as_array()
+                        .and_then(|logs| logs.iter().rev().find_map(|l| l["message"].as_str()))
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| "Generating at provider.".to_owned())
+                };
+                crate::services::preview_events::emit_active_phase(
+                    if is_queue { "queued" } else { "running" },
+                    None,
+                    &label,
+                );
                 receipt.value["status"] = json!("running");
                 receipt.value["generation_outcome"] = json!("running");
                 locked(&generation.store)?.update(&mut receipt)?;

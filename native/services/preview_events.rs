@@ -393,6 +393,54 @@ impl PreviewHub {
     }
 }
 
+tokio::task_local! {
+    static ACTIVE_PREVIEW: (PreviewHub, String, &'static str);
+}
+
+/// Bind an active request's `PreviewHub` across async adapter/poller calls without altering `Generation`.
+pub async fn with_active_preview<F: std::future::Future>(
+    hub: PreviewHub,
+    request_id: String,
+    modality: &'static str,
+    fut: F,
+) -> F::Output {
+    ACTIVE_PREVIEW.scope((hub, request_id, modality), fut).await
+}
+
+/// Emit a phase/progress update for the currently bound task-local request, if any.
+pub fn emit_active_phase(phase: &str, progress: Option<VerifiedProgress>, label: &str) {
+    let _ = ACTIVE_PREVIEW.try_with(|(hub, request_id, modality)| {
+        hub.publish(
+            request_id,
+            modality,
+            phase,
+            progress,
+            None,
+            label,
+            false,
+            None,
+        );
+    });
+}
+
+/// Store and emit a genuine provider-supplied partial preview frame for the bound request, if any.
+pub fn emit_active_partial_image(bytes: Vec<u8>, label: &str) {
+    let _ = ACTIVE_PREVIEW.try_with(|(hub, request_id, modality)| {
+        if let Some(asset) = hub.store_asset(request_id, bytes) {
+            hub.publish(
+                request_id,
+                modality,
+                "running",
+                None,
+                Some(asset),
+                label,
+                true,
+                None,
+            );
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +509,41 @@ mod tests {
         assert!(parse_comfy_binary_preview(&[0, 0, 0, 9, 0, 0, 0, 2, 1, 2, 3, 4]).is_none());
         assert_eq!(classify_modality("video-to-audio", "generate_media"), "audio");
         assert_eq!(classify_modality("image-to-image", "edit_image"), "image");
+    }
+
+    #[test]
+    fn provider_preview_coverage_manifest_covers_every_catalog_route() {
+        let cat = crate::router::catalog::get().expect("catalog loads");
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../docs/testing/provider-preview-coverage.json"
+        ))
+        .expect("valid provider-preview-coverage.json");
+        let rows = manifest["routes"].as_array().expect("routes array");
+        assert_eq!(rows.len(), cat.all().count());
+        let mut seen = std::collections::BTreeSet::new();
+        for row in rows {
+            let prov = row["provider"].as_str().expect("provider");
+            let model = row["model"].as_str().expect("model");
+            let status = row["support_status"].as_str().expect("support_status");
+            assert!(
+                matches!(
+                    status,
+                    "real_media" | "real_progress" | "status_only" | "unknown"
+                ),
+                "invalid support_status {status} for {prov}/{model}"
+            );
+            assert!(
+                seen.insert((prov.to_owned(), model.to_owned())),
+                "duplicate preview coverage row {prov}/{model}"
+            );
+        }
+        for model in cat.all() {
+            assert!(
+                seen.contains(&(model.provider.clone(), model.id.clone())),
+                "missing preview coverage row for {}/{}",
+                model.provider,
+                model.id
+            );
+        }
     }
 }

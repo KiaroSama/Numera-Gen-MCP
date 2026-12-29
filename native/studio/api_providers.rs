@@ -1,0 +1,323 @@
+//! JSON API handlers for providers, models catalog, connections, and Google Flow actions.
+use super::{Result, Studio, icons, invalid};
+use crate::{
+    compat::value::json as compat_json,
+    config::managed,
+    error::NumeraError,
+    router::{catalog, typed},
+    services::gflow,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn category_for_provider(p: &catalog::Provider) -> &'static str {
+    if p.id == "flow" {
+        "CLI / Browser"
+    } else if p.id == "comfyui" {
+        "Local workflow"
+    } else if p.credential.is_some() {
+        "API"
+    } else {
+        "Discovery"
+    }
+}
+
+fn summary_json(s: &catalog::ProviderSummary) -> Value {
+    let modalities: Vec<&String> = s.outputs.iter().collect();
+    json!({
+        "total": s.model_count,
+        "api": usize::from(s.has_api),
+        "max_tier": s.max_tier,
+        "modalities": modalities,
+        "has_api": s.has_api,
+        "has_local": s.has_local,
+        "has_cookie": s.has_cookie,
+    })
+}
+
+impl Studio {
+    pub(super) async fn api_providers(&self, params: &BTreeMap<String, String>) -> Result<Value> {
+        let cat = catalog::get()?;
+        let q = params
+            .get("q")
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        let filter_q = if q.chars().count() >= 2 { q.as_str() } else { "" };
+        let conns_val = self
+            .app
+            .call("list_connections", compat_json!({}), &self.app.stop)
+            .await
+            .ok()
+            .and_then(|v| typed(&v).ok())
+            .unwrap_or_else(|| json!({"connections": []}));
+        let conns = conns_val["connections"].as_array().cloned().unwrap_or_default();
+        let mut items = Vec::new();
+        for p in &cat.providers {
+            let summary = cat.summary(&p.id);
+            let category = category_for_provider(p);
+            if !filter_q.is_empty()
+                && !p.name.to_ascii_lowercase().contains(filter_q)
+                && !p.id.to_ascii_lowercase().contains(filter_q)
+                && !category.to_ascii_lowercase().contains(filter_q)
+            {
+                continue;
+            }
+            let conn_count = conns
+                .iter()
+                .filter(|c| c["provider"].as_str() == Some(p.id.as_str()))
+                .count();
+            let modalities: Vec<String> = summary
+                .map(|s| s.outputs.iter().cloned().collect())
+                .unwrap_or_default();
+            items.push(json!({
+                "id": p.id,
+                "name": p.name,
+                "category": category,
+                "docs": p.docs,
+                "website": p.docs,
+                "icon": icons::icon_meta(&p.id),
+                "connection_count": conn_count,
+                "total_models": summary.map_or(0, |s| s.model_count),
+                "api_models": cat.group(&p.id).filter(|m| m.availability() == "api" || m.availability() == "gflow").count(),
+                "max_tier": summary.and_then(|s| s.max_tier.clone()),
+                "modalities": modalities,
+                "auth_kinds": p.credential.as_slice(),
+            }));
+        }
+        Ok(json!({ "providers": items, "total": items.len() }))
+    }
+
+    pub(super) async fn api_provider_detail(&self, id: &str) -> Result<Value> {
+        let cat = catalog::get()?;
+        let p = cat.provider(id)?;
+        let summary = cat.summary(&p.id);
+        let models: Vec<Value> = cat
+            .group(&p.id)
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "modes": m.modes,
+                    "engine": m.engine,
+                    "availability": m.availability(),
+                    "unit_usd": m.limits["unit_usd"],
+                    "note": m.note,
+                    "prompt_rule": format!("{:?}", crate::router::wire::prompt_rule(Some(m))).to_lowercase(),
+                })
+            })
+            .collect();
+        let conns_val = self
+            .app
+            .call("list_connections", compat_json!({}), &self.app.stop)
+            .await
+            .ok()
+            .and_then(|v| typed(&v).ok())
+            .unwrap_or_else(|| json!({"connections": []}));
+        let conns: Vec<Value> = conns_val["connections"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c["provider"].as_str() == Some(id))
+            .collect();
+        let gflow_status = if id == "flow" {
+            let snap = self.app.current()?;
+            Some(self.cached_or_fast_gflow_status(&snap.runtime.root))
+        } else {
+            None
+        };
+        Ok(json!({
+            "provider": {
+                "id": p.id,
+                "name": p.name,
+                "category": category_for_provider(p),
+                "docs": p.docs,
+                "website": p.docs,
+                "base_url": p.base,
+                "auth_kinds": p.credential.as_slice(),
+                "icon": icons::icon_meta(&p.id),
+                "summary": summary.map(summary_json),
+            },
+            "models": models,
+            "connections": conns,
+            "gflow": gflow_status,
+        }))
+    }
+
+    pub(super) async fn api_models(&self, params: &BTreeMap<String, String>) -> Result<Value> {
+        let cat = catalog::get()?;
+        let mut args = json!({
+            "offset": params.get("offset").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+            "limit": params.get("limit").and_then(|v| v.parse::<u64>().ok()).unwrap_or(100).clamp(1, 100),
+            "sort": params.get("sort").map(String::as_str).unwrap_or("provider_asc"),
+            "available_only": params.get("available_only").map(String::as_str) == Some("true"),
+        });
+        for key in ["provider", "mode", "model", "query"] {
+            if let Some(v) = params.get(key).filter(|s| !s.trim().is_empty()) {
+                args[key] = json!(v.trim());
+            }
+        }
+        let mut res = cat.list(&args)?;
+        if let Some(arr) = res["models"].as_array_mut() {
+            for m in arr {
+                if let Some(pid) = m["provider"].as_str().map(str::to_owned) {
+                    m["icon"] = icons::icon_meta(&pid);
+                }
+            }
+        }
+        Ok(res)
+    }
+
+    pub(super) async fn api_models_test(&self, body: &Value) -> Result<Value> {
+        let connection = body["connection"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| invalid("Select a connection to test."))?;
+        let model = body["model"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| invalid("Select a model to test."))?;
+        let res = self
+            .app
+            .call(
+                "check_route",
+                compat_json!({ "connection": connection, "model": model }),
+                &self.app.stop,
+            )
+            .await?;
+        typed(&res)
+    }
+
+    pub(super) async fn api_connections(&self) -> Result<Value> {
+        let res = self
+            .app
+            .call("list_connections", compat_json!({}), &self.app.stop)
+            .await?;
+        let mut v = typed(&res)?;
+        if let Some(arr) = v["connections"].as_array_mut() {
+            for c in arr {
+                let pid = c["provider"]
+                    .as_str()
+                    .or_else(|| c["adapter"].as_str())
+                    .unwrap_or("generic")
+                    .to_owned();
+                c["icon"] = icons::icon_meta(&pid);
+            }
+        }
+        Ok(v)
+    }
+
+    pub(super) async fn api_connections_save(&self, body: &Value) -> Result<Value> {
+        let snap = self.app.current()?;
+        let raw_action = body["action"].as_str().unwrap_or("save");
+        let action = match raw_action {
+            "upsert" => "save",
+            "delete" => "remove",
+            other => other,
+        };
+        let name = body["name"]
+            .as_str()
+            .or_else(|| body["connection"].as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        if name.is_empty() {
+            return Err(invalid("Enter a connection name."));
+        }
+        let secret = body["api_key"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|s| crate::devtools::private_files::Secret(s.as_bytes().to_vec()));
+        let mut payload = json!({
+            "action": action,
+            "connection": name,
+        });
+        for key in [
+            "provider",
+            "base_url",
+            "models",
+            "default",
+            "enabled",
+            "adapter",
+            "project_id",
+            "location",
+            "client_id",
+            "workflow",
+            "edit",
+            "proxy",
+            "display_name",
+            "prefix",
+            "compatible_type",
+            "icon_url",
+        ] {
+            if let Some(v) = body.get(key).filter(|x| !x.is_null()) {
+                payload[key] = v.clone();
+            }
+        }
+        if action == "save"
+            && payload["models"].as_array().is_none_or(Vec::is_empty)
+            && let Some(pid) = payload["provider"].as_str()
+            && let Ok(cat) = catalog::get()
+        {
+            let defaults: Vec<String> = cat
+                .group(pid)
+                .filter(|m| matches!(m.availability(), "api" | "gflow" | "local"))
+                .map(|m| m.id.clone())
+                .take(75)
+                .collect();
+            if !defaults.is_empty() {
+                payload["models"] = json!(defaults);
+            }
+        }
+        let res = match body["revision"].as_str() {
+            Some(rev) => managed::change(&snap.runtime.root, &payload, Some(rev), secret)?,
+            None => {
+                let review = managed::change(&snap.runtime.root, &payload, None, None)?;
+                if review["saved"] == false
+                    && let Some(rev) = review["revision"].as_str()
+                {
+                    managed::change(&snap.runtime.root, &payload, Some(rev), secret)?
+                } else {
+                    review
+                }
+            }
+        };
+        Ok(res)
+    }
+
+    pub(super) async fn api_flow_action(&self, body: &Value) -> Result<Value> {
+        let snap = self.app.current()?;
+        let root = snap.runtime.root.clone();
+        let action = body["action"].as_str().unwrap_or("check");
+        match action {
+            "check" => {
+                let st = gflow::status(&root, true).await;
+                self.store_gflow_status(st.clone());
+                Ok(json!({ "action": "check", "gflow": st }))
+            }
+            "install" => {
+                let res = gflow::install_or_update(&root, false).await?;
+                let st = gflow::status(&root, false).await;
+                self.store_gflow_status(st.clone());
+                Ok(json!({ "action": "install", "result": res, "gflow": st }))
+            }
+            "update" => {
+                let res = gflow::install_or_update(&root, true).await?;
+                let st = gflow::status(&root, false).await;
+                self.store_gflow_status(st.clone());
+                Ok(json!({ "action": "update", "result": res, "gflow": st }))
+            }
+            "login" => {
+                let browser = gflow::normalize_login_browser(body["browser"].as_str());
+                let browser_owned = browser.to_owned();
+                let login_res = tokio::task::spawn_blocking(move || gflow::run_login_browser(&browser_owned))
+                    .await
+                    .map_err(|_| NumeraError::runtime())??;
+                let st = gflow::status(&root, false).await;
+                self.store_gflow_status(st.clone());
+                Ok(json!({ "action": "login", "browser": browser, "result": login_res, "gflow": st }))
+            }
+            _ => Err(invalid("Choose check, install, update, or login for Google Flow.")),
+        }
+    }
+}

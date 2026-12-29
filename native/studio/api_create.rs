@@ -1,0 +1,278 @@
+//! In-Create planning, single-click no-checkbox submission, and batch generation API.
+use super::{Result, Studio, invalid};
+use crate::{
+    compat::value::Value as Compat,
+    error::NumeraError,
+    router::{catalog, typed, usage},
+    services::preview_events::classify_modality,
+};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+const TICKET_LIFETIME: Duration = Duration::from_secs(900);
+const MAX_BATCH_ITEMS: usize = 20;
+
+pub(super) struct PlanTicket {
+    pub created: Instant,
+    pub operation: String,
+    pub args: Value,
+    pub modality: &'static str,
+}
+
+fn operation_for_mode(mode: &str, has_refs: bool) -> &'static str {
+    if mode == "text-to-image" && !has_refs {
+        "generate_image"
+    } else {
+        "generate_media"
+    }
+}
+
+fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str, Value)> {
+    let connection = item["connection"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Choose a connection before generating."))?;
+    let model = item["model"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Choose a model before generating."))?;
+    let mode = item["mode"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("text-to-image");
+    let prompt = item["prompt"].as_str().map(str::to_owned);
+    let parameters = item["parameters"].as_object().cloned().unwrap_or_default();
+    let references: Vec<Value> = item["references"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut r| {
+            if r["role"].as_str() == Some("reference") {
+                let normalized = if r["kind"].as_str() == Some("audio") {
+                    "audio"
+                } else {
+                    "image"
+                };
+                r["role"] = json!(normalized);
+            }
+            r
+        })
+        .collect();
+    let has_refs = !references.is_empty();
+    let op = operation_for_mode(mode, has_refs);
+    let modality = classify_modality(mode, op);
+    let req_id = item["request_id"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+    let mut args = json!({
+        "request_id": req_id,
+        "connection": connection,
+        "model": model,
+        "mode": mode,
+        "wait": true,
+    });
+    if let Some(p) = prompt.filter(|s| !s.trim().is_empty()) {
+        args["prompt"] = json!(p);
+    }
+    if !parameters.is_empty() {
+        args["parameters"] = Value::Object(parameters.clone());
+    }
+    if !references.is_empty() {
+        args["references"] = Value::Array(references);
+    }
+    let prov = item["provider"].as_str().unwrap_or("");
+    let cat_model = if !prov.is_empty() {
+        usage::lookup_catalog_model_for(prov, model)
+    } else {
+        catalog::get().ok().and_then(|c| c.find_any(model))
+    };
+    let estimate = usage::estimate_cost(cat_model, model, &Value::Object(parameters));
+    let estimate_json = serde_json::to_value(estimate).unwrap_or_else(|_| json!({}));
+    Ok((op.to_owned(), args, modality, estimate_json))
+}
+
+impl Studio {
+    pub(super) async fn api_create_plan(&self, body: &Value) -> Result<Value> {
+        let (operation, args, modality, cost_estimate) = build_args_from_item(body)?;
+        let ticket_id = Uuid::new_v4();
+        let connection = args["connection"].as_str().unwrap_or("").to_owned();
+        let model = args["model"].as_str().unwrap_or("").to_owned();
+        let mode = args["mode"].as_str().unwrap_or("").to_owned();
+        let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
+        let provider_id = body["provider"].as_str().unwrap_or("").to_owned();
+        {
+            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            tickets.retain(|_, t| t.created.elapsed() < TICKET_LIFETIME);
+            if tickets.len() >= 64 {
+                return Err(invalid("Too many open plans. Submit or cancel an earlier plan."));
+            }
+            tickets.insert(
+                ticket_id,
+                PlanTicket {
+                    created: Instant::now(),
+                    operation: operation.clone(),
+                    args: args.clone(),
+                    modality,
+                },
+            );
+        }
+        Ok(json!({
+            "ticket_id": ticket_id.to_string(),
+            "request_id": request_id,
+            "operation": operation,
+            "provider": provider_id,
+            "connection": connection,
+            "model": model,
+            "mode": mode,
+            "modality": modality,
+            "prompt_preview": args["prompt"].as_str().unwrap_or("").chars().take(240).collect::<String>(),
+            "input_count": args["references"].as_array().map_or(0, Vec::len),
+            "cost_estimate": cost_estimate,
+            "expires_in_seconds": TICKET_LIFETIME.as_secs(),
+        }))
+    }
+
+    /// Consume a plan ticket and dispatch immediately — no approval checkbox required.
+    pub(super) async fn api_create_submit(&self, body: &Value) -> Result<Value> {
+        let raw_id = body["ticket_id"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing plan ticket ID."))?;
+        let ticket_id = Uuid::parse_str(raw_id)
+            .map_err(|_| invalid("Invalid plan ticket ID."))?;
+        let ticket = {
+            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            tickets.remove(&ticket_id).ok_or_else(|| {
+                invalid("This plan expired or was already sent. Review Jobs before retrying.")
+            })?
+        };
+        if ticket.created.elapsed() >= TICKET_LIFETIME {
+            return Err(invalid("This plan expired. Open the send dialog again."));
+        }
+        let req_id = ticket.args["request_id"].as_str().unwrap_or("").to_owned();
+        let modality = ticket.modality;
+        let app = self.app.clone();
+        let operation = ticket.operation;
+        let args = ticket.args;
+        app.previews.publish(
+            &req_id,
+            modality,
+            "submitting",
+            None,
+            None,
+            "Submitting request to provider.",
+            false,
+            None,
+        );
+        let req_id_bg = req_id.clone();
+        let compat_args = Compat::from_serde(&args)?;
+        tokio::spawn(async move {
+            app.previews.publish(
+                &req_id_bg,
+                modality,
+                "running",
+                None,
+                None,
+                "Waiting for provider updates.",
+                false,
+                None,
+            );
+            let res = crate::services::preview_events::with_active_preview(
+                app.previews.clone(),
+                req_id_bg.clone(),
+                modality,
+                app.call(&operation, compat_args, &app.stop),
+            )
+            .await;
+            match res {
+                Ok(val) => {
+                    let parsed = typed(&val).unwrap_or_else(|_| json!({}));
+                    let status = parsed["status"].as_str().unwrap_or("completed");
+                    let phase = if matches!(
+                        status,
+                        "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
+                    ) {
+                        status
+                    } else {
+                        "completed"
+                    };
+                    app.previews.publish(
+                        &req_id_bg,
+                        modality,
+                        phase,
+                        None,
+                        None,
+                        "Generation finished.",
+                        false,
+                        parsed["error"]["message"].as_str(),
+                    );
+                }
+                Err(err) => {
+                    app.previews.publish(
+                        &req_id_bg,
+                        modality,
+                        "failed",
+                        None,
+                        None,
+                        "Generation request failed.",
+                        false,
+                        Some(&err.message),
+                    );
+                }
+            }
+        });
+        Ok(json!({
+            "submitted": true,
+            "request_id": req_id,
+            "job_id": req_id,
+            "modality": modality,
+            "status": "submitting",
+        }))
+    }
+
+    pub(super) async fn api_create_batch_plan(&self, body: &Value) -> Result<Value> {
+        let items = body["items"]
+            .as_array()
+            .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
+            .ok_or_else(|| invalid("Batch requires between 1 and 20 items."))?;
+        let mut planned = Vec::with_capacity(items.len());
+        let mut total_usd = 0.0f64;
+        let mut all_known = true;
+        for item in items {
+            let p = self.api_create_plan(item).await?;
+            match p["cost_estimate"]["estimated_usd"].as_f64() {
+                Some(v) => total_usd += v,
+                None => all_known = false,
+            }
+            planned.push(p);
+        }
+        Ok(json!({
+            "count": planned.len(),
+            "items": planned,
+            "estimated_total_usd": all_known.then_some((total_usd * 1_000_000.0).round() / 1_000_000.0),
+        }))
+    }
+
+    pub(super) async fn api_create_batch_submit(&self, body: &Value) -> Result<Value> {
+        let ids = body["ticket_ids"]
+            .as_array()
+            .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
+            .ok_or_else(|| invalid("Submit between 1 and 20 batch ticket IDs."))?;
+        let mut submitted = Vec::with_capacity(ids.len());
+        for id in ids {
+            let res = self.api_create_submit(&json!({ "ticket_id": id })).await?;
+            submitted.push(res);
+        }
+        Ok(json!({
+            "count": submitted.len(),
+            "jobs": submitted,
+        }))
+    }
+}
