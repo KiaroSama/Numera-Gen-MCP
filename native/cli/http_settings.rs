@@ -303,13 +303,24 @@ pub(crate) fn settings_lock(directory: &Path) -> Result<File> {
             _ => opened_private(&path, true, false)?.ok_or_else(denied)?,
         },
     };
-    file.try_lock().map_err(|_| {
-        NumeraError::new(
-            "configuration_busy",
-            "Another process is updating HTTP settings; try again after it finishes.",
-        )
-    })?;
-    Ok(file)
+    // Briefly retry transient OS flock teardown delays while still failing fast on genuinely held locks.
+    let mut last_err = None;
+    for attempt in 0..6 {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt < 5 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+            }
+        }
+    }
+    let _ = last_err;
+    Err(NumeraError::new(
+        "configuration_busy",
+        "Another process is updating HTTP settings; try again after it finishes.",
+    ))
 }
 
 struct Temporary(PathBuf);

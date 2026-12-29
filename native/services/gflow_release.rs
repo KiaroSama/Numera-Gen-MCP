@@ -52,7 +52,7 @@ pub async fn fetch_latest_release_from(url: &str) -> Option<(String, Option<Stri
     parse_release_json(&body)
 }
 
-async fn fetch_latest_release_redirect() -> Option<(String, Option<String>)> {
+async fn fetch_latest_release_redirect_from(url: &str) -> Option<(String, Option<String>)> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(2))
@@ -60,17 +60,25 @@ async fn fetch_latest_release_redirect() -> Option<(String, Option<String>)> {
         .user_agent(concat!("Numera-Gen-MCP/", env!("CARGO_PKG_VERSION")))
         .build()
         .ok()?;
-    let resp = client.head(LATEST_RELEASE_PAGE).send().await.ok()?;
+    let resp = client.head(url).send().await.ok()?;
     let loc = resp
         .headers()
         .get(reqwest::header::LOCATION)?
         .to_str()
         .ok()?;
+    parse_redirect_tag(loc)
+}
+
+fn parse_redirect_tag(loc: &str) -> Option<(String, Option<String>)> {
     let tag = loc.rsplit("/tag/").next()?.trim_start_matches('v').trim();
     if tag.is_empty() || !tag.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
         return None;
     }
     Some((tag.to_owned(), None))
+}
+
+async fn fetch_latest_release_redirect() -> Option<(String, Option<String>)> {
+    fetch_latest_release_redirect_from(LATEST_RELEASE_PAGE).await
 }
 
 pub async fn fetch_latest_release() -> Option<(String, Option<String>)> {
@@ -185,5 +193,50 @@ mod tests {
         apply_latest_tag(&mut st, None);
         assert!(!st.update_available);
         assert!(st.latest_version.is_none());
+
+        assert_eq!(
+            parse_redirect_tag("https://github.com/ffroliva/gflow-cli/releases/tag/v0.125.0"),
+            Some(("0.125.0".into(), None))
+        );
+        assert_eq!(parse_redirect_tag("https://example.com/tag/latest"), None);
+        assert_eq!(parse_redirect_tag("https://example.com/tag/"), None);
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                for resp in [
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\"tag_name\":\"v0.99.1\"}",
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 3\r\n\r\nbad",
+                    "HTTP/1.1 302 Found\r\nLocation: https://github.com/ffroliva/gflow-cli/releases/tag/v0.99.2\r\nContent-Length: 0\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+                ] {
+                    if let Ok((mut sock, _)) = listener.accept().await {
+                        let mut buf = [0u8; 512];
+                        let _ = sock.read(&mut buf).await;
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                    }
+                }
+            });
+            let base = format!("http://{addr}/");
+            assert_eq!(
+                fetch_latest_release_from(&base).await,
+                Some(("0.99.1".into(), None))
+            );
+            assert!(fetch_latest_release_from(&base).await.is_none());
+            assert!(fetch_latest_release_from(&base).await.is_none());
+            assert_eq!(
+                fetch_latest_release_redirect_from(&base).await,
+                Some(("0.99.2".into(), None))
+            );
+            assert!(fetch_latest_release_redirect_from(&base).await.is_none());
+            let _ = server.await;
+        });
     }
 }

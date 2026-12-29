@@ -246,7 +246,46 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
         .unwrap();
     assert!(csv.starts_with("timestamp,provider,connection,model,outputs,cost_usd"));
 
-    // Job detail, refresh (emits preview event), and cancel.
+    // Job detail, non-SSE fallback before any PreviewHub events, SSE keepalive, refresh, and cancel.
+    let pre_poll: Value = http
+        .get(format!("{prefix}api/jobs/{req_id}/events?after=0"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(pre_poll["status"], "completed");
+    assert!(!pre_poll["events"].as_array().unwrap().is_empty());
+    let missing_preview = http
+        .get(format!("{prefix}api/previews/{}", Uuid::new_v4()))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_preview.status(), StatusCode::NOT_FOUND);
+    let keepalive = http
+        .get(format!("{prefix}api/jobs/no-events-yet/events?after=0"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ACCEPT, "text/event-stream")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(keepalive.status(), StatusCode::OK);
+    assert!(keepalive.text().await.unwrap().contains("keepalive"));
+    for q in ["sunlit", "sunburst", "openrouter", &out_id] {
+        let lr: Value = http
+            .get(format!("{prefix}api/library?kind=all&q={q}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(lr["total"], 1, "library q={q}");
+    }
     let jd: Value = http
         .get(format!("{prefix}api/jobs/{req_id}?refresh=false"))
         .header(header::COOKIE, &cookie)
@@ -269,6 +308,18 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
     assert_eq!(refresh_resp.status(), StatusCode::OK);
     let evs = app.previews.events_after(&req_id, 0);
     assert!(!evs.is_empty());
+    let cancel_resp = http
+        .post(format!("{prefix}api/jobs/{req_id}/cancel"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        cancel_resp.status() == StatusCode::OK || cancel_resp.status() == StatusCode::BAD_REQUEST
+    );
 
     // Delete library output removes DB record and file cleanly.
     let del = http

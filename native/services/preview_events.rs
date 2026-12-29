@@ -612,6 +612,57 @@ mod tests {
             assert_eq!(snap["events"].as_array().unwrap().len(), 2);
             hub.clear_job_assets("tl-1");
         });
+
+        // Exercise ring eviction, partial_image_b64, invalid base64, non-media SSE, and short/JPEG ComfyUI frames.
+        let hub = PreviewHub::new();
+        for i in 0..(MAX_EVENTS_PER_JOB + 4) {
+            hub.publish(
+                "ring",
+                "image",
+                "running",
+                None,
+                None,
+                &format!("step {i}"),
+                false,
+                None,
+            );
+        }
+        assert_eq!(hub.events_after("ring", 0).len(), MAX_EVENTS_PER_JOB);
+        let resp_sse = json!({
+            "type": "response.image_generation_call.partial_image",
+            "partial_image_b64": STANDARD.encode(PNG_1X1),
+        })
+        .to_string();
+        assert!(parse_openai_partial_image_sse(&resp_sse).is_some());
+        let bad_b64 = json!({
+            "type": "image_generation.partial_image",
+            "b64_json": "!!!not-base64!!!",
+        })
+        .to_string();
+        assert!(parse_openai_partial_image_sse(&bad_b64).is_none());
+        let non_media = json!({
+            "type": "image_generation.partial_image",
+            "b64_json": STANDARD.encode(b"plain text bytes!!"),
+        })
+        .to_string();
+        assert!(parse_openai_partial_image_sse(&non_media).is_none());
+        let missing_b64 = json!({"type": "image_generation.partial_image"}).to_string();
+        assert!(parse_openai_partial_image_sse(&missing_b64).is_none());
+
+        assert!(parse_comfy_binary_preview(&[0; 4]).is_none());
+        let mut jpeg_frame = Vec::from([0, 0, 0, 1, 0, 0, 0, 1]);
+        jpeg_frame.extend_from_slice(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01");
+        assert_eq!(
+            parse_comfy_binary_preview(&jpeg_frame).unwrap().0,
+            "image/jpeg"
+        );
+        let mut bad_payload = Vec::from([0, 0, 0, 1, 0, 0, 0, 2]);
+        bad_payload.extend_from_slice(b"RIFF\x00\x00\x00\x00WAVE");
+        assert!(parse_comfy_binary_preview(&bad_payload).is_none());
+        assert!(is_terminal_phase("failed"));
+        assert!(is_terminal_phase("cancelled"));
+        assert!(is_terminal_phase("outcome_unknown"));
+        assert!(!is_terminal_phase("running"));
     }
 
     #[test]

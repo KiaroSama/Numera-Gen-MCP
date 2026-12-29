@@ -370,3 +370,32 @@ impl Studio {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_category_summary_and_cache_cover_all_branches() {
+        let cat = catalog::get().unwrap();
+        assert_eq!(
+            category_for_provider(cat.provider("flow").unwrap()),
+            "CLI / Browser"
+        );
+        assert_eq!(
+            category_for_provider(cat.provider("comfyui").unwrap()),
+            "Local workflow"
+        );
+        assert_eq!(
+            category_for_provider(cat.provider("openai").unwrap()),
+            "API"
+        );
+        let items = cached_providers().unwrap();
+        assert!(items.len() >= 20);
+        assert!(items.iter().any(|p| p.id == "flow"));
+        if let Some(s) = cat.summary("openai") {
+            let j = summary_json(s);
+            assert!(j["total"].as_u64().unwrap() > 0);
+        }
+    }
+}
