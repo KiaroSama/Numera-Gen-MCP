@@ -148,7 +148,8 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "kling-draft" | "grok-edit" => mode == "video-to-video",
         "pixai-video" => mode == "image-to-video",
         "deep-video" => matches!(mode, "text-to-video" | "image-to-video"),
-        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech" | "gemini-music"
+        "gemini-music" => is_aud,
+        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech"
         | "together-speech" | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech"
         | "surplus-speech" | "grok-speech" | "deep-speech" | "eleven" | "stable-audio"
         | "venice-music" | "surplus-music" => mode == "text-to-audio",
