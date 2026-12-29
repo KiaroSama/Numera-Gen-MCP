@@ -69,7 +69,11 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                 let mut refs = Vec::new();
                 let mut req_refs = Vec::new();
                 let mut params = json!({});
-                let mut prompt = Some("Deterministic offline matrix test.".to_owned());
+                let mut prompt = if super::prompt_rule(Some(model)) == super::PromptRule::Forbidden {
+                    None
+                } else {
+                    Some("Deterministic offline matrix test.".to_owned())
+                };
 
                 match model.engine.as_str() {
                     "kling" | "runway" | "pixai-video" => {
@@ -357,7 +361,7 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let tr = run(
         "flux-kontext-apps/text-removal",
         "image-to-image",
-        Some("remove text"),
+        None,
         std::slice::from_ref(&img_a),
     )
     .unwrap();
@@ -397,11 +401,27 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let ri = run(
         "flux-kontext-apps/restore-image",
         "image-to-image",
-        Some("restore"),
+        None,
         std::slice::from_ref(&img_a),
     )
     .unwrap();
     assert_eq!(ri.data["input"]["input_image"], PNG_1X1);
+    assert!(ri.data["input"].get("prompt").is_none());
+    assert!(tr.data["input"].get("prompt").is_none());
+    for id in [
+        "flux-kontext-apps/restore-image",
+        "flux-kontext-apps/text-removal",
+    ] {
+        assert!(
+            run(
+                id,
+                "image-to-image",
+                Some("unsupported"),
+                std::slice::from_ref(&img_a)
+            )
+            .is_err()
+        );
+    }
     let hy_i = run(
         "tencent/hunyuan-3d-3.6",
         "image-to-3d",

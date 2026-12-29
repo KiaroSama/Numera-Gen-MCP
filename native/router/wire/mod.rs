@@ -229,14 +229,19 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
     let Some(m) = model else {
         return PromptRule::Required;
     };
-    if m.engine == "venice-upscale" {
+    if m.engine == "venice-upscale"
+        || (m.engine == "replicate"
+            && matches!(
+                m.id.as_str(),
+                "flux-kontext-apps/restore-image" | "flux-kontext-apps/text-removal"
+            ))
+    {
         return PromptRule::Forbidden;
     }
     if matches!(m.engine.as_str(), "kling-draft")
         || matches!(
             m.id.as_str(),
             "tencent/hunyuan-3d-3.6"
-                | "flux-kontext-apps/restore-image"
                 | "kwaivgi/kling-v3-motion-control"
         )
         || (matches!(m.engine.as_str(), "meshy" | "tripo")

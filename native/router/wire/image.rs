@@ -5,6 +5,9 @@ use serde_json::json;
 pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let id = &input.model.id;
     let engine = input.model.engine.as_str();
+    if engine == "replicate" {
+        return super::replicate::prepare_image(input);
+    }
     let edit = input.request.mode == "image-to-image";
     let mut obj = input.parameters.clone();
     if input.model.provider == "fireworks" && obj["n"].as_u64().is_some_and(|n| n > 1) {
@@ -353,7 +356,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             id.as_str(),
             json!({"inputs":input.prompt()?,"parameters":input.parameters}),
         )),
-        "replicate" => super::replicate::prepare_image(input),
         _ => Err(invalid(
             "The selected provider has no image request contract.",
         )),

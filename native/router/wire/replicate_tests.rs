@@ -255,14 +255,14 @@ fn replicate_image_and_media_error_and_fallback_branches() {
     assert!(call_img(ide, Some("e"), &[img.clone(), img2.clone()]).is_err());
     assert!(call_img(ide, Some("e"), std::slice::from_ref(&img)).is_ok());
 
-    // restore-image with prompt & missing image
+    // Fixed image operations reject prompts and missing images.
     assert!(
         call_img(
             "flux-kontext-apps/restore-image",
             Some("clean"),
             std::slice::from_ref(&img)
         )
-        .is_ok()
+        .is_err()
     );
     assert!(call_img("flux-kontext-apps/restore-image", None, &[]).is_err());
 

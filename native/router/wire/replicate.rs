@@ -70,25 +70,13 @@ pub(super) fn prepare_image(input: &Input<'_>) -> Result<Operation> {
         ));
     }
 
-    if id == "flux-kontext-apps/restore-image" {
-        if let Some(text) = input
-            .request
-            .prompt
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            body["prompt"] = json!(text);
+    if matches!(
+        id,
+        "flux-kontext-apps/restore-image" | "flux-kontext-apps/text-removal"
+    ) {
+        if input.request.prompt.is_some() {
+            return Err(invalid("This fixed image operation does not accept a prompt."));
         }
-        let img = input.one(Kind::Image, &["image", "base", "reference"])?;
-        body["input_image"] = json!(img.url);
-        return Ok(Operation::new(
-            format!("models/{id}/predictions"),
-            json!({"input": body}),
-        ));
-    }
-
-    if id == "flux-kontext-apps/text-removal" {
-        body["prompt"] = json!(input.prompt()?);
         let img = input.one(Kind::Image, &["image", "base", "reference"])?;
         body["input_image"] = json!(img.url);
         return Ok(Operation::new(
