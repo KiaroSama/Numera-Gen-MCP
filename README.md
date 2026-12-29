@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/assets/logo-hero.png" alt="Numera Gen MCP circular logo" width="240" />
+  <img src="docs/assets/logo-hero.png" alt="Numera Gen MCP circular logo" width="280" />
 </p>
 
 <h1 align="center">Numera Gen MCP</h1>
 
-<p align="center"><strong>Pure-Rust AI media router, local studio, CLI, and MCP server for image, video, audio, and 3D generation.</strong></p>
+<p align="center"><strong>Signed single-binary AI media router, embedded Next.js studio, CLI, and MCP server for image, video, audio, and 3D generation.</strong></p>
 
 <div align="center">
 
@@ -12,13 +12,13 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.9.0](https://img.shields.io/badge/release-v2.9.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.0)
-[![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-8b5cf6?style=flat-square)](rust-toolchain.toml)
+[![Release v2.9.1](https://img.shields.io/badge/release-v2.9.1-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.1)
+[![Rust 1.101.0](https://img.shields.io/badge/rust-1.101.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
 [![Documentation](https://img.shields.io/badge/docs-Markdown-4f46e5?style=flat-square)](docs/CONFIGURATION.md)
 [![Repo size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Gen-MCP?style=flat-square&color=ca8a04)](.)
-[![Built with rmcp 3.17.0](https://img.shields.io/badge/built%20with-rmcp%203.17.0-be185d?style=flat-square)](Cargo.toml)
+[![Built with rmcp 3.17.1](https://img.shields.io/badge/built%20with-rmcp%203.17.1-be185d?style=flat-square)](Cargo.toml)
 [![Media formats: PNG, JPEG, WebP and GIF images, MP4 video, WAV audio and GLB 3D](https://img.shields.io/badge/media%20formats-PNG%20JPEG%20WebP%20GIF%20%C2%B7%20MP4%20%C2%B7%20WAV%20%C2%B7%20GLB-65a30d?style=flat-square)](#media-formats-and-modes)
 [![Image and video modes: text to image, image to image edit and mask, text to video, image to video, video to video and video to audio](https://img.shields.io/badge/image%20%26%20video%20modes-text%E2%86%92image%20%C2%B7%20image%E2%86%92image%20%28edit%2C%20mask%29%20%C2%B7%20text%E2%86%92video%20%C2%B7%20image%E2%86%92video%20%C2%B7%20video%E2%86%92video%20%C2%B7%20video%E2%86%92audio-3068b7?style=flat-square)](#media-formats-and-modes)
 [![Audio and 3D modes: text to audio, audio to audio, video to audio, text to 3D, image to 3D and 3D to 3D](https://img.shields.io/badge/audio%20%26%203D%20modes-text%E2%86%92audio%20%C2%B7%20audio%E2%86%92audio%20%C2%B7%20video%E2%86%92audio%20%C2%B7%20text%E2%86%923D%20%C2%B7%20image%E2%86%923D%20%C2%B7%203D%E2%86%923D-475569?style=flat-square)](#media-formats-and-modes)
@@ -27,18 +27,18 @@
 
 </div>
 
-**Numera Gen** is a pure-Rust AI media-generation router, local web studio, JSON CLI, and MCP
-server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on Windows,
-`bin/Numera-Gen` on Linux). It connects your MCP hosts to explicitly selected image, video, audio,
-and 3D providers without replacing your host chat model, retrying paid requests, uploading hidden
-files, or falling back to a different model.
+**Numera Gen** is a Rust AI media-generation router, embedded Next.js web studio, JSON CLI, and
+MCP server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` on Windows,
+`bin/Numera-Gen` on Linux) with zero Node.js runtime dependency. It connects your MCP hosts to
+explicitly selected image, video, audio, and 3D providers without replacing your host chat model,
+retrying paid requests, uploading hidden files, or falling back to a different model.
 
-## What changed in 2.9.0
+## What changed in 2.9.1
 
-- **In-dropdown searchable pickers and faster Studio navigation:** Create's Connection and Model dropdowns now embed the search input inside the popover with keyboard navigation, clear/empty states, and submit blocking on zero matches. Static assets (`studio.css`, `studio.js`, `logo.png`) serve `ETag` / `Cache-Control` with `304 Not Modified`, Tokio runs 4 worker threads, and the connection monitor waits for two consecutive failures before showing an offline warning, stopping `"Connecting..."` flashes when switching providers.
-- **Instant, reliable Google Flow (`gflow-cli v0.124.0`):** `config/router.json` accepts `auth.type == "none"` for `flow` (`engine: "gflow"`). `GET /providers/flow` reads a 60-second `gflow_cache` or fast pure-PATH lookup instead of running blocking `gflow` subprocesses on every click. Check status, Install, and Update run asynchronously with bounded timeouts, display the latest upstream release tag and button busy labels, and parse JSON output paths safely with symlink checks and magic-byte MIME sniffing.
-- **Accurate provider wire contracts:** `fal` normalizes exact integral floats to JSON integers; Replicate splits `veo-3.1-fast` vs `veo-3.1` and updates `flux-kontext-pro`/`max`, `ideogram-4-5/4-6-precise-edit`, `restore-image`, `hunyuan-3d-3.6`, `kling-v3-motion-control`, and `kling-v4.5-preview`; Alibaba `qwen-speech` nests `text`/`voice`/`format`/`sample_rate`/`rate`/`bit_rate` inside `"input"` with `0.5..=2.0` speed and format-specific sample rates; direct Gemini Lyria supports inline refs and `output_format`; `PromptRule` hides the main prompt on `venice-upscale`; and `max_output_count` reflects per-model limits (`fireworks: 1`, `venice: 4`).
-- **Stricter pricing, discovery, and Studio polish:** removed cross-provider `find_any` cost fallbacks and `.clamp(1, 16)` in `usage::estimate_cost`; hard budget caps now block unknown-cost models when enforcement is enabled; `/models` discovery classifies metadata first with `DiscoveryPage` truncation notices; custom HTTPS icons use `referrerpolicy="no-referrer"` and `data-fallback-src`; `strip_windows_unc` cleans output paths on creation; `#create-compose-form` uses `novalidate` for inline empty-prompt feedback; TTS routes show a voice-direction placeholder hint; and `docs/testing/route-coverage-report.json` tracks all **45 providers** and **1,669 routes**.
+- **Embedded Next.js 16 + TypeScript Studio:** replaced the legacy server-rendered templates with a static-exported Next.js 16 / React 19 / Tailwind CSS v4 / Three.js app (`native/studio/web/`), linted with Oxlint (`@cloudflare/oxlint-config`) and formatted with Oxfmt. All scripts are externalized with `defer` into deterministic `native/studio/web_bundle.zip` (`438 KB`) inside the signed binary under strict CSP (`script-src 'self'`).
+- **Live generation previews across four modalities:** added task-local `PreviewHub` (`native/services/preview_events.rs`) serving bounded, sanitized SSE/polling events (`GET /api/jobs/<id>/events`) and magic-byte-checked ephemeral frames (`GET /api/previews/<uuid>`), wired into `fal`/Replicate polling, ComfyUI status, and OpenAI SSE partial images. Includes a WebGL Three.js GLB viewer, user-initiated Web Audio `AnalyserNode` waveform, and a `1,669`-route preview coverage manifest (`GET /api/preview-coverage`).
+- **Create, batch, lightbox, and Flow upgrades:** added an in-Create single-click send modal (no approval checkbox), batch mode (up to 20 prompts), modality-specific modes with bounded reference/mask uploads and multi-speaker TTS rows, provider icons in Create and Connections comboboxes, unclipped `"Provider default"` selects, fixed lightbox zoom/pan, and a fast cached `gflow-cli` release check with allowlisted browser sign-in.
+- **Rust 1.101.0, merged PRs #46–#54, and brand polish:** bumped toolchain to Rust `1.101.0`, updated `rmcp 3.17.1`, `reqwest 0.13.6`, `tokio 1.55.1`, `hyper-util 0.1.23`, `thiserror 2.0.27`, and `tower-http 0.7.1`, removed unused `multer`, moved `maud` to `[dev-dependencies]`, tight-cropped the circular logo (`width="280"`), fixed `api_handoff` profile mapping and `api_library_delete` disk removal, and cached static provider metadata via `OnceLock`.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -94,7 +94,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.1):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.9.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `2.9.1` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,
@@ -230,7 +230,7 @@ Numera-Gen --version | --logo | --help
 
 ## Building from source
 
-Source builds pin **Rust 1.100.1** (`rust-toolchain.toml`):
+Source builds pin **Rust 1.101.0** (`rust-toolchain.toml`):
 
 ```pwsh
 cargo fmt --all --check

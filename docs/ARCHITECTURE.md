@@ -3,19 +3,22 @@
 Native Rust CLI (`bin/Numera-Gen.exe` / `bin/Numera-Gen`) unifies **four entry surfaces** over one
 shared validation, receipt, and routing core:
 
-- **Studio (`studio`, default port `22500`):** loopback-only English web UI (`maud` + `multer`).
+- **Studio (`studio`, default port `22500`):** loopback-only English web UI powered by an embedded
+  Next.js 16 static export (`native/studio/web_bundle.zip`, zero Node.js at runtime) over authenticated
+  JSON/SSE APIs (`native/studio/api*.rs`).
 - **Stdio MCP (`bridge`):** bounded RMCP transport exposing **20 tools**.
 - **Streamable HTTP MCP (`http`, port `1969`):** optional loopback `/mcp` with local Bearer token.
 - **JSON CLI (`call TOOL` & `cloudflare-relay`):** exact parity with MCP and Studio.
 
 Launchers (`Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh`, default Studio port `22500`)
 and the Cloudflare Workers proxy relay (`native/router/cloudflare_relay.rs`) ship alongside the
-core binary. Release `2.9.0` adds `native/router/brand.rs` for serving-provider attribution,
-embedded variable WOFF2 fonts with notices under `docs/licenses/fonts/`, the `51`-asset
-`native/studio/provider_icons/manifest.json` (`docs/PROVIDER-ICONS.md`), a fail-closed
-`catalog::engine_supports_mode` registry, and offline wire tests in
+core binary. Release `2.9.1` replaces the legacy SSR templates with an embedded Next.js 16 +
+TypeScript static export (`web_bundle.zip`), adds task-local `PreviewHub` SSE/polling live previews,
+retains `native/router/brand.rs`, embedded variable WOFF2 fonts with notices under
+`docs/licenses/fonts/`, the `51`-asset `native/studio/provider_icons/manifest.json`
+([PROVIDER-ICONS.md](PROVIDER-ICONS.md)), `catalog::engine_supports_mode`, and offline wire tests in
 `native/router/wire/tests_catalog_matrix.rs`. First-party code is GPL-3.0-or-later and targets
-Windows and Linux (x64 and ARM64) under Rust `1.100.1`.
+Windows and Linux (x64 and ARM64) under Rust `1.101.0`.
 
 ## Boundaries
 

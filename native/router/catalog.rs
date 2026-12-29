@@ -149,10 +149,10 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "pixai-video" => mode == "image-to-video",
         "deep-video" => matches!(mode, "text-to-video" | "image-to-video"),
         "gemini-music" => is_aud,
-        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech"
-        | "together-speech" | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech"
-        | "surplus-speech" | "grok-speech" | "deep-speech" | "eleven" | "stable-audio"
-        | "venice-music" | "surplus-music" => mode == "text-to-audio",
+        "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech" | "together-speech"
+        | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech" | "surplus-speech"
+        | "grok-speech" | "deep-speech" | "eleven" | "stable-audio" | "venice-music"
+        | "surplus-music" => mode == "text-to-audio",
         "meshy" | "tripo" => is_3d,
         "gflow" => is_img || matches!(mode, "text-to-video" | "image-to-video"),
         "comfy" | "cookie" => true,
@@ -675,7 +675,10 @@ mod tests {
         for row in rows {
             let provider = row["provider"].as_str().expect("provider ID");
             let id = row["id"].as_str().expect("model ID");
-            assert!(seen.insert((provider, id)), "duplicate route {provider}/{id}");
+            assert!(
+                seen.insert((provider, id)),
+                "duplicate route {provider}/{id}"
+            );
             let model = cat.model(provider, id)?;
             let disposition = match model.availability() {
                 "unavailable" => "offline",
@@ -690,8 +693,15 @@ mod tests {
             let id = provider.id.as_str();
             let summary = &report["providers"][id];
             assert_eq!(summary["total"], json!(cat.group(id).count()));
-            for status in ["api", "needs_contract", "offline", "cookie", "gflow",
-                "website", "local_workflow"] {
+            for status in [
+                "api",
+                "needs_contract",
+                "offline",
+                "cookie",
+                "gflow",
+                "website",
+                "local_workflow",
+            ] {
                 let expected = per_provider.get(&(id, status)).copied().unwrap_or(0);
                 assert_eq!(summary[status], json!(expected), "{id}/{status}");
             }

@@ -77,7 +77,11 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
             .contains("text/html")
     );
     assert_eq!(
-        http.get(format!("{origin}/")).send().await.unwrap().status(),
+        http.get(format!("{origin}/"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
         StatusCode::FORBIDDEN
     );
 
@@ -200,7 +204,10 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .json()
         .await
         .unwrap();
-    let cat_count = numera_gen_mcp::router::catalog::get().unwrap().all().count();
+    let cat_count = numera_gen_mcp::router::catalog::get()
+        .unwrap()
+        .all()
+        .count();
     assert_eq!(cov["routes"].as_array().unwrap().len(), cat_count);
 
     // Single plan + no-checkbox submit returns job handle immediately.
@@ -344,7 +351,13 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .json()
         .await
         .unwrap();
-    assert!(poll["events"].as_array().unwrap().iter().any(|e| e["is_real_preview"] == true));
+    assert!(
+        poll["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["is_real_preview"] == true)
+    );
     let sse = http
         .get(format!("{origin}{prefix}api/jobs/{req_id}/events?after=0"))
         .header(header::COOKIE, &cookie)

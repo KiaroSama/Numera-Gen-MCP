@@ -2,12 +2,41 @@ import type { PreviewEvent } from "./types";
 
 let csrfToken = "";
 
+const TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+
 export function getStudioBase(): string {
   if (typeof window === "undefined") {
     return "/";
   }
-  const match = window.location.pathname.match(/^(\/desk\/[^/]+\/)/);
-  return match ? match[1] : "/";
+  const match = window.location.pathname.match(/^\/desk\/([A-Za-z0-9_-]{8,128})\//);
+  if (!match) {
+    return "/";
+  }
+  const raw = match[1];
+  let clean = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const idx = TOKEN_ALPHABET.indexOf(raw[i] ?? "");
+    if (idx < 0) {
+      return "/";
+    }
+    clean += TOKEN_ALPHABET[idx];
+  }
+  return `/desk/${clean}/`;
+}
+
+export function safeHttpsUrl(raw?: string): string | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
 
 export function setCsrfToken(token: string): void {
@@ -15,8 +44,17 @@ export function setCsrfToken(token: string): void {
 }
 
 export function apiUrl(relPath: string): string {
-  const base = getStudioBase();
-  return `${base}${relPath.replace(/^\/+/, "")}`;
+  const cleaned = relPath.replace(/^\/+/, "");
+  const lower = cleaned.toLowerCase();
+  if (
+    relPath.startsWith("//") ||
+    lower.startsWith("javascript:") ||
+    lower.startsWith("data:") ||
+    lower.startsWith("vbscript:")
+  ) {
+    return getStudioBase();
+  }
+  return `${getStudioBase()}${cleaned}`;
 }
 
 function parseErrorMessage(text: string, status: number): string {

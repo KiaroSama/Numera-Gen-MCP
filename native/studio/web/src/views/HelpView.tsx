@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
-import { apiGet } from "@/lib/api";
+import { apiGet, safeHttpsUrl } from "@/lib/api";
 import type { HelpData } from "@/lib/types";
 
 export function HelpView() {
@@ -37,30 +37,36 @@ export function HelpView() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a
-            href={data.repo_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn btn-primary !text-xs"
-          >
-            Open GitHub repository <ExternalLink size={13} />
-          </a>
-          <a
-            href={data.releases_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn !text-xs"
-          >
-            Releases <ExternalLink size={13} />
-          </a>
-          <a
-            href={data.issues_url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="btn !text-xs"
-          >
-            Issues <ExternalLink size={13} />
-          </a>
+          {safeHttpsUrl(data.repo_url) && (
+            <a
+              href={safeHttpsUrl(data.repo_url) ?? undefined}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn btn-primary !text-xs"
+            >
+              Open GitHub repository <ExternalLink size={13} />
+            </a>
+          )}
+          {safeHttpsUrl(data.releases_url) && (
+            <a
+              href={safeHttpsUrl(data.releases_url) ?? undefined}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn !text-xs"
+            >
+              Releases <ExternalLink size={13} />
+            </a>
+          )}
+          {safeHttpsUrl(data.issues_url) && (
+            <a
+              href={safeHttpsUrl(data.issues_url) ?? undefined}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn !text-xs"
+            >
+              Issues <ExternalLink size={13} />
+            </a>
+          )}
         </div>
       </section>
 

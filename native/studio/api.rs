@@ -15,14 +15,38 @@ use uuid::Uuid;
 pub const REPO_URL: &str = "https://github.com/KiaroSama/Numera-Gen-MCP";
 
 pub const WALLETS: [(&str, &str, &str); 8] = [
-    ("Bitcoin", "BTC", "bc1qmth5m03pu5hujw5xw5jmywam3jj3sqwqupesdt"),
-    ("BEP20", "USDT / BNB / USDC", "0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef"),
-    ("TRC20", "USDT / TRX / USDC", "TWBA3xFTqgZAeAYMxqo85xWnzvty3DcAhw"),
+    (
+        "Bitcoin",
+        "BTC",
+        "bc1qmth5m03pu5hujw5xw5jmywam3jj3sqwqupesdt",
+    ),
+    (
+        "BEP20",
+        "USDT / BNB / USDC",
+        "0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef",
+    ),
+    (
+        "TRC20",
+        "USDT / TRX / USDC",
+        "TWBA3xFTqgZAeAYMxqo85xWnzvty3DcAhw",
+    ),
     ("ERC20", "ETH", "0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef"),
-    ("TON", "TON", "UQCN8Umo_OfOWqImZetQsrNStPcmLkMAKajFyiCOhso23NDb"),
+    (
+        "TON",
+        "TON",
+        "UQCN8Umo_OfOWqImZetQsrNStPcmLkMAKajFyiCOhso23NDb",
+    ),
     ("LTC", "LTC", "ltc1qntqnnrunadurnw4cshv3qgspywrueyyeyngwuy"),
-    ("Solana", "SOL", "7B2wkczUjmkDhETwQuknBL8sUsbuV7nErxc317TmQuwR"),
-    ("Polygon", "POL", "0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef"),
+    (
+        "Solana",
+        "SOL",
+        "7B2wkczUjmkDhETwQuknBL8sUsbuV7nErxc317TmQuwR",
+    ),
+    (
+        "Polygon",
+        "POL",
+        "0x0Bd0BA443a8B9cf15922bf7f0Bb0a4b495fD06Ef",
+    ),
 ];
 
 pub(super) fn clean_paths_in_json(value: &mut Value) {
@@ -45,10 +69,7 @@ pub(super) fn clean_paths_in_json(value: &mut Value) {
 }
 
 fn compat_vec_to_json(items: Vec<crate::compat::value::Value>) -> Vec<Value> {
-    items
-        .into_iter()
-        .filter_map(|v| typed(&v).ok())
-        .collect()
+    items.into_iter().filter_map(|v| typed(&v).ok()).collect()
 }
 
 fn filter_usage_window(summary: &mut usage::UsageSummary, from: Option<&str>, to: Option<&str>) {
@@ -71,13 +92,15 @@ fn filter_usage_window(summary: &mut usage::UsageSummary, from: Option<&str>, to
             total += cost;
             costed = costed.saturating_add(1);
         }
-        let p = by_provider.entry(r.provider.clone()).or_insert_with(|| usage::GroupSpend {
-            key: r.provider.clone(),
-            provider: r.provider.clone(),
-            requests: 0,
-            outputs: 0,
-            cost_usd: 0.0,
-        });
+        let p = by_provider
+            .entry(r.provider.clone())
+            .or_insert_with(|| usage::GroupSpend {
+                key: r.provider.clone(),
+                provider: r.provider.clone(),
+                requests: 0,
+                outputs: 0,
+                cost_usd: 0.0,
+            });
         p.requests = p.requests.saturating_add(1);
         p.outputs = p.outputs.saturating_add(r.outputs);
         p.cost_usd += cost;
@@ -97,7 +120,8 @@ fn filter_usage_window(summary: &mut usage::UsageSummary, from: Option<&str>, to
     summary.request_count = summary.recent.len() as u64;
     summary.costed_requests = costed;
     summary.output_count = outputs;
-    summary.avg_cost_per_output_usd = (outputs > 0).then_some(summary.total_cost_usd / outputs as f64);
+    summary.avg_cost_per_output_usd =
+        (outputs > 0).then_some(summary.total_cost_usd / outputs as f64);
     summary.by_provider = by_provider.into_values().collect();
     summary.by_model = by_model.into_values().collect();
 }
@@ -143,7 +167,10 @@ impl Studio {
         }))
     }
 
-    pub(super) async fn api_library_list(&self, params: &BTreeMap<String, String>) -> Result<Value> {
+    pub(super) async fn api_library_list(
+        &self,
+        params: &BTreeMap<String, String>,
+    ) -> Result<Value> {
         let offset = params
             .get("offset")
             .and_then(|v| v.parse::<u32>().ok())
@@ -166,10 +193,26 @@ impl Studio {
                     .as_deref()
                     .is_none_or(|k| k == "all" || row["kind"].as_str().unwrap_or("image") == k);
                 let q_ok = search.is_empty()
-                    || row["prompt"].as_str().unwrap_or("").to_ascii_lowercase().contains(&search)
-                    || row["model"].as_str().unwrap_or("").to_ascii_lowercase().contains(&search)
-                    || row["provider"].as_str().unwrap_or("").to_ascii_lowercase().contains(&search)
-                    || row["output_id"].as_str().unwrap_or("").to_ascii_lowercase().contains(&search);
+                    || row["prompt"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&search)
+                    || row["model"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&search)
+                    || row["provider"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&search)
+                    || row["output_id"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .contains(&search);
                 kind_ok && q_ok
             })
             .collect();
@@ -230,8 +273,14 @@ impl Studio {
             let store = locked(&self.app.store)?;
             usage::summarize_usage(&store, &snap.config.value)?
         };
-        let from = params.get("from").map(String::as_str).filter(|s| !s.is_empty());
-        let to = params.get("to").map(String::as_str).filter(|s| !s.is_empty());
+        let from = params
+            .get("from")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty());
+        let to = params
+            .get("to")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty());
         filter_usage_window(&mut summary, from, to);
         let balances = if params.get("balances").map(String::as_str) == Some("1") {
             usage::fetch_provider_balances(&snap.config, &snap.env, &snap.runtime).await
@@ -259,10 +308,18 @@ impl Studio {
             let store = locked(&self.app.store)?;
             usage::summarize_usage(&store, &snap.config.value)?
         };
-        let from = params.get("from").map(String::as_str).filter(|s| !s.is_empty());
-        let to = params.get("to").map(String::as_str).filter(|s| !s.is_empty());
+        let from = params
+            .get("from")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty());
+        let to = params
+            .get("to")
+            .map(String::as_str)
+            .filter(|s| !s.is_empty());
         filter_usage_window(&mut summary, from, to);
-        let mut csv = String::from("timestamp,provider,connection,model,outputs,cost_usd,cost_source,status\n");
+        let mut csv = String::from(
+            "timestamp,provider,connection,model,outputs,cost_usd,cost_source,status\n",
+        );
         let esc = |s: &str| {
             let safe = s.replace('"', "\"\"");
             format!("\"{safe}\"")
@@ -398,7 +455,10 @@ impl Studio {
             "enabled": enabled,
             "url": url,
         });
-        let res = self.app.call("configure_connection", args, &self.app.stop).await;
+        let res = self
+            .app
+            .call("configure_connection", args, &self.app.stop)
+            .await;
         match res {
             Ok(v) => typed(&v),
             Err(_) => {

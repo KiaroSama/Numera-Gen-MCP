@@ -52,8 +52,9 @@ pub(super) fn inspect(bytes: &[u8]) -> Result<(&'static str, &'static str, Value
     if bytes.starts_with(b"OggS") {
         return inspect_ogg_opus(bytes);
     }
-    let invalid =
-        || super::invalid("Expected a complete MP3, FLAC, or Ogg/Opus stream with valid audio frames.");
+    let invalid = || {
+        super::invalid("Expected a complete MP3, FLAC, or Ogg/Opus stream with valid audio frames.")
+    };
     let flac = bytes.starts_with(b"fLaC");
     if !flac && !bytes.starts_with(b"ID3") && !matches!(bytes,[0xff,b,..] if b&0xe0==0xe0) {
         return Err(invalid());

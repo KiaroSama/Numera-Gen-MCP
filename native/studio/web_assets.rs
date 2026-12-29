@@ -100,7 +100,9 @@ pub fn get_asset(rel_path: &str) -> Option<&'static EmbeddedAsset> {
     let key = rel_path.trim_start_matches('/');
     if key.is_empty()
         || key.contains('\\')
-        || key.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        || key
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
     {
         return None;
     }

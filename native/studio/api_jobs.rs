@@ -80,9 +80,11 @@ impl Studio {
     }
 
     pub(super) fn api_preview_coverage(&self) -> Result<Reply> {
-        const MANIFEST: &[u8] =
-            include_bytes!("../../docs/testing/provider-preview-coverage.json");
-        let mut resp = binary("application/json; charset=utf-8", Bytes::from_static(MANIFEST))?;
+        const MANIFEST: &[u8] = include_bytes!("../../docs/testing/provider-preview-coverage.json");
+        let mut resp = binary(
+            "application/json; charset=utf-8",
+            Bytes::from_static(MANIFEST),
+        )?;
         insert(&mut resp, header::CACHE_CONTROL, "private, max-age=3600")?;
         Ok(resp)
     }
@@ -180,7 +182,10 @@ impl Studio {
                         last_seq = ev.seq;
                         let term = is_terminal_phase(&ev.phase);
                         if let Ok(line) = serde_json::to_string(&ev) {
-                            buf.push_str(&format!("id: {}\nevent: preview\ndata: {line}\n\n", ev.seq));
+                            buf.push_str(&format!(
+                                "id: {}\nevent: preview\ndata: {line}\n\n",
+                                ev.seq
+                            ));
                         }
                         if term {
                             break;

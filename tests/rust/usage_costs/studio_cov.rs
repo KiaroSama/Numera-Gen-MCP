@@ -19,11 +19,8 @@ fn tiny_png() -> Vec<u8> {
     let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
         ImageBuffer::from_pixel(4, 4, Rgba([40, 120, 220, 255]));
     let mut out = Vec::new();
-    img.write_to(
-        &mut std::io::Cursor::new(&mut out),
-        image::ImageFormat::Png,
-    )
-    .unwrap();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
     out
 }
 
@@ -312,9 +309,8 @@ async fn empty_studio_and_logger_redaction() {
         cjson!({"token": "sk-secret-value-123"}),
     );
     let stop = CancellationToken::new();
-    let app = Arc::new(
-        Application::new(cfg, None, logger, rt, HashMap::new(), stop.clone()).unwrap(),
-    );
+    let app =
+        Arc::new(Application::new(cfg, None, logger, rt, HashMap::new(), stop.clone()).unwrap());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let studio = Studio::new(app, port).unwrap();

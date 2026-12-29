@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.9.1 — 2026-12-29
+
+### Added
+- Embedded Next.js 16 + React 19 + strict TypeScript + Tailwind CSS v4 + Three.js Studio (`native/studio/web/`), linted with Oxlint (`@cloudflare/oxlint-config`) and formatted with Oxfmt, packed deterministically into `native/studio/web_bundle.zip` inside `bin/Numera-Gen.exe` (zero Node.js runtime dependency).
+- Task-local `PreviewHub` (`native/services/preview_events.rs`) serving bounded, sanitized SSE/polling job events (`GET /api/jobs/<id>/events`) and ephemeral magic-byte-verified preview frames (`GET /api/previews/<uuid>`), wired into `fal`/Replicate polling, ComfyUI status, and OpenAI SSE partial images.
+- `docs/testing/provider-preview-coverage.json` covering all `1,669` packaged catalog routes (served at `GET /api/preview-coverage`) with completeness tests.
+- In-Create single-click send modal (no approval checkbox), batch generation (up to 20 prompts), modality-specific modes with bounded reference/mask uploads and multi-speaker TTS rows, Three.js GLB viewer with wireframe toggle, and user-initiated Web Audio `AnalyserNode` waveform canvas.
+- Fast `gflow-cli` release check (`native/services/gflow_release.rs`) with 5-minute TTL + ETag caching and allowlisted browser sign-in (`chrome|edge|firefox|chromium`).
+- Static SVG validator (`native/media/svg.rs`), Ogg/Opus RFC 7845 checks, and Gemini multi-speaker TTS / Lyria 4 `thought_signature` / Alibaba `opus` support (`native/router/wire/audio_ext.rs`).
+
+### Changed
+- Merged PRs `#46`–`#54` into `main` and deleted all merged branches locally and remotely.
+- Bumped Rust toolchain to `1.101.0` and updated `rmcp` (`3.17.1`), `hyper-util` (`0.1.23`), `reqwest` (`0.13.6`), `tokio` (`1.55.1`), `thiserror` (`2.0.27`), and `tower-http` (`0.7.1`); removed unused `multer` and moved `maud` to `[dev-dependencies]`.
+- Tight-cropped `docs/assets/logo-hero.png`, `docs/assets/logo.png`, and 7-size `docs/assets/logo.ico`; set README hero logo width to `280`.
+- Added `OnceLock`-cached static provider metadata in `native/studio/api_providers.rs`, synced all 15 multi-harness plugin manifests and skills to `2.9.1`, and refreshed `docs/testing/tooling-assertion-review.json`.
+
+### Fixed
+- `api_connections_save` now maps `upsert`/`delete` cleanly, auto-populates default executable models when omitted, and runs 2-step `managed::change` review-then-commit.
+- `api_handoff` and Studio Handoff view now pass the required `profile` parameter for all five consumer profiles.
+- `api_library_delete` now reuses `output::delete_owned_output` so both the SQLite row and the disk file under `outputDir` are deleted cleanly.
+- Fixed lightbox zoom/pan sizing and pointer capture, unclipped `"Provider default"` selects, and combobox provider icons across Create and Connections.
+
 ## 2.9.0 — 2026-12-29
 
 ### Added

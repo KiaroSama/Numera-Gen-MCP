@@ -109,10 +109,15 @@ impl Studio {
         let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
         let provider_id = body["provider"].as_str().unwrap_or("").to_owned();
         {
-            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            let mut tickets = self
+                .plan_tickets
+                .lock()
+                .map_err(|_| NumeraError::runtime())?;
             tickets.retain(|_, t| t.created.elapsed() < TICKET_LIFETIME);
             if tickets.len() >= 64 {
-                return Err(invalid("Too many open plans. Submit or cancel an earlier plan."));
+                return Err(invalid(
+                    "Too many open plans. Submit or cancel an earlier plan.",
+                ));
             }
             tickets.insert(
                 ticket_id,
@@ -145,10 +150,12 @@ impl Studio {
         let raw_id = body["ticket_id"]
             .as_str()
             .ok_or_else(|| invalid("Missing plan ticket ID."))?;
-        let ticket_id = Uuid::parse_str(raw_id)
-            .map_err(|_| invalid("Invalid plan ticket ID."))?;
+        let ticket_id = Uuid::parse_str(raw_id).map_err(|_| invalid("Invalid plan ticket ID."))?;
         let ticket = {
-            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            let mut tickets = self
+                .plan_tickets
+                .lock()
+                .map_err(|_| NumeraError::runtime())?;
             tickets.remove(&ticket_id).ok_or_else(|| {
                 invalid("This plan expired or was already sent. Review Jobs before retrying.")
             })?

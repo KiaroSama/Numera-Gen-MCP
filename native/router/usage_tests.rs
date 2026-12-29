@@ -24,7 +24,14 @@ fn helpers_cover_every_clause() {
     assert_eq!(token_rates(Some(&m), "another-model"), None);
     m.limits["token_rates_usd"]["input_text"] = json!(-1.0);
     assert_eq!(token_rates(Some(&m), &m.id), None);
-    for name in ["my-sol", "veo-3", "music-gen", "tripo-v2", "nano-banana-pro", "flux/dev"] {
+    for name in [
+        "my-sol",
+        "veo-3",
+        "music-gen",
+        "tripo-v2",
+        "nano-banana-pro",
+        "flux/dev",
+    ] {
         assert_eq!(estimate_cost(None, name, &json!({})).estimated_usd, None);
     }
 
@@ -56,7 +63,10 @@ fn estimate_cost_scales_with_output_count_and_provider_lookup() {
     assert_eq!(base.estimated_usd, Some(0.05));
     assert_eq!(multi.estimated_usd, Some(0.15));
     assert_eq!(variants.estimated_usd, Some(0.10));
-    assert_eq!(estimate_cost(Some(&m), "other", &json!({})).estimated_usd, None);
+    assert_eq!(
+        estimate_cost(Some(&m), "other", &json!({})).estimated_usd,
+        None
+    );
     assert!(lookup_catalog_model_for("nonexistent-provider", "gpt-image-1").is_none());
 }
 

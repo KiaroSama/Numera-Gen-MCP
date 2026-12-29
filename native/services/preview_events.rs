@@ -116,7 +116,13 @@ pub fn classify_modality(mode: &str, operation: &str) -> &'static str {
         "video" => "video",
         "audio" => "audio",
         "3d" => "3d",
-        _ if matches!(operation, "generate_image" | "edit_image" | "generate" | "edit") => "image",
+        _ if matches!(
+            operation,
+            "generate_image" | "edit_image" | "generate" | "edit"
+        ) =>
+        {
+            "image"
+        }
         _ => "generic",
     }
 }
@@ -157,7 +163,10 @@ pub fn validate_phase(phase: &str) -> &'static str {
 }
 
 pub fn is_terminal_phase(phase: &str) -> bool {
-    matches!(phase, "completed" | "failed" | "cancelled" | "outcome_unknown")
+    matches!(
+        phase,
+        "completed" | "failed" | "cancelled" | "outcome_unknown"
+    )
 }
 
 /// Reject non-finite, negative, or out-of-range numeric progress claims.
@@ -250,7 +259,8 @@ impl PreviewHub {
             .collect();
         for key in expired {
             if let Some(removed) = state.assets.remove(&key) {
-                state.total_asset_bytes = state.total_asset_bytes.saturating_sub(removed.bytes.len());
+                state.total_asset_bytes =
+                    state.total_asset_bytes.saturating_sub(removed.bytes.len());
             }
         }
     }
@@ -411,14 +421,7 @@ pub async fn with_active_preview<F: std::future::Future>(
 pub fn emit_active_phase(phase: &str, progress: Option<VerifiedProgress>, label: &str) {
     let _ = ACTIVE_PREVIEW.try_with(|(hub, request_id, modality)| {
         hub.publish(
-            request_id,
-            modality,
-            phase,
-            progress,
-            None,
-            label,
-            false,
-            None,
+            request_id, modality, phase, progress, None, label, false, None,
         );
     });
 }
@@ -482,7 +485,10 @@ mod tests {
             None,
         );
         assert_eq!(e2.seq, 2);
-        assert!(hub.get_asset(&asset_id).is_none(), "assets clear on terminal");
+        assert!(
+            hub.get_asset(&asset_id).is_none(),
+            "assets clear on terminal"
+        );
         assert_eq!(hub.events_after("req-1", 1).len(), 1);
     }
 
@@ -507,7 +513,10 @@ mod tests {
         assert_eq!(mime, "image/png");
         assert_eq!(payload, PNG_1X1);
         assert!(parse_comfy_binary_preview(&[0, 0, 0, 9, 0, 0, 0, 2, 1, 2, 3, 4]).is_none());
-        assert_eq!(classify_modality("video-to-audio", "generate_media"), "audio");
+        assert_eq!(
+            classify_modality("video-to-audio", "generate_media"),
+            "audio"
+        );
         assert_eq!(classify_modality("image-to-image", "edit_image"), "image");
     }
 

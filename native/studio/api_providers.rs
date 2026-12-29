@@ -35,14 +35,71 @@ fn summary_json(s: &catalog::ProviderSummary) -> Value {
     })
 }
 
+struct CachedProvider {
+    id: String,
+    id_lower: String,
+    name_lower: String,
+    category_lower: String,
+    base: Value,
+}
+
+fn cached_providers() -> Result<&'static [CachedProvider]> {
+    static CACHE: std::sync::OnceLock<Vec<CachedProvider>> = std::sync::OnceLock::new();
+    if let Some(items) = CACHE.get() {
+        return Ok(items);
+    }
+    let cat = catalog::get()?;
+    let built: Vec<CachedProvider> = cat
+        .providers
+        .iter()
+        .map(|p| {
+            let summary = cat.summary(&p.id);
+            let category = category_for_provider(p);
+            let modalities: Vec<String> = summary
+                .map(|s| s.outputs.iter().cloned().collect())
+                .unwrap_or_default();
+            let api_models = cat
+                .group(&p.id)
+                .filter(|m| m.availability() == "api" || m.availability() == "gflow")
+                .count();
+            let base = json!({
+                "id": p.id,
+                "name": p.name,
+                "category": category,
+                "docs": p.docs,
+                "website": p.docs,
+                "icon": icons::icon_meta(&p.id),
+                "total_models": summary.map_or(0, |s| s.model_count),
+                "api_models": api_models,
+                "max_tier": summary.and_then(|s| s.max_tier.clone()),
+                "modalities": modalities,
+                "auth_kinds": p.credential.as_slice(),
+            });
+            CachedProvider {
+                id: p.id.clone(),
+                id_lower: p.id.to_ascii_lowercase(),
+                name_lower: p.name.to_ascii_lowercase(),
+                category_lower: category.to_ascii_lowercase(),
+                base,
+            }
+        })
+        .collect();
+    let _ = CACHE.set(built);
+    Ok(CACHE.get().map(Vec::as_slice).unwrap_or(&[]))
+}
+
 impl Studio {
     pub(super) async fn api_providers(&self, params: &BTreeMap<String, String>) -> Result<Value> {
-        let cat = catalog::get()?;
+        let providers = cached_providers()?;
         let q = params
             .get("q")
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        let filter_q = if q.chars().count() >= 2 { q.as_str() } else { "" };
+        let filter_q = if q.chars().count() >= 2 {
+            q.as_str()
+        } else {
+            ""
+        };
         let conns_val = self
             .app
             .call("list_connections", compat_json!({}), &self.app.stop)
@@ -50,39 +107,26 @@ impl Studio {
             .ok()
             .and_then(|v| typed(&v).ok())
             .unwrap_or_else(|| json!({"connections": []}));
-        let conns = conns_val["connections"].as_array().cloned().unwrap_or_default();
-        let mut items = Vec::new();
-        for p in &cat.providers {
-            let summary = cat.summary(&p.id);
-            let category = category_for_provider(p);
+        let mut conn_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        if let Some(arr) = conns_val["connections"].as_array() {
+            for c in arr {
+                if let Some(pid) = c["provider"].as_str() {
+                    *conn_counts.entry(pid).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut items = Vec::with_capacity(providers.len());
+        for p in providers {
             if !filter_q.is_empty()
-                && !p.name.to_ascii_lowercase().contains(filter_q)
-                && !p.id.to_ascii_lowercase().contains(filter_q)
-                && !category.to_ascii_lowercase().contains(filter_q)
+                && !p.name_lower.contains(filter_q)
+                && !p.id_lower.contains(filter_q)
+                && !p.category_lower.contains(filter_q)
             {
                 continue;
             }
-            let conn_count = conns
-                .iter()
-                .filter(|c| c["provider"].as_str() == Some(p.id.as_str()))
-                .count();
-            let modalities: Vec<String> = summary
-                .map(|s| s.outputs.iter().cloned().collect())
-                .unwrap_or_default();
-            items.push(json!({
-                "id": p.id,
-                "name": p.name,
-                "category": category,
-                "docs": p.docs,
-                "website": p.docs,
-                "icon": icons::icon_meta(&p.id),
-                "connection_count": conn_count,
-                "total_models": summary.map_or(0, |s| s.model_count),
-                "api_models": cat.group(&p.id).filter(|m| m.availability() == "api" || m.availability() == "gflow").count(),
-                "max_tier": summary.and_then(|s| s.max_tier.clone()),
-                "modalities": modalities,
-                "auth_kinds": p.credential.as_slice(),
-            }));
+            let mut row = p.base.clone();
+            row["connection_count"] = json!(conn_counts.get(p.id.as_str()).copied().unwrap_or(0));
+            items.push(row);
         }
         Ok(json!({ "providers": items, "total": items.len() }))
     }
@@ -310,14 +354,19 @@ impl Studio {
             "login" => {
                 let browser = gflow::normalize_login_browser(body["browser"].as_str());
                 let browser_owned = browser.to_owned();
-                let login_res = tokio::task::spawn_blocking(move || gflow::run_login_browser(&browser_owned))
-                    .await
-                    .map_err(|_| NumeraError::runtime())??;
+                let login_res =
+                    tokio::task::spawn_blocking(move || gflow::run_login_browser(&browser_owned))
+                        .await
+                        .map_err(|_| NumeraError::runtime())??;
                 let st = gflow::status(&root, false).await;
                 self.store_gflow_status(st.clone());
-                Ok(json!({ "action": "login", "browser": browser, "result": login_res, "gflow": st }))
+                Ok(
+                    json!({ "action": "login", "browser": browser, "result": login_res, "gflow": st }),
+                )
             }
-            _ => Err(invalid("Choose check, install, update, or login for Google Flow.")),
+            _ => Err(invalid(
+                "Choose check, install, update, or login for Google Flow.",
+            )),
         }
     }
 }

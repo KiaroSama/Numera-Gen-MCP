@@ -449,7 +449,9 @@ impl Studio {
         match *req.method() {
             Method::GET => {
                 if let Some(sub) = route.strip_prefix("api/") {
-                    return self.handle_api_get(sub, &params, &accept, active_theme).await;
+                    return self
+                        .handle_api_get(sub, &params, &accept, active_theme)
+                        .await;
                 }
                 match route {
                     "ping" => binary(

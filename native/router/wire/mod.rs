@@ -174,9 +174,7 @@ fn allowed(model: &Model) -> &'static str {
             }
         }
         "together-speech" => "voice response_format speed",
-        "qwen-speech"
-            if model.id.contains("cosyvoice") || model.id.contains("qwen-audio-") =>
-        {
+        "qwen-speech" if model.id.contains("cosyvoice") || model.id.contains("qwen-audio-") => {
             "voice response_format sample_rate speed"
         }
         "qwen-speech" => "voice response_format speed",

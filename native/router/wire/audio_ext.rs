@@ -168,7 +168,9 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                 }
                 if !input.refs.is_empty() {
                     if model != "lyria-4" || input.refs.len() != 1 {
-                        return Err(invalid("Only Lyria 4 accepts one instrumental audio reference on this route."));
+                        return Err(invalid(
+                            "Only Lyria 4 accepts one instrumental audio reference on this route.",
+                        ));
                     }
                     let r = &input.refs[0];
                     if r.kind != Kind::Audio || !matches!(r.role.as_str(), "audio" | "reference") {
@@ -192,7 +194,11 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                         body["generationConfig"] =
                             json!({"responseFormat":{"audio":{"mimeType":"AUDIO_WAV"}}});
                     }
-                    _ => return Err(invalid("The selected Lyria model does not support that output format.")),
+                    _ => {
+                        return Err(invalid(
+                            "The selected Lyria model does not support that output format.",
+                        ));
+                    }
                 }
                 Ok(Operation::new(
                     format!("models/{model}:generateContent"),
@@ -285,7 +291,11 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                         "Select mp3, wav, or opus for Alibaba SpeechSynthesizer (raw headerless PCM requires explicit framing).",
                     ));
                 }
-                let sr = obj["sample_rate"].as_u64().unwrap_or(if fmt == "opus" { 24_000 } else { 22_050 });
+                let sr = obj["sample_rate"].as_u64().unwrap_or(if fmt == "opus" {
+                    24_000
+                } else {
+                    22_050
+                });
                 let sr_ok = match fmt {
                     "opus" => matches!(sr, 8000 | 12000 | 16000 | 24000 | 48000),
                     _ => matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000),
@@ -303,11 +313,15 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                 });
                 if let Some(br) = obj.get("bit_rate") {
                     if fmt != "opus" {
-                        return Err(invalid("Alibaba HTTP synthesis bit_rate applies only to Opus."));
+                        return Err(invalid(
+                            "Alibaba HTTP synthesis bit_rate applies only to Opus.",
+                        ));
                     }
                     let rate = br.as_u64().unwrap_or(0);
                     if !(6..=510).contains(&rate) {
-                        return Err(invalid("Alibaba Opus bit_rate must be between 6 and 510 kbps."));
+                        return Err(invalid(
+                            "Alibaba Opus bit_rate must be between 6 and 510 kbps.",
+                        ));
                     }
                     input_obj["bit_rate"] = json!(rate);
                 }

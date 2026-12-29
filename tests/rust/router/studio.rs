@@ -367,7 +367,10 @@ async fn studio_spa_strict_csp_assets_and_core_apis() {
     .unwrap();
     let (_, after_edit) = b.get_json("api/bootstrap").await;
     assert_eq!(after_edit["connections"].as_array().unwrap().len(), 1);
-    assert_eq!(after_edit["version"], numera_gen_mcp::build_identity::VERSION);
+    assert_eq!(
+        after_edit["version"],
+        numera_gen_mcp::build_identity::VERSION
+    );
 
     b.stop().await;
 }

@@ -31,35 +31,32 @@ system browser window.
 
 - Loopback listener (`127.0.0.1`) with strict `Host` and `Origin` checks.
 - Random per-session cookie plus a CSRF token on every state-changing `POST`.
-- Content Security Policy (`script-src 'self'; connect-src 'self'; img-src 'self' https: data:`)
-  with `form-action 'self'` and escaped `maud` HTML. The client script is compiled from strict
-  TypeScript (`native/studio/client/studio.ts`) directly into the binary at build time — zero
-  tracked `.js` files live in the repository.
+- Content Security Policy (`script-src 'self'; connect-src 'self'; img-src 'self' https: data: blob:; media-src 'self' blob:`)
+  with `form-action 'self'`. The frontend is a static-exported Next.js 16 + React 19 + TypeScript
+  app (`native/studio/web/`), linted with Oxlint (`@cloudflare/oxlint-config`) and formatted with
+  Oxfmt, packed deterministically into `native/studio/web_bundle.zip` with externalized `defer`
+  scripts and embedded straight into `bin/Numera-Gen.exe`.
 - Theme toggle and action controls are `<button>` or `<form><button>` elements with no link hover
   previews or underlines.
 - Saved provider keys and browser session Cookies stay encrypted locally and are redacted from
   logs, receipts, and tool responses.
 - Downloads verify SHA-256 against the saved job receipt before serving bytes.
 
-## `2.9.0` OmniRoute-parity workspace
+## `2.9.1` Next.js workspace and live generation previews
 
-- **Typography, layout & collapsible rail:** four local variable WOFF2 fonts (`Inter`,
-  `Vazirmatn`, `Instrument Sans`, and `JetBrains Mono`) load offline from `native/studio/font.css`
-  (notices under `docs/licenses/fonts/`). The desktop sidebar (`#rail-toggle`) collapses between
-  `240px` and `64px` with `localStorage` persistence and hover/focus tooltips, paired with a `60px`
-  sticky header, a `clamp(360px, 31vw, 520px)` Create controls column, `dir="auto"` prompt inputs,
-  and a pinned bottom-left `Numera Gen` / `v2.9.0` footer. Static assets (`studio.css`,
-  `studio.js`, `logo.png`) send `ETag` and `Cache-Control: private, max-age=3600, immutable` with
-  `304 Not Modified` support so provider switching stays immediate.
-- **In-dropdown searchable pickers & Google Flow (`gflow-cli v0.124.0`):** Create embeds search
-  inputs inside the Connection and Model dropdowns. Typing filters the list and blocks submission
-  while the current selection is absent. Use the arrow keys and Enter or click a result to apply it.
-  Escape cancels the search and returns focus to the picker. Without JavaScript, both native selects
-  remain usable. The mobile and desktop menus remember separate filters and expanded groups while
-  resizing the same page. Collapsing the desktop rail temporarily shows every group.
-  `GET /providers/flow` reads a 60-second background cache
-  without blocking Tokio workers; Check status, Install, and Update run asynchronously with bounded
-  timeouts and report the latest release tag and busy button labels.
+- **Embedded Next.js 16 + TypeScript UI:** runs straight out of `web_bundle.zip` inside the signed
+  Rust binary with zero Node.js runtime dependency, `ETag` + `304 Not Modified` caching on
+  `_next/static/` chunks, Dark/Light theme cookies, collapsible sidebar rail, and a pinned
+  bottom-left `Numera Gen` / `v2.9.1` footer.
+- **In-Create modal, batch mode, and live previews:** clicking **Generate** opens an in-Create
+  summary dialog showing destination, model, inputs, and cost estimate with a single-click
+  **Send request** button (no approval checkbox). Batch mode accepts up to 20 prompt lines. Live
+  generation stages subscribe to `GET /api/jobs/<id>/events` (SSE with polling fallback) and
+  render ephemeral preview frames (`GET /api/previews/<uuid>`), Three.js GLB 3D previews with
+  wireframe toggle, and user-initiated Web Audio `AnalyserNode` waveforms.
+- **Searchable comboboxes and primary Google Flow panel:** Create and Connections render provider
+  icons inside searchable popovers. `GET /api/providers/flow` reads cached `gflow-cli` status and
+  exposes Check status/update, Install/Update, and allowlisted browser **Sign in with gflow-cli**.
 - **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 45 connectable providers
   sorted A–Z with manifest-tracked icons ([PROVIDER-ICONS.md](PROVIDER-ICONS.md)), paired
   `midjourney-dark.svg` / `midjourney-light.svg` marks, a neutral `generic.svg` fallback,

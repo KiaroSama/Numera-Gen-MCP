@@ -156,8 +156,6 @@ pub fn parse_release_json(body: &Value) -> Option<(String, Option<String>)> {
     Some((tag, wheel))
 }
 
-
-
 pub fn interpret_auth_output(success: bool, stdout: &str, stderr: &str) -> (bool, String) {
     let txt = format!("{} {}", stdout.trim(), stderr.trim())
         .trim()

@@ -116,7 +116,9 @@ async fn v23_studio_compatible_provider_metadata_and_api_contracts() {
 
     // Model catalog query supports mode, availability, and sorting.
     let models: Value = http
-        .get(format!("{prefix}api/models?mode=text-to-audio&limit=50&sort=provider_asc"))
+        .get(format!(
+            "{prefix}api/models?mode=text-to-audio&limit=50&sort=provider_asc"
+        ))
         .header(header::COOKIE, &cookie)
         .send()
         .await

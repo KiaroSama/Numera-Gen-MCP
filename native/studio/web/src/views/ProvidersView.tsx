@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, LogIn, RefreshCw } from "lucide-react";
 import { ProviderIcon } from "@/components/ProviderIcon";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost, safeHttpsUrl } from "@/lib/api";
 import type { GflowStatus, ModelItem, ProviderItem } from "@/lib/types";
 
 interface ProvidersViewProps {
@@ -100,8 +100,13 @@ export function ProvidersView({ selectedId, onNavigate }: ProvidersViewProps) {
               </p>
             </div>
           </div>
-          {p.docs && (
-            <a href={p.docs} target="_blank" rel="noreferrer noopener" className="btn !text-xs">
+          {safeHttpsUrl(p.docs) && (
+            <a
+              href={safeHttpsUrl(p.docs) ?? undefined}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="btn !text-xs"
+            >
               Docs <ExternalLink size={13} />
             </a>
           )}

@@ -109,10 +109,12 @@ fn round6(v: f64) -> f64 {
 fn token_rates(model: Option<&Model>, model_id: &str) -> Option<(f64, f64, f64)> {
     let model = model.filter(|m| m.id == model_id)?;
     let rates = &model.limits["token_rates_usd"];
-    let rate = |key: &str| {
-        rates[key].as_f64().filter(|v| v.is_finite() && *v >= 0.0)
-    };
-    Some((rate("input_text")?, rate("input_image")?, rate("output_image")?))
+    let rate = |key: &str| rates[key].as_f64().filter(|v| v.is_finite() && *v >= 0.0);
+    Some((
+        rate("input_text")?,
+        rate("input_image")?,
+        rate("output_image")?,
+    ))
 }
 
 pub fn infer_provider(conn_provider: &str, adapter: &str, _model_id: &str) -> String {

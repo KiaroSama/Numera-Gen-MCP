@@ -6,14 +6,15 @@ pub const MAX_SVG_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn inspect_svg(bytes: &[u8]) -> Result<Value> {
     if bytes.is_empty() || bytes.len() > MAX_SVG_BYTES {
-        return Err(super::invalid("SVG output is empty or exceeds the 4 MiB limit."));
+        return Err(super::invalid(
+            "SVG output is empty or exceeds the 4 MiB limit.",
+        ));
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| super::invalid("SVG output must be valid UTF-8."))?;
     let trimmed = text.trim_start_matches('\u{feff}').trim();
     let lower = trimmed.to_ascii_lowercase();
-    if !(lower.starts_with("<svg")
-        || lower.starts_with("<?xml") && lower.contains("<svg"))
+    if !(lower.starts_with("<svg") || lower.starts_with("<?xml") && lower.contains("<svg"))
         || !lower.contains("</svg>")
     {
         return Err(super::invalid("Expected a complete SVG document."));
@@ -44,11 +45,11 @@ pub fn inspect_svg(bytes: &[u8]) -> Result<Value> {
             let rest = &bytes_low[offset + 3..];
             let alpha_len = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
             if alpha_len >= 2 {
-                let after = rest[alpha_len..]
-                    .iter()
-                    .find(|b| !b.is_ascii_whitespace());
+                let after = rest[alpha_len..].iter().find(|b| !b.is_ascii_whitespace());
                 if after == Some(&b'=') {
-                    return Err(super::invalid("SVG contains disallowed inline event handlers."));
+                    return Err(super::invalid(
+                        "SVG contains disallowed inline event handlers.",
+                    ));
                 }
             }
         }
