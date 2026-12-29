@@ -14,6 +14,7 @@ pub struct EmbeddedAsset {
     pub bytes: Vec<u8>,
     pub etag: String,
     pub immutable: bool,
+    pub needs_base_rewrite: bool,
 }
 
 fn mime_for(path: &str) -> &'static str {
@@ -81,6 +82,11 @@ fn bundle_map() -> &'static HashMap<String, EmbeddedAsset> {
             }
             let mime = mime_for(&name);
             let immutable = name.starts_with("_next/static/");
+            let is_text = mime.starts_with("text/") || mime.starts_with("application/json");
+            let needs_base_rewrite = is_text
+                && bytes
+                    .windows(BASE_PLACEHOLDER.len())
+                    .any(|w| w == BASE_PLACEHOLDER.as_bytes());
             let etag = hex_etag(if immutable { "nx" } else { "pg" }, &bytes);
             out.insert(
                 name,
@@ -89,6 +95,7 @@ fn bundle_map() -> &'static HashMap<String, EmbeddedAsset> {
                     bytes,
                     etag,
                     immutable,
+                    needs_base_rewrite,
                 },
             );
         }
@@ -107,6 +114,36 @@ pub fn get_asset(rel_path: &str) -> Option<&'static EmbeddedAsset> {
         return None;
     }
     bundle_map().get(key)
+}
+
+/// Render an embedded static asset, rewriting `/__NUMERA_BASE__` inside text/JS chunks
+/// that contain the export placeholder so Next.js/Turbopack hydration resolves session paths.
+pub fn render_asset(
+    asset: &'static EmbeddedAsset,
+    base_prefix: &str,
+) -> (hyper::body::Bytes, String, &'static str) {
+    if !asset.needs_base_rewrite {
+        let cc = if asset.immutable {
+            "public, max-age=31536000, immutable"
+        } else {
+            "private, no-store"
+        };
+        return (
+            hyper::body::Bytes::from_static(&asset.bytes),
+            asset.etag.clone(),
+            cc,
+        );
+    }
+    let trimmed = base_prefix.trim_end_matches('/');
+    let rewritten = String::from_utf8_lossy(&asset.bytes)
+        .replace(BASE_PLACEHOLDER, trimmed)
+        .into_bytes();
+    let etag = hex_etag("rw", &rewritten);
+    (
+        hyper::body::Bytes::from(rewritten),
+        etag,
+        "private, max-age=0, must-revalidate",
+    )
 }
 
 /// Render the exported Next.js SPA shell with `/__NUMERA_BASE__` rewritten to the active prefix.
@@ -154,5 +191,39 @@ mod tests {
             String::from_utf8(render_index_html("/desk/testtok/", "light").unwrap()).unwrap();
         assert!(!html.contains(BASE_PLACEHOLDER));
         assert!(html.contains("/desk/testtok/"));
+
+        let mut saw_rewritten = false;
+        let mut saw_static = false;
+        for (name, asset) in bundle_map() {
+            if !name.starts_with("_next/") {
+                continue;
+            }
+            let (body_a, etag_a, cc_a) = render_asset(asset, "/desk/abc12345/");
+            let text_a = String::from_utf8_lossy(&body_a);
+            assert!(
+                !text_a.contains(BASE_PLACEHOLDER),
+                "unrewritten placeholder in {name}"
+            );
+            if asset.needs_base_rewrite {
+                saw_rewritten = true;
+                assert_eq!(cc_a, "private, max-age=0, must-revalidate", "{name}");
+                let (_body_b, etag_b, _) = render_asset(asset, "/desk/zzz99999/");
+                assert_ne!(
+                    etag_a, etag_b,
+                    "ETag must vary by session prefix for {name}"
+                );
+                if name.ends_with(".js") {
+                    assert!(
+                        text_a.contains("/desk/abc12345/_next/"),
+                        "missing rewritten prefix in {name}"
+                    );
+                }
+            } else if asset.immutable {
+                saw_static = true;
+                assert_eq!(cc_a, "public, max-age=31536000, immutable", "{name}");
+            }
+        }
+        assert!(saw_rewritten, "expected rewritten _next/ chunks in bundle");
+        assert!(saw_static, "expected immutable _next/ chunks in bundle");
     }
 }

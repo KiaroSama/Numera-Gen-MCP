@@ -247,6 +247,44 @@ async fn studio_spa_strict_csp_assets_and_core_apis() {
         .unwrap();
     assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
 
+    // Every JS chunk referenced by the HTML shell must rewrite __NUMERA_BASE__ cleanly.
+    let mut scan = home_html.as_str();
+    let mut checked_js = 0usize;
+    while let Some(pos) = scan.find("_next/static/chunks/") {
+        let rest = &scan[pos..];
+        let end = rest.find('"').unwrap_or(rest.len());
+        let rel = &rest[..end];
+        scan = &rest[end..];
+        if !rel.ends_with(".js") {
+            continue;
+        }
+        let resp = b
+            .http
+            .get(format!("{}{rel}", b.prefix))
+            .header(header::COOKIE, &b.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{rel}");
+        let js_etag = resp.headers()[header::ETAG].to_str().unwrap().to_owned();
+        let body = resp.text().await.unwrap();
+        assert!(
+            !body.contains("__NUMERA_BASE__"),
+            "served chunk still contains placeholder: {rel}"
+        );
+        let reval = b
+            .http
+            .get(format!("{}{rel}", b.prefix))
+            .header(header::COOKIE, &b.cookie)
+            .header(header::IF_NONE_MATCH, &js_etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reval.status(), StatusCode::NOT_MODIFIED, "{rel}");
+        checked_js += 1;
+    }
+    assert!(checked_js >= 5, "expected multiple JS chunks in HTML shell");
+
     // 3. Static assets: ping, font.css, logo.png, provider-icon, missing icon/chunk.
     assert_eq!(b.get_json("ping").await.0, StatusCode::OK);
     for (asset, ct) in [

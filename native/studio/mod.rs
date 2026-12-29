@@ -527,24 +527,23 @@ impl Studio {
                         let id = params.get("id").map(String::as_str).unwrap_or("");
                         self.file(id, route == "download", single(header::RANGE))
                     }
-                    r if r.starts_with("_next/") => match web_assets::get_asset(r) {
-                        Some(asset) => {
-                            let cc = if asset.immutable {
-                                "public, max-age=31536000, immutable"
-                            } else {
-                                "private, no-store"
-                            };
-                            let mut resp = if if_none_matches(&req, &asset.etag) {
-                                empty(StatusCode::NOT_MODIFIED)
-                            } else {
-                                binary(asset.mime, Bytes::from_static(&asset.bytes))?
-                            };
-                            insert(&mut resp, header::CACHE_CONTROL, cc)?;
-                            insert(&mut resp, header::ETAG, &asset.etag)?;
-                            Ok(resp)
+                    r if r.starts_with("_next/") || r.starts_with("__next.") => {
+                        match web_assets::get_asset(r) {
+                            Some(asset) => {
+                                let (body, etag, cc) =
+                                    web_assets::render_asset(asset, &self.prefix);
+                                let mut resp = if if_none_matches(&req, &etag) {
+                                    empty(StatusCode::NOT_MODIFIED)
+                                } else {
+                                    binary(asset.mime, body)?
+                                };
+                                insert(&mut resp, header::CACHE_CONTROL, cc)?;
+                                insert(&mut resp, header::ETAG, &etag)?;
+                                Ok(resp)
+                            }
+                            None => Ok(empty(StatusCode::NOT_FOUND)),
                         }
-                        None => Ok(empty(StatusCode::NOT_FOUND)),
-                    },
+                    }
                     _ => match web_assets::render_index_html(&self.prefix, active_theme) {
                         Some(bytes) => binary("text/html; charset=utf-8", Bytes::from(bytes)),
                         None => Ok(empty(StatusCode::INTERNAL_SERVER_ERROR)),
