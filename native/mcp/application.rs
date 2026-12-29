@@ -38,6 +38,7 @@ pub struct Application {
     pub store: SharedStore,
     pub logger: Arc<Logger>,
     pub stop: CancellationToken,
+    pub previews: crate::services::preview_events::PreviewHub,
 }
 impl Application {
     pub fn new(
@@ -76,6 +77,7 @@ impl Application {
             store,
             logger,
             stop,
+            previews: crate::services::preview_events::PreviewHub::new(),
         })
     }
     pub fn current(&self) -> Result<Arc<Generation>> {

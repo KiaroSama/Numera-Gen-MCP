@@ -9,6 +9,7 @@ mod glb;
 mod inspect;
 mod mp4;
 mod mp4_audio;
+pub mod svg;
 mod wav;
 
 use crate::error::NumeraError;

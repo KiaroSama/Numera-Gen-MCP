@@ -9,6 +9,11 @@ use std::{
     time::Duration,
 };
 
+pub use super::gflow_release::{
+    LATEST_RELEASE_PAGE, apply_latest_tag, fetch_latest_release, fetch_latest_release_from,
+    normalize_login_browser, run_login_browser_with,
+};
+
 pub const REPO_URL: &str = "https://github.com/ffroliva/gflow-cli";
 pub const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/ffroliva/gflow-cli/releases/latest";
@@ -151,23 +156,7 @@ pub fn parse_release_json(body: &Value) -> Option<(String, Option<String>)> {
     Some((tag, wheel))
 }
 
-pub async fn fetch_latest_release_from(url: &str) -> Option<(String, Option<String>)> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent(concat!("Numera-Gen-MCP/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .ok()?;
-    let resp = client.get(url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let body: Value = resp.json().await.ok()?;
-    parse_release_json(&body)
-}
 
-pub async fn fetch_latest_release() -> Option<(String, Option<String>)> {
-    fetch_latest_release_from(LATEST_RELEASE_API).await
-}
 
 pub fn interpret_auth_output(success: bool, stdout: &str, stderr: &str) -> (bool, String) {
     let txt = format!("{} {}", stdout.trim(), stderr.trim())
@@ -233,24 +222,37 @@ pub fn status_with_bin(
             latest_version,
             update_available: false,
             authenticated: false,
-            auth_detail: "Optional gflow-cli is not installed.".to_owned(),
+            auth_detail: "gflow-cli is not installed yet. Click Install to set up Google Flow."
+                .to_owned(),
             credits: None,
             submodule_present,
             uv_available,
         };
     };
-    let version = run_capture_bounded(&bin, &["--version"], Duration::from_secs(8))
-        .ok()
-        .and_then(|(ok, out, _)| ok.then(|| parse_version(&out)).flatten());
+    let (version, (authenticated, auth_detail)) = std::thread::scope(|scope| {
+        let bin_v = bin.clone();
+        let ver_handle = scope.spawn(move || {
+            run_capture_bounded(&bin_v, &["--version"], Duration::from_secs(5))
+                .ok()
+                .and_then(|(ok, out, _)| ok.then(|| parse_version(&out)).flatten())
+        });
+        let bin_a = bin.clone();
+        let auth_handle = scope.spawn(move || {
+            match run_capture_bounded(&bin_a, &["auth", "status"], Duration::from_secs(6)) {
+                Ok((ok, out, err)) => interpret_auth_output(ok, &out, &err),
+                Err(_) => (false, "Could not read gflow auth status.".to_owned()),
+            }
+        });
+        let v = ver_handle.join().unwrap_or(None);
+        let a = auth_handle
+            .join()
+            .unwrap_or_else(|_| (false, "Could not read gflow auth status.".to_owned()));
+        (v, a)
+    });
     let update_available = match (&version, &latest_version) {
         (Some(cur), Some(lat)) => is_newer_semver(cur, lat),
         _ => false,
     };
-    let (authenticated, auth_detail) =
-        match run_capture_bounded(&bin, &["auth", "status"], Duration::from_secs(8)) {
-            Ok((ok, out, err)) => interpret_auth_output(ok, &out, &err),
-            Err(_) => (false, "Could not read gflow auth status.".to_owned()),
-        };
     let credits = if authenticated {
         run_capture_bounded(&bin, &["credits", "user"], Duration::from_secs(8))
             .ok()
@@ -284,7 +286,7 @@ pub fn status_fast_local(root: &Path) -> Status {
     let auth_detail = if installed {
         "Checking local gflow-cli status…".to_owned()
     } else {
-        "Optional gflow-cli is not installed.".to_owned()
+        "gflow-cli is not installed yet. Click Install to set up Google Flow.".to_owned()
     };
     Status {
         installed,
@@ -307,15 +309,16 @@ pub fn status_local(root: &Path, latest_version: Option<String>) -> Status {
 }
 
 pub async fn status(root: &Path, check_latest: bool) -> Status {
-    let latest = if check_latest {
-        fetch_latest_release().await.map(|(tag, _)| tag)
-    } else {
-        None
-    };
     let root_owned = root.to_path_buf();
-    tokio::task::spawn_blocking(move || status_local(&root_owned, latest))
-        .await
-        .unwrap_or_else(|_| status_fast_local(root))
+    let local_fut = tokio::task::spawn_blocking(move || status_local(&root_owned, None));
+    if check_latest {
+        let (local_res, latest) = tokio::join!(local_fut, fetch_latest_release());
+        let mut st = local_res.unwrap_or_else(|_| status_fast_local(root));
+        apply_latest_tag(&mut st, latest.map(|(t, _)| t));
+        st
+    } else {
+        local_fut.await.unwrap_or_else(|_| status_fast_local(root))
+    }
 }
 
 pub fn install_or_update_with(
@@ -374,25 +377,15 @@ pub fn login_command() -> &'static str {
 }
 
 pub fn run_login_with(bin: Option<&str>) -> Result<Value> {
-    let Some(bin) = bin else {
-        return Err(NumeraError::new(
-            "setup_required",
-            "Optional gflow-cli is not installed. Run `Numera-Gen gflow install` first.",
-        ));
-    };
-    let status = Command::new(bin)
-        .args(["auth", "login", "--browser", "chrome"])
-        .status()
-        .map_err(|_| NumeraError::runtime())?;
-    Ok(json!({
-        "command": login_command(),
-        "ok": status.success(),
-        "exit_code": status.code()
-    }))
+    run_login_browser_with(bin, "chrome")
+}
+
+pub fn run_login_browser(browser: &str) -> Result<Value> {
+    run_login_browser_with(find_program(&["gflow"]).as_deref(), browser)
 }
 
 pub fn run_login() -> Result<Value> {
-    run_login_with(find_program(&["gflow"]).as_deref())
+    run_login_browser("chrome")
 }
 
 const IMAGE_ASPECTS: &[&str] = &[

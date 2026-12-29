@@ -64,14 +64,57 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
     let obj = input.parameters;
     match engine {
         "gemini-speech" => {
-            let voice = obj["voice"].as_str().unwrap_or("Kore");
-            let mut speech_cfg = json!({
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": {
-                        "voiceName": voice
-                    }
+            let mut speech_cfg = if let Some(speakers) = obj.get("speakers") {
+                let arr = speakers.as_array().ok_or_else(|| {
+                    invalid("speakers must be an array of { speaker, voice } entries.")
+                })?;
+                if arr.len() < 2 || arr.len() > 8 {
+                    return Err(invalid(
+                        "Multi-speaker Gemini TTS requires between 2 and 8 speaker definitions.",
+                    ));
                 }
-            });
+                let mut configs = Vec::with_capacity(arr.len());
+                let mut seen = std::collections::BTreeSet::new();
+                for entry in arr {
+                    let name = entry["speaker"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && s.len() <= 64)
+                        .ok_or_else(|| {
+                            invalid("Each speaker requires a non-empty name (max 64 chars).")
+                        })?;
+                    let voice = entry["voice"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && s.len() <= 64)
+                        .ok_or_else(|| invalid("Each speaker requires a valid voice ID."))?;
+                    if !seen.insert(name.to_ascii_lowercase()) {
+                        return Err(invalid("Duplicate speaker names are not allowed."));
+                    }
+                    configs.push(json!({
+                        "speaker": name,
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {
+                                "voiceName": voice
+                            }
+                        }
+                    }));
+                }
+                json!({
+                    "multiSpeakerVoiceConfig": {
+                        "speakerVoiceConfigs": configs
+                    }
+                })
+            } else {
+                let voice = obj["voice"].as_str().unwrap_or("Kore");
+                json!({
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": voice
+                        }
+                    }
+                })
+            };
             if let Some(lang) = obj.get("language_code") {
                 speech_cfg["languageCode"] = lang.clone();
             }
@@ -111,6 +154,18 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                     ));
                 }
                 let mut parts = vec![json!({ "text": prompt })];
+                if let Some(sig) = obj["thought_signature"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if model != "lyria-4" {
+                        return Err(invalid(
+                            "Multi-turn thought_signature editing is supported only on Lyria 4.",
+                        ));
+                    }
+                    parts[0]["thoughtSignature"] = json!(sig);
+                }
                 if !input.refs.is_empty() {
                     if model != "lyria-4" || input.refs.len() != 1 {
                         return Err(invalid("Only Lyria 4 accepts one instrumental audio reference on this route."));
@@ -225,16 +280,17 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             };
             if is_synthesizer {
                 let fmt = obj["response_format"].as_str().unwrap_or("mp3");
-                if !matches!(fmt, "mp3" | "wav") {
+                if !matches!(fmt, "mp3" | "wav" | "opus") {
                     return Err(invalid(
-                        "Only MP3 and WAV are currently supported by the local audio verifier; PCM and Opus cannot be submitted yet.",
+                        "Select mp3, wav, or opus for Alibaba SpeechSynthesizer (raw headerless PCM requires explicit framing).",
                     ));
                 }
-                if obj.get("bit_rate").is_some() {
-                    return Err(invalid("Alibaba HTTP synthesis bit_rate applies only to Opus."));
-                }
-                let sr = obj["sample_rate"].as_u64().unwrap_or(22_050);
-                if !matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000) {
+                let sr = obj["sample_rate"].as_u64().unwrap_or(if fmt == "opus" { 24_000 } else { 22_050 });
+                let sr_ok = match fmt {
+                    "opus" => matches!(sr, 8000 | 12000 | 16000 | 24000 | 48000),
+                    _ => matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000),
+                };
+                if !sr_ok {
                     return Err(invalid(
                         "Selected sample_rate is not supported for this Alibaba audio format.",
                     ));
@@ -245,6 +301,16 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                     "format": fmt,
                     "sample_rate": sr,
                 });
+                if let Some(br) = obj.get("bit_rate") {
+                    if fmt != "opus" {
+                        return Err(invalid("Alibaba HTTP synthesis bit_rate applies only to Opus."));
+                    }
+                    let rate = br.as_u64().unwrap_or(0);
+                    if !(6..=510).contains(&rate) {
+                        return Err(invalid("Alibaba Opus bit_rate must be between 6 and 510 kbps."));
+                    }
+                    input_obj["bit_rate"] = json!(rate);
+                }
                 if let Some(speed) = obj.get("speed") {
                     let rate = speed.as_f64().unwrap_or(-1.0);
                     if !rate.is_finite() || !(0.5..=2.0).contains(&rate) {
@@ -586,8 +652,20 @@ mod tests {
         assert_eq!(op.data()["input"]["rate"], 1.5);
         assert!(op.data()["input"].get("bit_rate").is_none());
 
+        let opus_ok = prepare_audio(&Input {
+            model: &m,
+            request: &req,
+            parameters: &json!({"voice":"custom-voice-id","response_format":"opus","sample_rate":24000,"bit_rate":32}),
+            refs: &[],
+            connection: &conn,
+        })
+        .unwrap();
+        assert_eq!(opus_ok.data()["input"]["format"], "opus");
+        assert_eq!(opus_ok.data()["input"]["bit_rate"], 32);
+
         for bad in [
-            json!({"voice":"custom-voice-id","response_format":"opus","sample_rate":24000}),
+            json!({"voice":"custom-voice-id","response_format":"opus","sample_rate":22050}),
+            json!({"voice":"custom-voice-id","response_format":"opus","sample_rate":24000,"bit_rate":999}),
             json!({"voice":"custom-voice-id","response_format":"pcm"}),
             json!({"voice":"custom-voice-id","response_format":"wav","bit_rate":64}),
             json!({"voice":"custom-voice-id","response_format":"mp3","sample_rate":12345}),
