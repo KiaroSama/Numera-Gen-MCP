@@ -107,7 +107,7 @@ impl Studio {
                 @if cost(operation){p.warnbox{"This sends one request to the selected service. You may be charged for all requested outputs. Cancelling a job may not stop billing."}}
                 @if operation=="cancel_job"{p.warnbox{"This stops local waiting. The provider may still finish the job and charge for it."}}
                 details{summary{"Review request fields"}(raw(&safe_preview(&args)))}
-                form method="post" action="action"{
+                form method="post" action="action" data-generation-submit=(matches!(operation, "generate_image" | "edit_image" | "generate_media")) {
                     (self.security("apply")) (hidden("id",&id.to_string()))
                     @if cost(operation){
                         label.check{input type="checkbox" name="approve" value="yes" required;
@@ -117,6 +117,9 @@ impl Studio {
                         button.primary type="submit"{(label)(icon("next"))}
                         button type="submit" name="discard" value="yes" formnovalidate{"Discard"}
                     }
+                }
+                @if matches!(operation, "generate_image" | "edit_image" | "generate_media") {
+                    (super::gallery::generation_stage(super::gallery::generation_kind(string(&args, "mode"), operation), "submitting", true))
                 }
                 p.hint{"This review expires in 15 minutes. Refreshing a completed submission won’t send it again."}
             }
