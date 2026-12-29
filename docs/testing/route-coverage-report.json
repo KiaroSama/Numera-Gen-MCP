@@ -5,11 +5,12 @@
   "route_count": 1669,
   "summary": {
     "api": 850,
-    "needs_contract": 789,
+    "needs_contract": 788,
     "offline": 19,
     "local_workflow": 2,
     "cookie": 3,
-    "gflow": 6
+    "gflow": 6,
+    "website": 1
   },
   "providers": {
     "adobe": {
@@ -217,9 +218,9 @@
       "gflow": 0,
       "cookie": 0,
       "local_workflow": 0,
-      "website": 0,
+      "website": 1,
       "offline": 0,
-      "needs_contract": 2
+      "needs_contract": 1
     },
     "midjourney": {
       "docs": "https://www.midjourney.com/",
@@ -8524,7 +8525,7 @@
         "image-to-3d"
       ],
       "engine": "manual",
-      "disposition": "needs_contract",
+      "disposition": "website",
       "note": "The public API does not include 3D generation. Use the provider workspace if your plan supports it.",
       "docs": "https://dev.meta.ai/docs/media-generation"
     },
