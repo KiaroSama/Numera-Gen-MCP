@@ -205,3 +205,37 @@ initDetailModelFilter();
 initCreatePromptValidation();
 initConfirmForms();
 initLightbox();
+
+
+// Keep the normal approved POST; never issue a second generation request.
+function initGenerationSubmission(): void {
+  for (const form of document.querySelectorAll<HTMLFormElement>('form[data-generation-submit="true"]')) {
+    const stage = form.parentElement?.querySelector<HTMLElement>("[data-generation-stage]");
+    if (!stage) {
+      continue;
+    }
+    let submitting = false;
+    form.addEventListener("submit", (event) => {
+      if (event.defaultPrevented || !form.checkValidity()) {
+        return;
+      }
+      if (submitting) {
+        event.preventDefault();
+        return;
+      }
+      if (event.submitter?.getAttribute("name") === "discard") {
+        return;
+      }
+      submitting = true;
+      stage.hidden = false;
+      form.setAttribute("aria-busy", "true");
+    });
+    window.addEventListener("pageshow", () => {
+      submitting = false;
+      stage.hidden = true;
+      form.removeAttribute("aria-busy");
+    });
+  }
+}
+
+initGenerationSubmission();
