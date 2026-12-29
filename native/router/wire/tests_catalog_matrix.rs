@@ -220,7 +220,9 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         data_url: u.starts_with("data:").then(|| u.to_owned()),
                     });
                 } else if mode.starts_with("audio-to-") {
-                    let u = if use_public || model.engine != "bfl-video" {
+                    let u = if model.engine == "gemini-music" {
+                        "data:audio/wav;base64,UklGRg=="
+                    } else if use_public || model.engine != "bfl-video" {
                         "https://example.invalid/clip.wav"
                     } else {
                         "data:audio/wav;base64,UklGRg=="

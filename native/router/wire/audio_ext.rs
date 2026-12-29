@@ -111,32 +111,34 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                     ));
                 }
                 let mut parts = vec![json!({ "text": prompt })];
-                for r in input.refs {
-                    if let Some((meta, b64)) = r.url.split_once(";base64,") {
-                        let mime = meta
-                            .strip_prefix("data:")
-                            .unwrap_or("application/octet-stream");
-                        parts.push(json!({ "inlineData": { "mimeType": mime, "data": b64 } }));
+                if !input.refs.is_empty() {
+                    if model != "lyria-4" || input.refs.len() != 1 {
+                        return Err(invalid("Only Lyria 4 accepts one instrumental audio reference on this route."));
                     }
-                }
-                let mut gen_cfg = json!({
-                    "responseModalities": ["AUDIO"]
-                });
-                if let Some(fmt) = obj["output_format"].as_str() {
-                    match fmt {
-                        "mp3" => gen_cfg["responseMimeType"] = json!("audio/mpeg"),
-                        "wav" => gen_cfg["responseMimeType"] = json!("audio/wav"),
-                        _ => {
-                            return Err(invalid(
-                                "Direct Gemini Lyria supports mp3 or wav output_format.",
-                            ));
-                        }
+                    let r = &input.refs[0];
+                    if r.kind != Kind::Audio || !matches!(r.role.as_str(), "audio" | "reference") {
+                        return Err(invalid("Use one instrumental audio reference for Lyria 4."));
                     }
+                    let (meta, b64) = r.url.split_once(";base64,").ok_or_else(|| {
+                        invalid("Supply an inline WAV or MP3 instrumental audio reference.")
+                    })?;
+                    let mime = meta.strip_prefix("data:").unwrap_or("");
+                    if !matches!(mime, "audio/wav" | "audio/mpeg") || b64.is_empty() {
+                        return Err(invalid("Lyria 4 references must be WAV or MP3."));
+                    }
+                    parts.push(json!({ "inlineData": { "mimeType": mime, "data": b64 } }));
                 }
-                let body = json!({
-                    "contents": [{ "parts": parts }],
-                    "generationConfig": gen_cfg
+                let mut body = json!({
+                    "contents": [{ "parts": parts }]
                 });
+                match obj["output_format"].as_str() {
+                    None | Some("mp3") => {}
+                    Some("wav") if model != "lyria-3-clip-preview" => {
+                        body["generationConfig"] =
+                            json!({"responseFormat":{"audio":{"mimeType":"AUDIO_WAV"}}});
+                    }
+                    _ => return Err(invalid("The selected Lyria model does not support that output format.")),
+                }
                 Ok(Operation::new(
                     format!("models/{model}:generateContent"),
                     body,
@@ -617,9 +619,9 @@ mod tests {
         let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
         let m = Model {
             provider: "google".into(),
-            id: "lyria-3-pro-preview".into(),
-            name: "Lyria 3 Pro".into(),
-            modes: vec!["text-to-audio".into()],
+            id: "lyria-4".into(),
+            name: "Lyria 4".into(),
+            modes: vec!["text-to-audio".into(), "audio-to-audio".into()],
             engine: "gemini-music".into(),
             limits: json!({}),
             note: None,
@@ -628,7 +630,7 @@ mod tests {
             request_id: None,
             connection: None,
             model: Some(m.id.clone()),
-            mode: "text-to-audio".into(),
+            mode: "audio-to-audio".into(),
             prompt: Some("Ambient piano".into()),
             parameters: json!({}),
             references: vec![],
@@ -637,9 +639,9 @@ mod tests {
             filename_prefix: None,
         };
         let iref = crate::media::fal::Reference {
-            kind: Kind::Image,
+            kind: Kind::Audio,
             role: "reference".into(),
-            url: "data:image/png;base64,AA==".into(),
+            url: "data:audio/wav;base64,AA==".into(),
         };
         let op_wav = prepare_audio(&Input {
             model: &m,
@@ -650,12 +652,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            op_wav.data()["generationConfig"]["responseMimeType"],
-            "audio/wav"
+            op_wav.data()["generationConfig"]["responseFormat"]["audio"]["mimeType"],
+            "AUDIO_WAV"
         );
         assert_eq!(
             op_wav.data()["contents"][0]["parts"][1]["inlineData"]["mimeType"],
-            "image/png"
+            "audio/wav"
         );
 
         let op_mp3 = prepare_audio(&Input {
@@ -666,10 +668,7 @@ mod tests {
             connection: &conn,
         })
         .unwrap();
-        assert_eq!(
-            op_mp3.data()["generationConfig"]["responseMimeType"],
-            "audio/mpeg"
-        );
+        assert!(op_mp3.data().get("generationConfig").is_none());
 
         for bad in [
             json!({"seed": 1}),

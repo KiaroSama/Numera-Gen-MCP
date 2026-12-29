@@ -10126,12 +10126,13 @@
       "provider": "google",
       "id": "lyria-4",
       "modes": [
-        "text-to-audio"
+        "text-to-audio",
+        "audio-to-audio"
       ],
       "engine": "gemini-music",
       "disposition": "api",
-      "note": "Google Lyria music generation route.",
-      "docs": "https://ai.google.dev/gemini-api/docs/image-generation"
+      "note": "Lyria 4 text or one instrumental WAV/MP3 reference. Multi-turn signed song editing is not implemented.",
+      "docs": "https://aistudio.google.com/docs/music-generation?generate-content=true#audio-reference"
     },
     {
       "provider": "google",
