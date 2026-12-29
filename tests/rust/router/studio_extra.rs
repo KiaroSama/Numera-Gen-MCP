@@ -389,6 +389,162 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         StatusCode::NOT_FOUND
     );
 
+    // Exercise extra validation and API branches across create, handoff, models, and jobs.
+    for (path, body, expected) in [
+        ("api/create/plan", json!({}), StatusCode::BAD_REQUEST),
+        (
+            "api/create/plan",
+            json!({"connection": "art"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        ("api/create/submit", json!({}), StatusCode::BAD_REQUEST),
+        (
+            "api/create/submit",
+            json!({"ticket_id": "not-a-uuid"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/create/batch/plan",
+            json!({"items": []}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/providers/flow/action",
+            json!({"action": "unknown"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/models/test",
+            json!({"connection": "art"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/connections",
+            json!({"action": "save", "name": "bad name"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/jobs/missing-id/cancel",
+            json!({}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "api/jobs/missing-id/refresh",
+            json!({}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let resp = http
+            .post(format!("{origin}{prefix}{path}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), expected, "{path} {body}");
+    }
+    for prof in [
+        "comic-builder",
+        "comic-colorizer",
+        "revayat-comic",
+        "revayat-novel",
+        "revayat-scientific",
+    ] {
+        let resp = http
+            .get(format!("{origin}{prefix}api/handoff?profile={prof}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "handoff {prof}");
+    }
+    for get_path in [
+        "api/jobs?status=running&offset=0&limit=5",
+        "api/library?kind=video&q=zzznomatch&offset=0&limit=5",
+        "api/providers?q=comfy",
+        "api/providers?q=x",
+        "api/models?provider=openai&mode=text-to-image&available_only=true&limit=10",
+        "api/usage?from=2026-01-01&to=2026-12-31",
+        "api/usage/export?from=2026-01-01&to=2026-12-31",
+        "api/preview-coverage",
+    ] {
+        let resp = http
+            .get(format!("{origin}{prefix}{get_path}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "get {get_path}");
+    }
+
+    // Extra studio/mod.rs branch coverage: trailing-slash redirect, 304 static assets, cross-site fetch, dark theme, valid-CSRF invalid DELETE.
+    let no_slash = prefix.trim_end_matches('/');
+    assert_eq!(
+        http.get(format!("{origin}{no_slash}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    for static_asset in ["font.css", "logo.png"] {
+        let first = http
+            .get(format!("{origin}{prefix}{static_asset}"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(first.status(), StatusCode::OK, "{static_asset}");
+        let etag = first.headers()[header::ETAG].to_str().unwrap().to_owned();
+        let cached = http
+            .get(format!("{origin}{prefix}{static_asset}"))
+            .header(header::COOKIE, &cookie)
+            .header(header::IF_NONE_MATCH, &etag)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cached.status(), StatusCode::NOT_MODIFIED, "{static_asset}");
+    }
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("Sec-Fetch-Site", "cross-site")
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"theme": "dark"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"theme": "dark"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        http.delete(format!("{origin}{prefix}api/library/not-a-uuid"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
     stop.cancel();
     tokio::time::timeout(Duration::from_secs(10), task)
         .await

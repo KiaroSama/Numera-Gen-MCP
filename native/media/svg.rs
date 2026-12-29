@@ -94,14 +94,25 @@ mod tests {
         let meta = inspect_svg(clean).unwrap();
         assert_eq!(meta["format"], "svg");
         for bad in [
-            br#"<svg><script>alert(1)</script></svg>"#.as_slice(),
+            b"".as_slice(),
+            &[0xff, 0xfe, 0xfd],
+            br#"<svg><script>alert(1)</script></svg>"#,
             br#"<svg onload="alert(1)"></svg>"#,
+            br#"<svg onclick = 'x()'></svg>"#,
             br#"<svg><foreignObject></foreignObject></svg>"#,
+            br#"<svg><iframe src='//evil.test'></iframe></svg>"#,
             br#"<svg><image href="https://evil.example/x.png"/></svg>"#,
+            br#"<svg><image href='http://evil.example/x.png'/></svg>"#,
+            br#"<svg><image href="data:image/png;base64,AA=="/></svg>"#,
             br#"<svg><a xlink:href="javascript:alert(1)"></a></svg>"#,
+            br#"<!DOCTYPE svg><svg></svg>"#,
             br#"not an svg"#,
         ] {
             assert!(inspect_svg(bad).is_err(), "expected rejection for {bad:?}");
         }
+        let xml_svg = br#"<?xml version="1.0"?><svg><circle cx="1" cy="1" r="1"/></svg>"#;
+        assert_eq!(inspect_svg(xml_svg).unwrap()["mime"], "image/svg+xml");
+        let benign_on = br#"<svg><text>one on two</text><a href="\#local"></a></svg>"#;
+        assert!(inspect_svg(benign_on).is_ok());
     }
 }

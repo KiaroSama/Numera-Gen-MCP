@@ -468,8 +468,8 @@ impl Studio {
                     "logo.png" => cached_static(
                         &req,
                         "image/png",
-                        crate::build_identity::LOGO,
-                        "logo",
+                        include_bytes!("../../docs/assets/logo-hero.png"),
+                        "logo-hero",
                         "private, max-age=86400, immutable",
                     ),
                     r if r.starts_with("provider-icon/")

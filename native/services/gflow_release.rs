@@ -150,3 +150,40 @@ pub fn run_login_browser_with(bin: Option<&str>, browser: &str) -> Result<Value>
         "exit_code": status.code()
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_browser_and_apply_latest_cover_all_branches() {
+        assert_eq!(normalize_login_browser(None), "chrome");
+        assert_eq!(normalize_login_browser(Some("EDGE")), "edge");
+        assert_eq!(normalize_login_browser(Some("msedge")), "edge");
+        assert_eq!(normalize_login_browser(Some("firefox")), "firefox");
+        assert_eq!(normalize_login_browser(Some("chromium")), "chromium");
+        assert_eq!(normalize_login_browser(Some("safari")), "chrome");
+        assert!(run_login_browser_with(None, "chrome").is_err());
+
+        let mut st = Status {
+            installed: true,
+            binary_path: Some("gflow".into()),
+            version: Some("0.123.0".into()),
+            latest_version: None,
+            update_available: false,
+            authenticated: false,
+            auth_detail: String::new(),
+            credits: None,
+            submodule_present: true,
+            uv_available: true,
+        };
+        apply_latest_tag(&mut st, Some("0.124.0".into()));
+        assert!(st.update_available);
+        assert_eq!(st.latest_version.as_deref(), Some("0.124.0"));
+        apply_latest_tag(&mut st, Some("0.122.0".into()));
+        assert!(!st.update_available);
+        apply_latest_tag(&mut st, None);
+        assert!(!st.update_available);
+        assert!(st.latest_version.is_none());
+    }
+}

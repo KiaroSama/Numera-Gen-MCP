@@ -187,6 +187,14 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
         .await
         .unwrap();
     assert_eq!(range_resp.status(), StatusCode::PARTIAL_CONTENT);
+    let bad_range = http
+        .get(format!("{prefix}original?id={out_id}"))
+        .header(header::COOKIE, &cookie)
+        .header(header::RANGE, "bytes=9999-10000")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_range.status(), StatusCode::RANGE_NOT_SATISFIABLE);
     assert_eq!(
         http.get(format!("{prefix}download?id={out_id}"))
             .header(header::COOKIE, &cookie)

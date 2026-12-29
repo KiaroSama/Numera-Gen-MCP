@@ -119,3 +119,40 @@ pub fn render_index_html(base_prefix: &str, theme: &str) -> Option<Vec<u8>> {
         .replace("data-theme=\"dark\"", &format!("data-theme=\"{theme}\""));
     Some(rewritten.into_bytes())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mime_lookup_and_path_traversal_guards_cover_all_extensions() {
+        for (path, expected) in [
+            ("a.html", "text/html; charset=utf-8"),
+            ("a.js", "text/javascript; charset=utf-8"),
+            ("a.mjs", "text/javascript; charset=utf-8"),
+            ("a.css", "text/css; charset=utf-8"),
+            ("a.json", "application/json; charset=utf-8"),
+            ("a.svg", "image/svg+xml"),
+            ("a.png", "image/png"),
+            ("a.jpg", "image/jpeg"),
+            ("a.webp", "image/webp"),
+            ("a.gif", "image/gif"),
+            ("a.ico", "image/x-icon"),
+            ("a.woff2", "font/woff2"),
+            ("a.woff", "font/woff"),
+            ("a.txt", "text/plain; charset=utf-8"),
+            ("a.bin", "application/octet-stream"),
+        ] {
+            assert_eq!(mime_for(path), expected, "{path}");
+        }
+        assert!(get_asset("").is_none());
+        assert!(get_asset("../secret").is_none());
+        assert!(get_asset("a\\b.js").is_none());
+        assert!(get_asset("a/./b.js").is_none());
+        assert!(get_asset("index.html").is_some());
+        let html =
+            String::from_utf8(render_index_html("/desk/testtok/", "light").unwrap()).unwrap();
+        assert!(!html.contains(BASE_PLACEHOLDER));
+        assert!(html.contains("/desk/testtok/"));
+    }
+}

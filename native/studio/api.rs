@@ -383,7 +383,7 @@ impl Studio {
             "comic-builder" | "comic-colorizer" => {
                 compat_json!({ "profile": profile, "references": [] })
             }
-            "revayat-comic" => compat_json!({ "profile": profile, "variant": "clean" }),
+            "revayat-comic" => compat_json!({ "profile": profile, "variant": "clean", "zones": 0 }),
             "revayat-novel" => {
                 compat_json!({ "profile": profile, "block_id": "sample-1", "asset_id": "asset-1" })
             }

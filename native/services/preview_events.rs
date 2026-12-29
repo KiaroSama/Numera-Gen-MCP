@@ -518,6 +518,100 @@ mod tests {
             "audio"
         );
         assert_eq!(classify_modality("image-to-image", "edit_image"), "image");
+        assert_eq!(
+            classify_modality("text-to-video", "generate_media"),
+            "video"
+        );
+        assert_eq!(classify_modality("text-to-3d", "generate_media"), "3d");
+        assert_eq!(classify_modality("unknown", "generate_image"), "image");
+        assert_eq!(classify_modality("unknown", "other"), "generic");
+
+        // Exercise magic-byte sniffers, sanitization, and phase validation branches.
+        assert_eq!(sniff_preview_mime(b"short"), None);
+        assert_eq!(
+            sniff_preview_mime(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some("image/webp")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"GIF89a\x01\x00\x01\x00\x00\x00"),
+            Some("image/gif")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"RIFF\x00\x00\x00\x00WAVE"),
+            Some("audio/wav")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"fLaC\x00\x00\x00\x22\x00\x00\x00\x00"),
+            Some("audio/flac")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"OggS\x00\x02\x00\x00\x00\x00\x00\x00"),
+            Some("audio/ogg")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00"),
+            Some("audio/mpeg")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"\x00\x00\x00\x18ftypisom"),
+            Some("video/mp4")
+        );
+        assert_eq!(
+            sniff_preview_mime(b"glTF\x02\x00\x00\x00\x00\x00\x00\x00"),
+            Some("model/gltf-binary")
+        );
+        assert_eq!(sniff_preview_mime(b"unknownbytes123"), None);
+
+        assert_eq!(sanitize_label("   "), "Waiting for provider updates.");
+        assert_eq!(sanitize_label("sk-123456"), "Provider status updated.");
+        assert_eq!(sanitize_label("api_key=abc"), "Provider status updated.");
+        for ph in [
+            "queued",
+            "submitting",
+            "running",
+            "finalizing",
+            "completed",
+            "partial",
+            "failed",
+            "cancelled",
+            "outcome_unknown",
+        ] {
+            assert_eq!(validate_phase(ph), ph);
+        }
+        assert_eq!(validate_phase("bogus"), "running");
+        assert!(validate_progress(-1.0, None, "s", "t").is_none());
+        assert!(validate_progress(1.0, Some(0.0), "s", "t").is_none());
+        assert!(validate_progress(1.0, None, "s", "t").is_some());
+        assert!(
+            PreviewHub::default()
+                .store_asset("", PNG_1X1.to_vec())
+                .is_none()
+        );
+        assert!(PreviewHub::default().store_asset("r1", vec![]).is_none());
+        assert!(
+            PreviewHub::default()
+                .store_asset("r1", b"not-media-bytes!".to_vec())
+                .is_none()
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let hub = PreviewHub::new();
+            let _rx = hub.subscribe();
+            with_active_preview(hub.clone(), "tl-1".into(), "image", async {
+                emit_active_phase("running", None, "Polling");
+                emit_active_partial_image(PNG_1X1.to_vec(), "Frame 1");
+            })
+            .await;
+            let snap = hub.snapshot("tl-1");
+            assert_eq!(snap["events"].as_array().unwrap().len(), 2);
+            hub.clear_job_assets("tl-1");
+        });
     }
 
     #[test]

@@ -388,7 +388,22 @@ impl Generation {
             c["baseUrl"].as_str().unwrap_or(""),
             "",
         );
-        let req_serde = crate::router::typed(&request)?;
+        let req_serde = match crate::router::typed(&request) {
+            Ok(v) => v,
+            Err(err) => {
+                let has_cap = config["budget"]["enforce"] == true
+                    && (config["budget"]["dailyLimitUsd"]
+                        .as_f64()
+                        .is_some_and(|v| v > 0.0)
+                        || config["budget"]["monthlyLimitUsd"]
+                            .as_f64()
+                            .is_some_and(|v| v > 0.0));
+                if has_cap {
+                    return Err(err);
+                }
+                serde_json::json!({})
+            }
+        };
         let est = crate::router::usage::estimate_cost(
             crate::router::usage::lookup_catalog_model_for(&persisted_brand, model_str),
             model_str,
