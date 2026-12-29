@@ -133,7 +133,7 @@ fn sample(row: &Model) -> Option<(&str, Value)> {
         }
         "meta-video" => json!({"duration":4}),
         "firefly-image" => json!({"resolution":"1MP"}),
-        "replicate" => json!({"num_outputs":1}),
+        "replicate" => json!({}),
         "bfl-image" => json!({"width":512,"height":512}),
         "pixai-image" => json!({"width":512,"height":512,"batchSize":1}),
         "uncensored-image" => json!({"image_width":256,"image_height":256}),
@@ -178,7 +178,7 @@ fn preview(g: &Generation, name: &str, c: &Compat, row: &Model, id: Uuid) -> Res
     Ok(value)
 }
 
-fn eligible(c: &Compat, model: &str) -> Result<Option<&'static Model>> {
+pub(crate) fn eligible(c: &Compat, model: &str) -> Result<Option<&'static Model>> {
     if !crate::error::array(&c["configuredModels"])
         .iter()
         .any(|v| v["id"] == model)

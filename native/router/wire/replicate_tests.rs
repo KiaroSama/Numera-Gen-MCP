@@ -262,7 +262,7 @@ fn replicate_image_and_media_error_and_fallback_branches() {
             Some("clean"),
             std::slice::from_ref(&img)
         )
-        .is_ok()
+        .is_err()
     );
     assert!(call_img("flux-kontext-apps/restore-image", None, &[]).is_err());
 

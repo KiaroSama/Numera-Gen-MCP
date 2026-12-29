@@ -388,7 +388,7 @@ impl Generation {
             c["baseUrl"].as_str().unwrap_or(""),
             "",
         );
-        let req_serde = request.to_serde().unwrap_or(serde_json::json!({}));
+        let req_serde = crate::router::typed(&request)?;
         let est = crate::router::usage::estimate_cost(
             crate::router::usage::lookup_catalog_model_for(&persisted_brand, model_str),
             model_str,

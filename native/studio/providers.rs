@@ -551,10 +551,6 @@ impl Studio {
                         div.catalog {
                             @for row in models {
                                 @let availability = row.availability();
-                                @let ready = matched.iter().find(|(_, c)| {
-                                    c["enabled"] == true
-                                        && crate::error::array(&c["configuredModels"]).iter().any(|v| v["id"] == row.id.as_str())
-                                });
                                 article.catalogrow data-model-search=(format!("{} {}", row.name.to_ascii_lowercase(), row.id.to_ascii_lowercase())) {
                                     div.between {
                                         div {
@@ -566,19 +562,7 @@ impl Studio {
                                         }
                                         div.actions {
                                             (tag(availability))
-                                            @if matches!(availability, "api" | "cookie" | "local_workflow" | "gflow") {
-                                                form method="post" action=(action_url) {
-                                                    (self.security("test_model"))
-                                                    (hidden("provider", &p.id))
-                                                    (hidden("model", &row.id))
-                                                    button.btn.small.ghost type="submit" { "Test" }
-                                                }
-                                                @if let Some((cname, _)) = ready {
-                                                    a.btn.small.primary href=(url(&create_url, &[("connection", cname), ("model", &row.id)])) { "Use model" }
-                                                } @else {
-                                                    a.btn.small href=(url(&setup_url, &[("provider", &p.id), ("model", &row.id)])) { "Connect" }
-                                                }
-                                            }
+                                            (self.route_actions(&snapshot.config.value, row, &b))
                                         }
                                     }
                                     div.modes { @for m in &row.modes { span { (label(m)) } } }

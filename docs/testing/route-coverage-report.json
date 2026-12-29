@@ -4,8 +4,8 @@
   "provider_count": 45,
   "route_count": 1669,
   "summary": {
-    "api": 853,
-    "needs_contract": 786,
+    "api": 850,
+    "needs_contract": 789,
     "offline": 19,
     "local_workflow": 2,
     "cookie": 3,
@@ -101,7 +101,7 @@
       "needs_contract": 528
     },
     "fireworks": {
-      "docs": "https://docs.fireworks.ai/api-reference/post-image-generation",
+      "docs": "https://docs.fireworks.ai/api-reference/list-models",
       "total": 2,
       "api": 2,
       "gflow": 0,
@@ -356,13 +356,13 @@
     "replicate": {
       "docs": "https://replicate.com/docs/reference/http",
       "total": 147,
-      "api": 140,
+      "api": 137,
       "gflow": 0,
       "cookie": 0,
       "local_workflow": 0,
       "website": 0,
       "offline": 0,
-      "needs_contract": 7
+      "needs_contract": 10
     },
     "runway": {
       "docs": "https://docs.dev.runwayml.com/",
@@ -9277,7 +9277,7 @@
       "engine": "openai-image",
       "disposition": "api",
       "note": "Low-latency image generation on Fireworks AI.",
-      "docs": "https://docs.fireworks.ai/api-reference/post-image-generation"
+      "docs": "https://docs.fireworks.ai/api-reference/list-models"
     },
     {
       "provider": "fireworks",
@@ -9288,7 +9288,7 @@
       "engine": "openai-image",
       "disposition": "api",
       "note": "Balanced quality/speed FLUX.1 Dev endpoint.",
-      "docs": "https://docs.fireworks.ai/api-reference/post-image-generation"
+      "docs": "https://docs.fireworks.ai/api-reference/list-models"
     },
     {
       "provider": "nebius",
@@ -12182,8 +12182,7 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-video-upscale-v2",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12206,8 +12205,7 @@
       "provider": "replicate",
       "id": "luma/ray-3.2-reframe",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12230,7 +12228,7 @@
       "provider": "replicate",
       "id": "heygen/avatar-6",
       "modes": [
-        "text-to-image"
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12241,7 +12239,7 @@
       "provider": "replicate",
       "id": "heygen/avatar-6-turbo",
       "modes": [
-        "text-to-image"
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12252,7 +12250,8 @@
       "provider": "replicate",
       "id": "prunaai/p-image-2",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12287,7 +12286,8 @@
       "provider": "replicate",
       "id": "google/nano-banana-3",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12298,7 +12298,8 @@
       "provider": "replicate",
       "id": "pixverse/pixverse-v7",
       "modes": [
-        "text-to-image"
+        "text-to-video",
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12378,8 +12379,7 @@
       "provider": "replicate",
       "id": "topazlabs/video-upscale",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12390,8 +12390,7 @@
       "provider": "replicate",
       "id": "heygen/video-translate",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12403,7 +12402,8 @@
       "id": "google/gemini-omni-1.1",
       "modes": [
         "text-to-video",
-        "image-to-video"
+        "image-to-video",
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12439,7 +12439,6 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.7-r2v",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12451,8 +12450,8 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.7-image-pro",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12463,8 +12462,7 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.6-t2v",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "text-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12475,8 +12473,8 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.7-image",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12487,7 +12485,6 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.7-i2v",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12499,7 +12496,8 @@
       "provider": "replicate",
       "id": "alibaba/qwen-image-3-pro",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12510,7 +12508,8 @@
       "provider": "replicate",
       "id": "alibaba/happyhorse-1.1",
       "modes": [
-        "text-to-image"
+        "text-to-video",
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12521,7 +12520,6 @@
       "provider": "replicate",
       "id": "wan-video/wan-2.6-i2v",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12533,17 +12531,6 @@
       "provider": "replicate",
       "id": "alibaba/happyhorse-1.0",
       "modes": [
-        "text-to-image"
-      ],
-      "engine": "replicate",
-      "disposition": "api",
-      "note": "Replicate official/curated media model.",
-      "docs": "https://replicate.com/docs/reference/http"
-    },
-    {
-      "provider": "replicate",
-      "id": "wan-video/wan-2.5-t2v",
-      "modes": [
         "text-to-video",
         "image-to-video"
       ],
@@ -12554,9 +12541,19 @@
     },
     {
       "provider": "replicate",
+      "id": "wan-video/wan-2.5-t2v",
+      "modes": [
+        "text-to-video"
+      ],
+      "engine": "replicate",
+      "disposition": "api",
+      "note": "Replicate official/curated media model.",
+      "docs": "https://replicate.com/docs/reference/http"
+    },
+    {
+      "provider": "replicate",
       "id": "wan-video/wan-2.5-i2v",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12568,7 +12565,8 @@
       "provider": "replicate",
       "id": "qwen/qwen-image-2-pro",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12579,7 +12577,8 @@
       "provider": "replicate",
       "id": "qwen/qwen-image-2",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12590,7 +12589,8 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-3.1-image",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12601,8 +12601,7 @@
       "provider": "replicate",
       "id": "bria/video-increase-resolution",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12613,8 +12612,7 @@
       "provider": "replicate",
       "id": "bria/video-remove-background",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12625,19 +12623,18 @@
       "provider": "replicate",
       "id": "bria/video-erase-object",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
-      "note": "Replicate official/curated media model.",
+      "note": "Provide two public video URLs in order, the source then its mask.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
       "provider": "replicate",
       "id": "bria/remove-background",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12648,7 +12645,7 @@
       "provider": "replicate",
       "id": "bria/product-shadow",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12670,7 +12667,8 @@
       "provider": "replicate",
       "id": "bria/fibo",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12681,7 +12679,7 @@
       "provider": "replicate",
       "id": "bria/genfill",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12692,7 +12690,7 @@
       "provider": "replicate",
       "id": "bria/increase-resolution",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12703,7 +12701,7 @@
       "provider": "replicate",
       "id": "bria/product-packshot",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12714,7 +12712,7 @@
       "provider": "replicate",
       "id": "bria/eraser",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12725,7 +12723,7 @@
       "provider": "replicate",
       "id": "bria/expand-image",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12736,7 +12734,7 @@
       "provider": "replicate",
       "id": "bria/fibo-edit",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12747,7 +12745,7 @@
       "provider": "replicate",
       "id": "bria/product-cutout",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12758,7 +12756,7 @@
       "provider": "replicate",
       "id": "bria/generate-background",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12781,7 +12779,6 @@
       "provider": "replicate",
       "id": "minimax/hailuo-2.3-fast",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12805,7 +12802,7 @@
       "provider": "replicate",
       "id": "minimax/music-cover",
       "modes": [
-        "text-to-audio"
+        "audio-to-audio"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12816,7 +12813,6 @@
       "provider": "replicate",
       "id": "minimax/video-01-live",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -12861,11 +12857,11 @@
       "provider": "replicate",
       "id": "prunaai/p-image-try-on",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
-      "note": "Replicate official/curated media model.",
+      "note": "Use one person image followed by garment images in order.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
@@ -12896,11 +12892,11 @@
       "provider": "replicate",
       "id": "minimax/voice-cloning",
       "modes": [
-        "text-to-audio"
+        "audio-to-audio"
       ],
-      "engine": "replicate",
-      "disposition": "api",
-      "note": "Replicate official/curated media model.",
+      "engine": "catalog",
+      "disposition": "needs_contract",
+      "note": "Discovery only. The output requires a dedicated voice identity contract.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
@@ -12975,7 +12971,7 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-depth-pro",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12986,8 +12982,7 @@
       "provider": "replicate",
       "id": "prunaai/p-video-2-pro-replace",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -12998,7 +12993,6 @@
       "provider": "replicate",
       "id": "prunaai/p-video-2-pro-avatar",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -13010,8 +13004,7 @@
       "provider": "replicate",
       "id": "prunaai/p-video-upscale",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13022,8 +13015,7 @@
       "provider": "replicate",
       "id": "prunaai/p-video-animate",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13034,8 +13026,7 @@
       "provider": "replicate",
       "id": "prunaai/p-video-replace",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13046,8 +13037,7 @@
       "provider": "replicate",
       "id": "prunaai/p-video-edit",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13058,7 +13048,6 @@
       "provider": "replicate",
       "id": "prunaai/p-video-avatar",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -13105,7 +13094,7 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-canny-pro",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13127,7 +13116,8 @@
       "provider": "replicate",
       "id": "ideogram-ai/ideogram-4-6",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13149,7 +13139,8 @@
       "provider": "replicate",
       "id": "ideogram-ai/ideogram-4-5",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13193,7 +13184,8 @@
       "provider": "replicate",
       "id": "xai/grok-imagine-image-2",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13204,7 +13196,8 @@
       "provider": "replicate",
       "id": "xai/grok-imagine-image-quality",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13250,7 +13243,8 @@
       "provider": "replicate",
       "id": "google/nano-banana-pro",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13261,7 +13255,8 @@
       "provider": "replicate",
       "id": "google/nano-banana-2.1",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13272,7 +13267,8 @@
       "provider": "replicate",
       "id": "google/nano-banana-2",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13283,7 +13279,8 @@
       "provider": "replicate",
       "id": "google/nano-banana-2-lite",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13294,7 +13291,8 @@
       "provider": "replicate",
       "id": "google/gemini-2.5-flash-image",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13305,7 +13303,8 @@
       "provider": "replicate",
       "id": "google/nano-banana",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13316,7 +13315,8 @@
       "provider": "replicate",
       "id": "openai/gpt-image-2.6-sunburst",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13327,7 +13327,8 @@
       "provider": "replicate",
       "id": "openai/gpt-image-2.6-flare",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13338,7 +13339,8 @@
       "provider": "replicate",
       "id": "openai/gpt-image-2.5-flare",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13349,7 +13351,8 @@
       "provider": "replicate",
       "id": "openai/gpt-image-2.5-sunburst",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13360,7 +13363,7 @@
       "provider": "replicate",
       "id": "prunaai/flux-kontext-fast",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13386,14 +13389,14 @@
       ],
       "engine": "replicate",
       "disposition": "api",
-      "note": "Requires 1 character image and 1 motion-reference video.",
+      "note": "Provide a character image and a motion video. The prompt is optional.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
       "provider": "replicate",
       "id": "bytedance/omni-human-1.5",
       "modes": [
-        "text-to-image"
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13406,9 +13409,9 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "replicate",
-      "disposition": "api",
-      "note": "Replicate official/curated media model.",
+      "engine": "catalog",
+      "disposition": "needs_contract",
+      "note": "Discovery only. SVG outputs need a native vector storage and preview contract.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
@@ -13437,7 +13440,7 @@
       "provider": "replicate",
       "id": "recraft-ai/recraft-crisp-upscale",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13448,18 +13451,18 @@
       "provider": "replicate",
       "id": "recraft-ai/recraft-vectorize",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
-      "engine": "replicate",
-      "disposition": "api",
-      "note": "Replicate official/curated media model.",
+      "engine": "catalog",
+      "disposition": "needs_contract",
+      "note": "Discovery only. SVG outputs need a native vector storage and preview contract.",
       "docs": "https://replicate.com/docs/reference/http"
     },
     {
       "provider": "replicate",
       "id": "recraft-ai/recraft-remove-background",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13470,7 +13473,8 @@
       "provider": "replicate",
       "id": "openai/gpt-image-2",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13493,7 +13497,8 @@
       "provider": "replicate",
       "id": "krea/krea-3",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13504,8 +13509,7 @@
       "provider": "replicate",
       "id": "lightricks/ltx-2-retake",
       "modes": [
-        "text-to-video",
-        "image-to-video"
+        "video-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13552,7 +13556,7 @@
       "provider": "replicate",
       "id": "lightricks/audio-to-video",
       "modes": [
-        "text-to-video",
+        "audio-to-video",
         "image-to-video"
       ],
       "engine": "replicate",
@@ -13644,7 +13648,8 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-3-image",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13689,7 +13694,7 @@
       "provider": "replicate",
       "id": "recraft-ai/recraft-v4-styles-pro",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13711,7 +13716,8 @@
       "provider": "replicate",
       "id": "black-forest-labs/flux-3",
       "modes": [
-        "text-to-image"
+        "text-to-video",
+        "image-to-video"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13789,7 +13795,8 @@
       "provider": "replicate",
       "id": "sourceful/riverflow-v2.5-pro",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",
@@ -13800,7 +13807,8 @@
       "provider": "replicate",
       "id": "sourceful/riverflow-v2.5-fast",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "replicate",
       "disposition": "api",

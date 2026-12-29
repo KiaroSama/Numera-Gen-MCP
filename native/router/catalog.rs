@@ -135,7 +135,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "deep-image" | "uncensored-image" | "hf-image" | "civitai" | "venice-image"
         | "vertex-imagen" => mode == "text-to-image",
         "venice-edit" | "venice-upscale" => mode == "image-to-image",
-        "replicate" => is_img || is_vid || is_aud || is_3d,
+        "replicate" => is_img || is_vid || is_aud || is_3d || mode == "audio-to-video",
         "kling" | "veo" | "grok-video" | "venice-video" | "relay-video" | "surplus-video"
         | "runway" | "firefly-video" => {
             matches!(mode, "text-to-video" | "image-to-video")

@@ -388,7 +388,7 @@ fn image_engines_prepare_text_edit_mask_and_errors() {
         "owner/m",
         "replicate",
         &["text-to-image"],
-        json!({}),
+        json!({"bindings":{"prompt":"prompt"},"required":["prompt"],"parameters":{}}),
     );
     assert_eq!(
         prep(&rp, &r_plain, &[], &conn).unwrap().path,

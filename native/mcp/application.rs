@@ -214,30 +214,13 @@ impl Application {
             "plan_generation" => {
                 let typed = crate::router::typed(&args)?;
                 let mut plan = crate::router::plan::plan(config, &typed)?;
-                if let Some(model_id) = plan["model"]
-                    .as_str()
-                    .or_else(|| typed["model"].as_str())
-                    .map(str::to_owned)
+                if plan["model"].is_string()
+                    && let Ok(store) = self.store.lock()
+                    && let Ok(summary) =
+                        crate::router::usage::summarize_usage(&store, &config.value)
                 {
-                    let params = typed
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or(serde_json::json!({}));
-                    let est = crate::router::usage::estimate_cost(
-                        crate::router::usage::lookup_catalog_model(&model_id),
-                        &model_id,
-                        &params,
-                    );
-                    plan["estimated_cost_usd"] = serde_json::json!(est.estimated_usd);
-                    plan["cost_source"] = serde_json::json!(est.source);
-                    plan["cost_breakdown"] = serde_json::json!(est.breakdown);
-                    if let Ok(store) = self.store.lock()
-                        && let Ok(summary) =
-                            crate::router::usage::summarize_usage(&store, &config.value)
-                    {
-                        plan["budget_status"] = serde_json::to_value(&summary.budget)
-                            .unwrap_or(serde_json::Value::Null);
-                    }
+                    plan["budget_status"] =
+                        serde_json::to_value(&summary.budget).unwrap_or(serde_json::Value::Null);
                 }
                 Value::from_serde(&plan)
             }

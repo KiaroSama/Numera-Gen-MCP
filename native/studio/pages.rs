@@ -37,7 +37,74 @@ pub(super) fn limits(model: &Model) -> Html {
     }
 }
 
+pub(super) fn route_connections<'a>(
+    config: &'a super::Compat,
+    provider: &str,
+    model: &str,
+) -> Vec<&'a str> {
+    if crate::router::catalog::get()
+        .ok()
+        .and_then(|cat| cat.model(provider, model).ok())
+        .is_none_or(|row| {
+            !matches!(
+                row.availability(),
+                "api" | "local_workflow" | "gflow" | "cookie"
+            )
+        })
+    {
+        return Vec::new();
+    }
+    config["connections"]
+        .as_object()
+        .into_iter()
+        .flat_map(|map| map.iter())
+        .filter_map(|(name, c)| {
+            let serving = crate::router::brand::resolve_serving_provider(
+                c["provider"].as_str().unwrap_or(""),
+                c["adapter"].as_str().unwrap_or(""),
+                c["baseUrl"].as_str().unwrap_or(""),
+                "",
+            );
+            if c["enabled"] == true
+                && serving == provider
+                && crate::router::probe::eligible(c, model).is_ok()
+            {
+                name.as_str()
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 impl Studio {
+    pub(super) fn route_actions(&self, config: &super::Compat, row: &Model, base: &str) -> Html {
+        if !matches!(
+            row.availability(),
+            "api" | "cookie" | "local_workflow" | "gflow"
+        ) {
+            return html! {};
+        }
+        let names = route_connections(config, &row.provider, &row.id);
+        html! {
+            @if names.is_empty() {
+                a.btn.small href=(url(&format!("{base}setup"), &[("provider",&row.provider),("model",&row.id)])){"Connect"}
+            }
+            @for name in &names {
+                form method="post" action=(format!("{base}action")) {
+                    (self.security("test_model"))
+                    (hidden("provider", &row.provider))
+                    (hidden("model", &row.id))
+                    (hidden("connection", name))
+                    button.btn.small.ghost type="submit" { "Test" @if names.len()>1 {" · " (name)} }
+                }
+                a.btn.small.primary href=(url(&format!("{base}create"), &[("connection", name), ("model", &row.id)])) {
+                    "Use model" @if names.len()>1 {" · " (name)}
+                }
+            }
+        }
+    }
+
     pub(super) async fn screen(&self, route: &str, q: &Form) -> Result<Html> {
         match route {
             "home" => self.home_page().await,
@@ -72,9 +139,6 @@ impl Studio {
     fn catalog_page(&self, q: &Form) -> Result<Html> {
         let cat = catalog::get()?;
         let snapshot = self.app.current()?;
-        let connections = snapshot.config.value["connections"]
-            .as_object()
-            .ok_or_else(crate::error::NumeraError::runtime)?;
         let sort = q.opt("sort").unwrap_or("provider_asc");
         let mut args = json!({"limit":20,"offset":q.offset()?,"available_only":q.get("available_only")=="yes","sort":sort});
         for key in ["mode", "provider", "query"] {
@@ -133,7 +197,6 @@ impl Studio {
                         @let row=cat.model(string(item,"provider"),string(item,"id"))?;
                         @let p=cat.provider(&row.provider)?;
                         @let availability=row.availability();
-                        @let ready=connections.iter().find(|(_,c)|c["enabled"]==true&&(c["provider"]==p.id.as_str()||p.id=="fal"&&c["adapter"]=="fal-queue")&&crate::error::array(&c["configuredModels"]).iter().any(|v|v["id"]==row.id.as_str())).and_then(|(key,_)|key.as_str());
                         article.catalogrow{
                             div.between{
                                 div.modelhead{
@@ -142,17 +205,7 @@ impl Studio {
                                 }
                                 div.actions{
                                     (tag(availability))
-                                    form method="post" action="action" {
-                                        (self.security("test_model"))
-                                        (hidden("provider", &p.id))
-                                        (hidden("model", &row.id))
-                                        button.btn.small.ghost type="submit" { "Test" }
-                                    }
-                                    @if let Some(name)=ready{
-                                        a.btn.small.primary href=(url("create",&[("connection",name),("model",&row.id)])){"Use model"}
-                                    }@else{
-                                        a.btn.small href=(url("setup",&[("provider",&p.id),("model",&row.id)])){"Connect"}
-                                    }
+                                    (self.route_actions(&snapshot.config.value, row, ""))
                                 }
                             }
                             div.modes{@for mode in &row.modes{span{(label(mode))}}}
@@ -303,4 +356,28 @@ fn handoff(studio: &Studio, q: &Form) -> Result<Html> {
             }
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_enabled_exact_routes_are_offered() {
+        let model = "gpt-image-2";
+        let base = json!({"enabled":true,"provider":"openai","adapter":"generator","configuredModels":[{"id":model}]});
+        let mut config = json!({"connections":{"missing":base,"first":base,"second":base,"disabled":base,"denied":base,"limited":base,"other":base}});
+        let c = &mut config["connections"];
+        c["missing"]["configuredModels"][0]["id"] = json!("other");
+        c["disabled"]["enabled"] = json!(false);
+        c["denied"]["deniedModels"] = json!([model]);
+        c["limited"]["allowedModels"] = json!(["other"]);
+        c["other"]["provider"] = json!("venice");
+        let cfg = super::super::Compat::from_serde(&config).unwrap();
+        assert_eq!(
+            route_connections(&cfg, "openai", model),
+            ["first", "second"]
+        );
+        assert!(route_connections(&cfg, "openai", "no-such-id").is_empty());
+    }
 }

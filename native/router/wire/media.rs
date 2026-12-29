@@ -419,7 +419,6 @@ fn audio(input: &Input<'_>) -> Result<Operation> {
                 Ok(Operation::new("music/generations", obj))
             }
         }
-        "replicate" => super::replicate::prepare_media(input),
         _ => Err(invalid("No audio contract for this model.")),
     }
 }
@@ -430,9 +429,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         return audio(input);
     }
     if input.request.mode.ends_with("-3d") {
-        if engine == "replicate" {
-            return super::replicate::prepare_media(input);
-        }
         return shape(input);
     }
     let id = &input.model.id;
@@ -627,7 +623,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 .insert("x-model-version".into(), "video1_standard".into());
             Ok(op)
         }
-        "replicate" => super::replicate::prepare_media(input),
         _ => Err(invalid("The selected provider has no video route.")),
     }
 }

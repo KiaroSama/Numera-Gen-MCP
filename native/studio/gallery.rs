@@ -528,7 +528,7 @@ impl Studio {
                                 if out_n > 0 {
                                     let rec = crate::router::usage::resolve_actual_cost(
                                         r.value.get("usage").and_then(|u| u.to_serde().ok()).as_ref(),
-                                        crate::router::usage::lookup_catalog_model(&req_model),
+                                        crate::router::usage::lookup_catalog_model_for(r.value["provider"].as_str().unwrap_or(""), &req_model),
                                         &req_model,
                                         &json!({}),
                                         out_n,

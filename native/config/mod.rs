@@ -8,6 +8,7 @@ mod load;
 pub mod managed;
 pub mod media;
 mod reload;
+mod replicate;
 mod route;
 mod runtime_environment;
 #[cfg(test)]

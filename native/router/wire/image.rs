@@ -353,7 +353,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             id.as_str(),
             json!({"inputs":input.prompt()?,"parameters":input.parameters}),
         )),
-        "replicate" => super::replicate::prepare_image(input),
         _ => Err(invalid(
             "The selected provider has no image request contract.",
         )),
