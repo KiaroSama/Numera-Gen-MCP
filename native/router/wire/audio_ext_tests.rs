@@ -33,7 +33,8 @@ fn mk_req(prompt: &str) -> WireReq {
 
 #[test]
 fn prepare_audio_covers_gemini_openai_together_eleven_and_qwen_branches() {
-    let conn = ConfigValue::from_serde(&json!({"projectId": "proj-1", "location": "us-central1"})).unwrap();
+    let conn = ConfigValue::from_serde(&json!({"projectId": "proj-1", "location": "us-central1"}))
+        .unwrap();
     let req = mk_req("Hello world");
 
     // Gemini speech multi-speaker validation & valid path + language_code.
