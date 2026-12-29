@@ -8,34 +8,24 @@ fn helpers_cover_every_clause() {
     assert_eq!(round6(-0.5), 0.0);
     assert_eq!(round6(0.1234567), 0.123457);
 
-    assert_eq!(token_rates("gpt-image-1"), (5.0, 10.0, 40.0));
-    assert_eq!(token_rates("gemini-2.5-flash"), (0.30, 0.30, 30.0));
-    assert_eq!(token_rates("gemini-2.5-pro"), (1.25, 1.25, 30.0));
-    assert_eq!(token_rates("other-model"), (5.0, 10.0, 40.0));
-
-    let res_1536 = json!({ "resolution": "1536x1024" });
-    for (model, params, expected) in [
-        ("my-sol", json!({}), Some("openai_image_tier")),
-        ("my-flare", res_1536, Some("openai_image_tier")),
-        ("veo-3", json!({}), Some("video_per_second_est")),
-        ("runway-turbo", json!({}), Some("video_per_second_est")),
-        ("gen-4-alpha", json!({}), Some("video_per_second_est")),
-        ("music-gen", json!({}), Some("audio_estimate")),
-        ("eleven-sfx", json!({}), Some("audio_estimate")),
-        ("tripo-v2", json!({}), Some("3d_estimate")),
-        ("model-3d", json!({}), Some("3d_estimate")),
-        ("nano-banana-pro", json!({}), Some("gemini_image_estimate")),
-        ("gemini-pro", json!({}), None),
-        ("flux/pro", json!({}), Some("flux_pro_estimate")),
-        ("flux-pro", json!({}), Some("flux_pro_estimate")),
-        ("flux-dev", json!({}), Some("flux_dev_estimate")),
-        ("my-schnell", json!({}), Some("flux_schnell_estimate")),
-    ] {
-        assert_eq!(
-            fallback_unit_usd(model, &params).map(|(_, s)| s),
-            expected,
-            "model={model}"
-        );
+    let mut m = Model {
+        provider: "test".into(),
+        id: "exact-model".into(),
+        name: "Fixture".into(),
+        modes: vec!["text-to-image".into()],
+        engine: "test".into(),
+        limits: json!({"unit_usd":0.05,"token_rates_usd":{
+            "input_text":5.0,"input_image":10.0,"output_image":40.0
+        }}),
+        note: None,
+    };
+    assert_eq!(token_rates(Some(&m), &m.id), Some((5.0, 10.0, 40.0)));
+    assert_eq!(token_rates(None, &m.id), None);
+    assert_eq!(token_rates(Some(&m), "another-model"), None);
+    m.limits["token_rates_usd"]["input_text"] = json!(-1.0);
+    assert_eq!(token_rates(Some(&m), &m.id), None);
+    for name in ["my-sol", "veo-3", "music-gen", "tripo-v2", "nano-banana-pro", "flux/dev"] {
+        assert_eq!(estimate_cost(None, name, &json!({})).estimated_usd, None);
     }
 
     assert_eq!(
@@ -51,19 +41,22 @@ fn helpers_cover_every_clause() {
 
 #[test]
 fn estimate_cost_scales_with_output_count_and_provider_lookup() {
-    let m = lookup_catalog_model_for("google", "imagen-4.0-fast-generate-001")
-        .or_else(|| lookup_catalog_model_for("openai", "gpt-image-1"));
-    let base = estimate_cost(m, "gpt-image-1", &json!({}));
-    let multi = estimate_cost(m, "gpt-image-1", &json!({"n": 3}));
-    let variants = estimate_cost(m, "gpt-image-1", &json!({"variants": 2}));
-    if let (Some(b), Some(x3), Some(x2)) = (
-        base.estimated_usd,
-        multi.estimated_usd,
-        variants.estimated_usd,
-    ) {
-        assert!((x3 - b * 3.0).abs() < 1e-6, "base={b}, x3={x3}");
-        assert!((x2 - b * 2.0).abs() < 1e-6, "base={b}, x2={x2}");
-    }
+    let m = Model {
+        provider: "fixture".into(),
+        id: "gpt-image-1".into(),
+        name: "Fixture".into(),
+        modes: vec!["text-to-image".into()],
+        engine: "fixture".into(),
+        limits: json!({"unit_usd":0.05}),
+        note: None,
+    };
+    let base = estimate_cost(Some(&m), "gpt-image-1", &json!({}));
+    let multi = estimate_cost(Some(&m), "gpt-image-1", &json!({"n": 3}));
+    let variants = estimate_cost(Some(&m), "gpt-image-1", &json!({"variants": 2}));
+    assert_eq!(base.estimated_usd, Some(0.05));
+    assert_eq!(multi.estimated_usd, Some(0.15));
+    assert_eq!(variants.estimated_usd, Some(0.10));
+    assert_eq!(estimate_cost(Some(&m), "other", &json!({})).estimated_usd, None);
     assert!(lookup_catalog_model_for("nonexistent-provider", "gpt-image-1").is_none());
 }
 
