@@ -448,3 +448,7 @@ mod tests {
         assert_eq!(bad["duration"].as_f64(), Some(3.5));
     }
 }
+
+#[cfg(test)]
+#[path = "media_request_tests.rs"]
+mod extra_tests;

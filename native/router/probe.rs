@@ -562,3 +562,7 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 }
+
+#[cfg(test)]
+#[path = "probe_tests.rs"]
+mod extra_tests;

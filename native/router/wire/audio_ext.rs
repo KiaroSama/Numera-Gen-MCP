@@ -777,3 +777,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "audio_ext_tests.rs"]
+mod extra_tests;

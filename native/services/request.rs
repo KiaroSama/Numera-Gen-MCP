@@ -286,3 +286,7 @@ mod branch_tests {
         assert!(parse(cjson!({"prompt":"hi","reference_images":(0..33).map(|_| cjson!({"path":"a.png"})).collect::<Vec<_>>()})).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "request_tests.rs"]
+mod extra_tests;
