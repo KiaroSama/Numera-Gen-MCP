@@ -235,6 +235,11 @@ pub async fn status(
     .await?;
     object(&history)?;
     let Some(entry) = history.get(id).filter(|v| !v.is_null() && **v != false) else {
+        crate::services::preview_events::emit_active_phase(
+            "running",
+            None,
+            "Waiting for ComfyUI prompt completion.",
+        );
         return Ok(Status {
             result: None,
             terminal: None,
@@ -249,11 +254,21 @@ pub async fn status(
         });
     }
     if entry["status"]["completed"] != true {
+        crate::services::preview_events::emit_active_phase(
+            "running",
+            None,
+            "ComfyUI workflow executing.",
+        );
         return Ok(Status {
             result: None,
             terminal: None,
         });
     }
+    crate::services::preview_events::emit_active_phase(
+        "finalizing",
+        None,
+        "Downloading finalized ComfyUI outputs.",
+    );
     completed()?;
     object(&entry["outputs"])?;
     let mut images = Vec::new();

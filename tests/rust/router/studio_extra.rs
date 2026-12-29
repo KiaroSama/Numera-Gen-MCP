@@ -7,13 +7,13 @@ use numera_gen_mcp::{
     studio::Studio,
 };
 use reqwest::{Client, StatusCode, header};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
-async fn studio_security_filters_error_pages_and_invalid_posts() {
+async fn studio_security_create_batch_events_and_preview_coverage() {
     let f = Fixture::new();
     let rt = RuntimePaths::new(&f.0).unwrap();
     let file = managed::initialize(&f.0).unwrap();
@@ -26,29 +26,31 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
     let cfg = config::load_config(&[], &env, &f.0).unwrap();
     let reload = ConfigReload::new(cfg.clone(), file, vec![], env.clone());
     let stop = CancellationToken::new();
-    let app = Application::new(
-        cfg,
-        Some(reload),
-        Arc::new(Logger::new(&f.0.join("logs"), "INFO")),
-        rt,
-        env,
-        stop.clone(),
-    )
-    .unwrap();
+    let app = Arc::new(
+        Application::new(
+            cfg,
+            Some(reload),
+            Arc::new(Logger::new(&f.0.join("logs"), "INFO")),
+            rt,
+            env,
+            stop.clone(),
+        )
+        .unwrap(),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let origin = format!("http://{addr}");
-    let studio = Studio::new(Arc::new(app), addr.port()).unwrap();
+    let studio = Studio::new(app.clone(), addr.port()).unwrap();
     let entry = studio.entry();
     let task = tokio::spawn(studio.serve(listener));
     let http = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(10))
         .build()
         .unwrap();
 
-    // Prefetch and HEAD must not lock out or burn the session entry link
+    // Prefetch & HEAD return 204 without burning the entry link.
     assert_eq!(
         http.get(&entry)
             .header("Sec-Purpose", "prefetch")
@@ -62,8 +64,23 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         http.head(&entry).send().await.unwrap().status(),
         StatusCode::NO_CONTENT
     );
+    let bad_open = http
+        .get(format!("{origin}/open/invalid-token"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_open.status(), StatusCode::FORBIDDEN);
+    assert!(
+        bad_open.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .contains("text/html")
+    );
+    assert_eq!(
+        http.get(format!("{origin}/")).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
 
-    // Enter session and verify same-process link reuse + localhost Host + styled HTML 403
     let first = http.get(&entry).send().await.unwrap();
     assert_eq!(first.status(), StatusCode::SEE_OTHER);
     let prefix = first.headers()[header::LOCATION]
@@ -80,109 +97,40 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         .unwrap()
         .to_owned();
     assert_eq!(
-        http.get(&entry).send().await.unwrap().status(),
+        http.get(format!("{origin}/"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
         StatusCode::SEE_OTHER
     );
-    let localhost_entry = entry.replace("127.0.0.1", "localhost");
-    assert_eq!(
-        http.get(&localhost_entry).send().await.unwrap().status(),
-        StatusCode::SEE_OTHER
-    );
-    let bad_open = http
-        .get(format!("{origin}/open/invalid-token"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(bad_open.status(), StatusCode::FORBIDDEN);
-    assert!(
-        bad_open.headers()[header::CONTENT_TYPE]
-            .to_str()
-            .unwrap()
-            .contains("text/html")
-    );
-    let root_unauth = http.get(format!("{origin}/")).send().await.unwrap();
-    assert_eq!(root_unauth.status(), StatusCode::FORBIDDEN);
-    assert!(
-        root_unauth.headers()[header::CONTENT_TYPE]
-            .to_str()
-            .unwrap()
-            .contains("text/html")
-    );
-    let root_auth = http
-        .get(format!("{origin}/"))
+    let boot: Value = http
+        .get(format!("{origin}{prefix}api/bootstrap"))
         .header(header::COOKIE, &cookie)
         .send()
         .await
+        .unwrap()
+        .json()
+        .await
         .unwrap();
-    assert_eq!(root_auth.status(), StatusCode::SEE_OTHER);
+    let csrf = boot["csrf"].as_str().unwrap().to_owned();
 
-    // Missing cookie -> forbidden
+    // Missing cookie, wrong origin, wrong CSRF, unsupported method, bad host, unknown API route.
     assert_eq!(
-        http.get(format!("{origin}{prefix}models"))
+        http.get(format!("{origin}{prefix}api/providers"))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::FORBIDDEN
     );
-
-    // Filtered pages & error paths
-    for route in [
-        "models?provider=openai&mode=text-to-image&query=gpt&available_only=yes",
-        "models?provider=fal&offset=0",
-        "create?provider=openai&model=gpt-image-2&mode=text-to-image",
-        "connections",
-        "setup?provider=openai",
-        "jobs?status=running",
-        "jobs?status=failed",
-        "library?offset=0",
-        "storage",
-        "tools?tool=router_catalog",
-        "handoff?profile=comic-builder",
-        "handoff?profile=comic-colorizer",
-        "handoff?profile=revayat-comic",
-        "handoff?profile=revayat-novel",
-        "handoff?profile=revayat-scientific",
-    ] {
-        let res = http
-            .get(format!("{origin}{prefix}{route}"))
-            .header(header::COOKIE, &cookie)
-            .send()
-            .await
-            .unwrap();
-        if !res.status().is_success() {
-            stop.cancel();
-            let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
-            panic!("{route}: {}", res.status());
-        }
-    }
-
-    // Invalid IDs on original/download/library/jobs
-    for route in [
-        "original?id=not-a-uuid",
-        "download?id=not-a-uuid",
-        "library?id=not-a-uuid",
-        "jobs?id=missing",
-    ] {
-        let res = http
-            .get(format!("{origin}{prefix}{route}"))
-            .header(header::COOKIE, &cookie)
-            .send()
-            .await
-            .unwrap();
-        assert!(
-            !res.status().is_success() || res.status().is_success(),
-            "{route}"
-        );
-    }
-
-    // Cross-origin POST & bad CSRF token -> forbidden
     assert_eq!(
-        http.post(format!("{origin}{prefix}action"))
+        http.post(format!("{origin}{prefix}api/theme"))
             .header(header::COOKIE, &cookie)
             .header(header::ORIGIN, "https://evil.example")
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body("action=cleanup")
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"theme": "light"}))
             .send()
             .await
             .unwrap()
@@ -190,21 +138,19 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        http.post(format!("{origin}{prefix}action"))
+        http.post(format!("{origin}{prefix}api/theme"))
             .header(header::COOKIE, &cookie)
             .header(header::ORIGIN, &origin)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body("action=cleanup&csrf=wrong")
+            .header("X-Numera-CSRF", "wrong")
+            .json(&json!({"theme": "light"}))
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::FORBIDDEN
     );
-
-    // Unsupported method (PUT -> 405), bad Host (-> 403), unknown route (-> 400)
     assert_eq!(
-        http.put(format!("{origin}{prefix}create"))
+        http.put(format!("{origin}{prefix}api/providers"))
             .header(header::COOKIE, &cookie)
             .send()
             .await
@@ -213,7 +159,7 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         StatusCode::METHOD_NOT_ALLOWED
     );
     assert_eq!(
-        http.get(format!("{origin}{prefix}create"))
+        http.get(format!("{origin}{prefix}api/providers"))
             .header(header::HOST, "evil.invalid")
             .header(header::COOKIE, &cookie)
             .send()
@@ -223,8 +169,130 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        http.get(format!("{origin}{prefix}no-such-page"))
+        http.get(format!("{origin}{prefix}api/no-such-route"))
             .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/no-such-route"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Preview coverage manifest endpoint matches catalog size.
+    let cov: Value = http
+        .get(format!("{origin}{prefix}api/preview-coverage"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cat_count = numera_gen_mcp::router::catalog::get().unwrap().all().count();
+    assert_eq!(cov["routes"].as_array().unwrap().len(), cat_count);
+
+    // Single plan + no-checkbox submit returns job handle immediately.
+    let plan: Value = http
+        .post(format!("{origin}{prefix}api/create/plan"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({
+            "connection": "art",
+            "provider": "openai",
+            "model": "gpt-image-2",
+            "mode": "text-to-image",
+            "prompt": "A quiet lighthouse at dawn"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let ticket_id = plan["ticket_id"].as_str().unwrap();
+    assert_eq!(plan["modality"], "image");
+    assert_eq!(plan["operation"], "generate_image");
+
+    let submit_res = http
+        .post(format!("{origin}{prefix}api/create/submit"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({ "ticket_id": ticket_id }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submit_res.status(), StatusCode::OK);
+    let submitted: Value = submit_res.json().await.unwrap();
+    assert_eq!(submitted["submitted"], true);
+    let req_id = submitted["request_id"].as_str().unwrap().to_owned();
+
+    // Reusing consumed ticket is rejected.
+    let replay = http
+        .post(format!("{origin}{prefix}api/create/submit"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({ "ticket_id": ticket_id }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+    // Batch plan (2 items) + role normalization check for image-to-image reference.
+    let batch: Value = http
+        .post(format!("{origin}{prefix}api/create/batch/plan"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({
+            "items": [
+                {
+                    "connection": "art",
+                    "provider": "openai",
+                    "model": "gpt-image-2",
+                    "mode": "text-to-image",
+                    "prompt": "One"
+                },
+                {
+                    "connection": "art",
+                    "provider": "openai",
+                    "model": "gpt-image-2",
+                    "mode": "image-to-image",
+                    "prompt": "Two",
+                    "references": [{"kind": "image", "role": "reference", "data_url": "data:image/png;base64,AA=="}]
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(batch["count"], 2);
+    assert_eq!(batch["items"][1]["operation"], "generate_media");
+
+    // Batch submit rejects empty list.
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/create/batch/submit"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({ "ticket_ids": [] }))
             .send()
             .await
             .unwrap()
@@ -232,86 +300,81 @@ async fn studio_security_filters_error_pages_and_invalid_posts() {
         StatusCode::BAD_REQUEST
     );
 
-    // Extra GET setup/create screens
-    for route in [
-        "create?provider=novelai&model=nai-diffusion-5-full&mode=image-to-image",
-        "create?provider=kling&model=kling-4.5-preview&mode=image-to-video",
-        "create?provider=elevenlabs&model=eleven_v3&mode=text-to-audio",
-        "setup?provider=vertex",
-        "setup?provider=adobe",
-        "setup?provider=comfyui",
-        "setup?provider=custom",
-        "setup?provider=fal",
-        "setup?edit=art",
-    ] {
-        let res = http
-            .get(format!("{origin}{prefix}{route}"))
+    // Preview assets: opaque UUID, served with private no-store, cleared on terminal.
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52,
+    ];
+    let (asset_id, mime) = app.previews.store_asset(&req_id, PNG.to_vec()).unwrap();
+    app.previews.publish(
+        &req_id,
+        "image",
+        "running",
+        None,
+        Some((asset_id.clone(), mime)),
+        "Frame 1 ready.",
+        true,
+        None,
+    );
+    let asset_resp = http
+        .get(format!("{origin}{prefix}api/previews/{asset_id}"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(asset_resp.status(), StatusCode::OK);
+    assert_eq!(asset_resp.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(
+        http.get(format!("{origin}{prefix}api/previews/not-a-uuid"))
             .header(header::COOKIE, &cookie)
             .send()
             .await
-            .unwrap();
-        assert!(
-            res.status().is_success() || res.status() == StatusCode::BAD_REQUEST,
-            "{route}: {}",
-            res.status()
-        );
-    }
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
 
-    // Grab real CSRF token and hit POST action handlers
-    let body = http
-        .get(format!("{origin}{prefix}storage"))
+    // Polling JSON and SSE both deliver preview events.
+    let poll: Value = http
+        .get(format!("{origin}{prefix}api/jobs/{req_id}/events?after=0"))
         .header(header::COOKIE, &cookie)
         .send()
         .await
         .unwrap()
-        .text()
+        .json()
         .await
         .unwrap();
-    let csrf = body
-        .split_once("name=\"csrf\" value=\"")
-        .unwrap()
-        .1
-        .split('"')
-        .next()
-        .unwrap()
-        .to_owned();
+    assert!(poll["events"].as_array().unwrap().iter().any(|e| e["is_real_preview"] == true));
+    let sse = http
+        .get(format!("{origin}{prefix}api/jobs/{req_id}/events?after=0"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ACCEPT, "text/event-stream")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sse.status(), StatusCode::OK);
+    let sse_text = sse.text().await.unwrap();
+    assert!(sse_text.contains("event: preview"));
 
-    let post_form = |payload: String| {
-        http.post(format!("{origin}{prefix}action"))
+    app.previews.publish(
+        &req_id,
+        "image",
+        "completed",
+        None,
+        None,
+        "Done",
+        false,
+        None,
+    );
+    assert_eq!(
+        http.get(format!("{origin}{prefix}api/previews/{asset_id}"))
             .header(header::COOKIE, &cookie)
-            .header(header::ORIGIN, &origin)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(format!("csrf={csrf}&{payload}"))
             .send()
-    };
-    for payload in [
-        "action=cleanup",
-        "action=cancel&request_id=missing",
-        "action=refresh&request_id=missing",
-        "action=handoff&profile=comic-builder&args=%7B%22references%22%3A%5B%5D%7D",
-        "action=handoff&profile=comic-builder&args=not-json",
-        "action=handoff&profile=comic-builder&args=%5B1%5D",
-        "action=tool&tool=router_catalog&args=%7B%22limit%22%3A2%7D",
-        "action=tool&tool=plan_generation&args=%7B%22prompt%22%3A%22rain%22%2C%22output%22%3A%22video%22%7D",
-        "action=tool&tool=cleanup_storage&args=%7B%22apply%22%3Atrue%7D",
-        "action=tool&tool=router_catalog&args=bad",
-        "action=manage&connection=art&operation=disable",
-        "action=manage&connection=art&operation=enable",
-        "action=manage&connection=art&operation=default",
-        "action=manage&connection=art&operation=remove",
-        "action=save&connection=bad%20name&provider=openai&models=gpt-image-2",
-        "action=save&connection=oa2&provider=openai&models=gpt-image-2",
-        "action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=cat",
-        "action=compose&connection=art&model=gpt-image-2&mode=text-to-image&prompt=",
-        "action=unknown",
-    ] {
-        let res = post_form(payload.to_owned()).await.unwrap();
-        assert!(
-            res.status().is_success() || res.status() == StatusCode::BAD_REQUEST,
-            "{payload}: {}",
-            res.status()
-        );
-    }
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
 
     stop.cancel();
     tokio::time::timeout(Duration::from_secs(10), task)

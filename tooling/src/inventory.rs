@@ -168,12 +168,15 @@ fn is_allowed_root_launcher(path: &str) -> bool {
 }
 
 fn is_allowed_studio_client(path: &str) -> bool {
+    if !path.starts_with("native/studio/web/") {
+        return false;
+    }
+    if path.split('/').any(|part| matches!(part, "" | "." | ".." | "node_modules" | ".next" | "out")) {
+        return false;
+    }
     matches!(
-        path,
-        "native/studio/client/studio.ts"
-            | "native/studio/client/pickers.ts"
-            | "native/studio/client/interactions.ts"
-            | "native/studio/client/oxlint.config.ts"
+        Path::new(path).extension().and_then(|value| value.to_str()),
+        Some("ts" | "tsx" | "mjs" | "js")
     )
 }
 
@@ -217,7 +220,7 @@ pub fn tooling_inventory(manifest: &Value, tracked: &str) -> io::Result<()> {
 pub fn validate_source(name: &str, bytes: &[u8]) -> io::Result<()> {
     let text = std::str::from_utf8(bytes).map_err(|_| fail("Source must be strict UTF-8."))?;
     let extension = Path::new(name).extension().and_then(|value| value.to_str());
-    if matches!(extension, Some("rs" | "py" | "mjs" | "ps1" | "ts" | "js"))
+    if matches!(extension, Some("rs" | "py" | "mjs" | "ps1" | "ts" | "tsx" | "js"))
         && text.lines().count() > 800
     {
         return Err(fail("Source exceeds 800 lines."));

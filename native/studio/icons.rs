@@ -1,5 +1,8 @@
 //! Embedded official brand icons for all 45 catalog providers, Cloudflare Relay, and generic fallback.
-use crate::router::brand::{self, RouteBrand};
+use crate::router::brand;
+#[cfg(test)]
+use crate::router::brand::RouteBrand;
+#[cfg(test)]
 use maud::{Html, html};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -357,10 +360,11 @@ pub fn canonical_id(id: &str) -> &'static str {
     brand::known_provider_id(id).unwrap_or("generic")
 }
 
+#[cfg(test)]
 /// Render an authentic brand icon tile preserving original colors and dark/light pairs.
 pub fn badge(provider_id: &str, size_class: &str, alt: &str) -> Html {
     let cid = canonical_id(provider_id);
-    let base = super::current_base();
+    let base = String::new();
     let cls = format!("prov-icon {size_class}");
     if has_theme_pair(cid) {
         let ext = extension(cid);
@@ -392,6 +396,34 @@ pub fn badge(provider_id: &str, size_class: &str, alt: &str) -> Html {
     }
 }
 
+/// Return JSON icon metadata for the Next.js Studio frontend without empty URLs.
+pub fn icon_meta(provider_id: &str) -> serde_json::Value {
+    let cid = canonical_id(provider_id);
+    let ext = extension(cid);
+    if has_theme_pair(cid) {
+        let dark_file = format!("{cid}-dark.{ext}");
+        let light_file = format!("{cid}-light.{ext}");
+        serde_json::json!({
+            "provider_id": cid,
+            "paired": true,
+            "dark_file": format!("provider-icon/{dark_file}?v={}", asset_version(&dark_file)),
+            "light_file": format!("provider-icon/{light_file}?v={}", asset_version(&light_file)),
+            "light_bg": false,
+            "dark_light_bg": false,
+        })
+    } else {
+        let file = format!("{cid}.{ext}");
+        serde_json::json!({
+            "provider_id": cid,
+            "paired": false,
+            "file": format!("provider-icon/{file}?v={}", asset_version(&file)),
+            "light_bg": needs_light_backdrop(cid),
+            "dark_light_bg": needs_dark_backdrop_light_mode(cid),
+        })
+    }
+}
+
+#[cfg(test)]
 /// Render a route's serving provider icon, honoring a validated custom `iconUrl` when present.
 pub fn route_badge(brand_info: &RouteBrand, size_class: &str, alt: &str) -> Html {
     if let Some(src) = brand_info
@@ -400,8 +432,7 @@ pub fn route_badge(brand_info: &RouteBrand, size_class: &str, alt: &str) -> Html
         .filter(|u| crate::config::managed::check_icon_url(u).is_ok())
     {
         let fallback = format!(
-            "{}provider-icon/generic.svg?v={}",
-            super::current_base(),
+            "provider-icon/generic.svg?v={}",
             asset_version("generic.svg")
         );
         return html! {

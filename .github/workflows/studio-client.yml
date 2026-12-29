@@ -4,20 +4,16 @@ on:
   push:
     branches: [main]
     paths:
-      - "native/studio/client/**"
-      - "native/studio/studio.css"
+      - "native/studio/web/**"
+      - "native/studio/web_bundle.zip"
       - "native/studio/*.rs"
-      - "build_studio_js.rs"
-      - "build.rs"
       - ".github/workflows/studio-client.yml"
   pull_request:
     branches: [main]
     paths:
-      - "native/studio/client/**"
-      - "native/studio/studio.css"
+      - "native/studio/web/**"
+      - "native/studio/web_bundle.zip"
       - "native/studio/*.rs"
-      - "build_studio_js.rs"
-      - "build.rs"
       - ".github/workflows/studio-client.yml"
   workflow_dispatch:
 
@@ -30,13 +26,13 @@ concurrency:
 
 jobs:
   check:
-    name: Typecheck, Oxlint, Oxfmt, and Bundle Parity
+    name: Next.js Typecheck, Oxlint, Oxfmt, Build, and Deterministic Bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
         shell: bash
-        working-directory: native/studio/client
+        working-directory: native/studio/web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,13 +40,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: Install pnpm and client devDependencies
+      - name: Install pnpm and web dependencies
         run: |
           corepack enable pnpm
-          pnpm install --no-frozen-lockfile
-      - name: Run typecheck, oxlint, oxfmt, and bundle parity
+          pnpm install --frozen-lockfile
+      - name: Run typecheck, oxlint, oxfmt, build, and bundle parity
         run: |
           pnpm run typecheck
           pnpm run lint
           pnpm run fmt:check
-          pnpm run check:bundle
+          pnpm run build
+          pnpm run pack:verify

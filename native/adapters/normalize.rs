@@ -313,6 +313,22 @@ pub fn response_with_limit(
         return normalize(connection, &value);
     }
     let events = sse::events(&bytes, stream_limit)?;
+    // Forward genuine provider-supplied partial preview frames to any bound Studio live viewer.
+    for ev in &events {
+        if matches!(
+            ev.kind.as_str(),
+            "image_generation.partial_image" | "response.image_generation_call.partial_image"
+        ) && let Ok(raw) = ev.data.to_serde()
+            && let Some((idx, frame)) =
+                crate::services::preview_events::parse_openai_partial_image_sse(&raw.to_string())
+        {
+            let label = match idx {
+                Some(i) => format!("Partial preview frame {}.", i.saturating_add(1)),
+                None => "Partial preview frame received.".to_owned(),
+            };
+            crate::services::preview_events::emit_active_partial_image(frame, &label);
+        }
+    }
     if connection["adapter"] == "openai-responses"
         && let Some(event) = events
             .iter()

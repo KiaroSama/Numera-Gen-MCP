@@ -1,6 +1,4 @@
-//! Embeds the approved logo as the Windows executable icon, exports `NUMERA_RUSTC_VERSION`,
-//! and compiles `native/studio/client/studio.ts` into `$OUT_DIR/studio.js`.
-mod build_studio_js;
+//! Embeds the approved logo as the Windows executable icon and exports `NUMERA_RUSTC_VERSION`.
 use std::{env, fs, io, path::PathBuf};
 
 const ICON: &str = "docs/assets/logo.ico";
@@ -137,7 +135,6 @@ fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rustc-env=NUMERA_RUSTC_VERSION={}", rustc_version());
-    build_studio_js::generate()?;
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let environment = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os != "windows" || environment != "msvc" {
