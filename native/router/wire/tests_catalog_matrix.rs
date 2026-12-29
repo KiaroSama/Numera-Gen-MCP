@@ -127,8 +127,8 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     "grok-edit" => {
                         params["operation"] = json!("edit");
                     }
-                    "qwen-speech" if model.id.starts_with("cosyvoice-v3.5") => {
-                        params["voice"] = json!("longxiaochun");
+                    "qwen-speech" => {
+                        params["voice"] = json!("fixture-voice-id");
                     }
                     "together-speech" => {
                         params["voice"] = json!("af_alloy");

@@ -216,26 +216,25 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                 .filter(|s| !s.is_empty())
             {
                 Some(v) => v.to_owned(),
-                None if low.starts_with("cosyvoice-v3.5") => {
+                None if is_synthesizer => {
                     return Err(invalid(
-                        "CosyVoice v3.5 requires an explicit voice ID (no default voice).",
+                        "Select a voice ID supported by this Qwen-Audio-TTS or CosyVoice model.",
                     ));
                 }
                 None => "Cherry".to_owned(),
             };
             if is_synthesizer {
                 let fmt = obj["response_format"].as_str().unwrap_or("mp3");
-                if !matches!(fmt, "mp3" | "pcm" | "wav" | "opus") {
+                if !matches!(fmt, "mp3" | "wav") {
                     return Err(invalid(
-                        "Alibaba SpeechSynthesizer supports mp3, pcm, wav, or opus format.",
+                        "Only MP3 and WAV are currently supported by the local audio verifier; PCM and Opus cannot be submitted yet.",
                     ));
                 }
-                let sr = obj["sample_rate"].as_u64().unwrap_or(24_000);
-                let sr_ok = match fmt {
-                    "opus" => matches!(sr, 8000 | 12000 | 16000 | 24000 | 48000),
-                    _ => matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000),
-                };
-                if !sr_ok {
+                if obj.get("bit_rate").is_some() {
+                    return Err(invalid("Alibaba HTTP synthesis bit_rate applies only to Opus."));
+                }
+                let sr = obj["sample_rate"].as_u64().unwrap_or(22_050);
+                if !matches!(sr, 8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000) {
                     return Err(invalid(
                         "Selected sample_rate is not supported for this Alibaba audio format.",
                     ));
@@ -254,11 +253,6 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                         ));
                     }
                     input_obj["rate"] = speed.clone();
-                }
-                if fmt == "opus"
-                    && let Some(br) = obj.get("bit_rate")
-                {
-                    input_obj["bit_rate"] = br.clone();
                 }
                 Ok(Operation::new(
                     "services/audio/tts/SpeechSynthesizer",
@@ -553,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn qwen_synthesizer_nests_input_and_validates_opus_and_speed() {
+    fn qwen_synthesizer_validates_voice_format_and_speed() {
         use crate::services::media_request::Request;
         let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
         let m = Model {
@@ -577,7 +571,7 @@ mod tests {
             output_subdirectory: None,
             filename_prefix: None,
         };
-        let ok_params = json!({"voice":"longxiaochun","response_format":"opus","sample_rate":24000,"speed":1.5,"bit_rate":64});
+        let ok_params = json!({"voice":"custom-voice-id","response_format":"wav","sample_rate":24000,"speed":1.5});
         let op = prepare_audio(&Input {
             model: &m,
             request: &req,
@@ -587,14 +581,16 @@ mod tests {
         })
         .unwrap();
         assert_eq!(op.path, "services/audio/tts/SpeechSynthesizer");
-        assert_eq!(op.data()["input"]["format"], "opus");
+        assert_eq!(op.data()["input"]["format"], "wav");
         assert_eq!(op.data()["input"]["sample_rate"], 24000);
         assert_eq!(op.data()["input"]["rate"], 1.5);
-        assert_eq!(op.data()["input"]["bit_rate"], 64);
+        assert!(op.data()["input"].get("bit_rate").is_none());
 
         for bad in [
-            json!({"voice":"longxiaochun","response_format":"opus","sample_rate":22050}),
-            json!({"voice":"longxiaochun","response_format":"opus","sample_rate":44100}),
+            json!({"voice":"custom-voice-id","response_format":"opus","sample_rate":24000}),
+            json!({"voice":"custom-voice-id","response_format":"pcm"}),
+            json!({"voice":"custom-voice-id","response_format":"wav","bit_rate":64}),
+            json!({"voice":"custom-voice-id","response_format":"mp3","sample_rate":12345}),
             json!({"voice":"longxiaochun","speed":0.4}),
             json!({"voice":"longxiaochun","speed":2.1}),
             json!({}),
