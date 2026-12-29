@@ -610,4 +610,83 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn gemini_music_inline_refs_and_output_format_validation() {
+        use crate::services::media_request::Request;
+        let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
+        let m = Model {
+            provider: "google".into(),
+            id: "lyria-3-pro-preview".into(),
+            name: "Lyria 3 Pro".into(),
+            modes: vec!["text-to-audio".into()],
+            engine: "gemini-music".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let req = Request {
+            request_id: None,
+            connection: None,
+            model: Some(m.id.clone()),
+            mode: "text-to-audio".into(),
+            prompt: Some("Ambient piano".into()),
+            parameters: json!({}),
+            references: vec![],
+            wait: true,
+            output_subdirectory: None,
+            filename_prefix: None,
+        };
+        let iref = crate::media::fal::Reference {
+            kind: Kind::Image,
+            role: "reference".into(),
+            url: "data:image/png;base64,AA==".into(),
+        };
+        let op_wav = prepare_audio(&Input {
+            model: &m,
+            request: &req,
+            parameters: &json!({"output_format":"wav"}),
+            refs: std::slice::from_ref(&iref),
+            connection: &conn,
+        })
+        .unwrap();
+        assert_eq!(
+            op_wav.data()["generationConfig"]["responseMimeType"],
+            "audio/wav"
+        );
+        assert_eq!(
+            op_wav.data()["contents"][0]["parts"][1]["inlineData"]["mimeType"],
+            "image/png"
+        );
+
+        let op_mp3 = prepare_audio(&Input {
+            model: &m,
+            request: &req,
+            parameters: &json!({"output_format":"mp3"}),
+            refs: &[],
+            connection: &conn,
+        })
+        .unwrap();
+        assert_eq!(
+            op_mp3.data()["generationConfig"]["responseMimeType"],
+            "audio/mpeg"
+        );
+
+        for bad in [
+            json!({"seed": 1}),
+            json!({"negative_prompt": "drums"}),
+            json!({"output_format": "flac"}),
+        ] {
+            assert!(
+                prepare_audio(&Input {
+                    model: &m,
+                    request: &req,
+                    parameters: &bad,
+                    refs: &[],
+                    connection: &conn,
+                })
+                .is_err(),
+                "expected error for {bad}"
+            );
+        }
+    }
 }

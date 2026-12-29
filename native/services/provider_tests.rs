@@ -326,7 +326,7 @@ fn run_gflow_artifact_reads_output_and_reports_missing_file() {
     };
     let writer = make(
         "gflow-write",
-        "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out-file\" ]; then shift; printf 'ok' > \"$1\"; fi\n  if [ \"$1\" = \"--out\" ]; then shift; mkdir -p \"$1\"; printf 'ok' > \"$1/out_0.png\"; fi\n  shift\ndone\necho '{}'\n",
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out-file\" ]; then shift; printf '\\000\\000\\000\\030ftypmp42' > \"$1\"; fi\n  if [ \"$1\" = \"--out\" ]; then shift; mkdir -p \"$1\"; printf '\\211PNG\\r\\n\\032\\n' > \"$1/out_0.png\"; fi\n  shift\ndone\necho '{}'\n",
     );
     let art = run_gflow_artifact(
         Some(&writer),
@@ -370,6 +370,43 @@ fn run_gflow_artifact_reads_output_and_reports_missing_file() {
     .unwrap();
     assert_eq!(vid.kind, Kind::Video);
     assert!(vid.url.starts_with("data:video/mp4;base64,"));
+    let bad_bytes = make(
+        "gflow-bad",
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out\" ]; then shift; mkdir -p \"$1\"; printf 'ok' > \"$1/out_0.png\"; fi\n  shift\ndone\necho '{}'\n",
+    );
+    assert_eq!(
+        run_gflow_artifact(
+            Some(&bad_bytes),
+            "nano-banana-2",
+            "text-to-image",
+            Some("cat"),
+            None,
+            None,
+            None,
+            &[],
+            &tok,
+        )
+        .unwrap_err()
+        .code,
+        "invalid_response"
+    );
+    let json_stdout = make(
+        "gflow-json",
+        "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--out\" ]; then shift; out=\"$1\"; mkdir -p \"$out\"; printf '\\211PNG\\r\\n\\032\\n' > \"$out/out_0.png\"; fi\n  shift\ndone\nprintf '{\"path\":\"%s/out_0.png\"}\\n' \"$out\"\n",
+    );
+    let from_json = run_gflow_artifact(
+        Some(&json_stdout),
+        "nano-banana-2",
+        "text-to-image",
+        Some("cat"),
+        None,
+        None,
+        None,
+        &[],
+        &tok,
+    )
+    .unwrap();
+    assert_eq!(from_json.kind, Kind::Image);
     let noop = make("gflow-noop", "#!/bin/sh\necho '{}'\n");
     assert_eq!(
         run_gflow_artifact(
@@ -407,6 +444,15 @@ fn gflow_mime_sniff_and_dir_containment() {
     assert_eq!(
         sniff_gflow_mime(b"\x00\x00\x00\x18ftypmp42", true).unwrap(),
         "video/mp4"
+    );
+    assert_eq!(
+        sniff_gflow_mime(&[0x1A, 0x45, 0xDF, 0xA3, 0x00, 0x00], true).unwrap(),
+        "video/webm"
+    );
+    assert!(sniff_gflow_mime(b"hi", false).is_err());
+    assert_eq!(
+        sniff_gflow_mime(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a], true).unwrap(),
+        "image/png"
     );
     assert!(sniff_gflow_mime(b"not-media", false).is_err());
     let dir = std::env::temp_dir().join(format!("numera-gflow-cont-{}", uuid::Uuid::new_v4()));

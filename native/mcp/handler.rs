@@ -236,6 +236,7 @@ impl ServerHandler for Handler {
                 Err(error) => value["preview_error"] = json!(error),
             }
         }
+        crate::files::output::clean_mcp_paths(&mut value);
         content.insert(0, ContentBlock::text(value.to_string()));
         let failed = failed
             || (matches!(

@@ -210,11 +210,10 @@ fn publish(
             return Err(error());
         }
     }
-    let clean_path = strip_windows_unc(target.to_str().ok_or_else(error)?);
     let mut output = json!({
         "output_id": output_id,
         "request_id": id,
-        "path": clean_path,
+        "path": target.to_str().ok_or_else(error)?,
     });
     for (key, value) in metadata.as_object().ok_or_else(error)? {
         output[key] = value.clone();
@@ -246,6 +245,32 @@ pub fn clean_output_record(mut output: Value) -> Value {
         output["path"] = json!(strip_windows_unc(&raw));
     }
     output
+}
+
+/// Strips Windows extended-length verbatim prefixes (`\\?\` / `\\?\UNC\`) on MCP JSON responses
+/// without mutating canonical journal paths stored on disk.
+pub fn clean_mcp_paths(value: &mut Value) {
+    if let Some(raw) = value.get("path").and_then(Value::as_str).map(str::to_owned) {
+        value["path"] = json!(strip_windows_unc(&raw));
+    }
+    if let Some(outputs) = value.get_mut("outputs").and_then(Value::as_array_mut) {
+        for item in outputs.iter_mut() {
+            if let Some(raw) = item.get("path").and_then(Value::as_str).map(str::to_owned) {
+                item["path"] = json!(strip_windows_unc(&raw));
+            }
+        }
+    }
+    if let Some(jobs) = value.get_mut("jobs").and_then(Value::as_array_mut) {
+        for job in jobs.iter_mut() {
+            if let Some(outputs) = job.get_mut("outputs").and_then(Value::as_array_mut) {
+                for item in outputs.iter_mut() {
+                    if let Some(raw) = item.get("path").and_then(Value::as_str).map(str::to_owned) {
+                        item["path"] = json!(strip_windows_unc(&raw));
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn same_physical_path(left: &Path, right: &Path) -> bool {
@@ -472,6 +497,32 @@ mod v24_path_tests {
         assert_eq!(rec["path"].as_str(), Some(r"G:\out\x.png"));
         let unchanged = clean_output_record(json!({"output_id": "2"}));
         assert!(unchanged.get("path").is_none());
+
+        let mut single = json!({"path": r"\\?\G:\out\a.png"});
+        clean_mcp_paths(&mut single);
+        assert_eq!(single["path"], r"G:\out\a.png");
+
+        let mut with_outputs = json!({
+            "outputs": [
+                {"path": r"\\?\G:\out\b.png"},
+                {"path": r"\\?\UNC\srv\sh\c.png"},
+                {"output_id": "no-path"}
+            ]
+        });
+        clean_mcp_paths(&mut with_outputs);
+        assert_eq!(with_outputs["outputs"][0]["path"], r"G:\out\b.png");
+        assert_eq!(with_outputs["outputs"][1]["path"], r"\\srv\sh\c.png");
+        assert!(with_outputs["outputs"][2].get("path").is_none());
+
+        let mut with_jobs = json!({
+            "jobs": [
+                {"outputs": [{"path": r"\\?\G:\out\d.png"}]},
+                {"status": "failed"}
+            ]
+        });
+        clean_mcp_paths(&mut with_jobs);
+        assert_eq!(with_jobs["jobs"][0]["outputs"][0]["path"], r"G:\out\d.png");
+        assert_eq!(with_jobs["jobs"][1]["status"], "failed");
     }
 
     #[test]

@@ -428,5 +428,77 @@ mod tests {
         assert_eq!(alt[0].id, "flux-dev");
         assert_eq!(alt[1].id, "kling-v2");
         assert_eq!(alt[1].display_name, "Kling");
+
+        let meta = parse_model_list(&json!({
+            "data": [
+                {"id": "m-vid", "output_modalities": ["video"]},
+                {"id": "m-aud", "output_modalities": ["audio"]},
+                {"id": "m-3d", "output_modalities": ["3d"]},
+                {"id": "m-img", "output_modalities": ["image"]},
+                {"id": "m-txt", "output_modalities": ["text"]},
+                {"id": "m-empty-mod", "output_modalities": []},
+                {"id": "m-lro", "supportedGenerationMethods": ["predictLongRunning"]},
+                {"id": "m-pred", "supportedGenerationMethods": ["predict"]},
+                {"id": "m-gen", "supportedGenerationMethods": ["generateContent"]}
+            ]
+        }));
+        let by_id = |id: &str| meta.iter().find(|m| m.id == id).unwrap().modality;
+        assert_eq!(by_id("m-vid"), "video");
+        assert_eq!(by_id("m-aud"), "audio");
+        assert_eq!(by_id("m-3d"), "3d");
+        assert_eq!(by_id("m-img"), "image");
+        assert_eq!(by_id("m-txt"), "other");
+        assert_eq!(by_id("m-lro"), "video");
+        assert_eq!(by_id("m-pred"), "image");
+        assert_eq!(by_id("m-gen"), "other");
+        assert_eq!(by_id("m-empty-mod"), "other");
+    }
+
+    #[tokio::test]
+    async fn fetch_models_page_paginates_and_detects_repeated_cursor() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let responses = [
+                r#"{"data":[{"id":"flux-1"}],"next_cursor":"c1"}"#,
+                r#"{"data":[{"id":"flux-2"}],"next_cursor":"c1"}"#,
+            ];
+            for body in responses {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        let conn = crate::compat::value::Value::from_serde(&json!({
+            "adapter": "openai-images",
+            "baseUrl": format!("http://{addr}/v1"),
+            "auth": { "type": "none" },
+            "timeoutMs": 5000
+        }))
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("numera-imp-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rt = crate::runtime_paths::RuntimePaths::new(&dir).unwrap();
+        let pin = crate::config::snapshot_credentials(
+            &conn,
+            &std::collections::HashMap::<String, String>::new(),
+            &rt,
+        )
+        .await
+        .unwrap();
+        let tok = CancellationToken::new();
+        let page = fetch_models_page(&pin, &tok).await.unwrap();
+        assert_eq!(page.pages_fetched, 2);
+        assert!(page.truncated);
+        assert!(page.models.iter().any(|m| m.id == "flux-1"));
+        assert!(page.models.iter().any(|m| m.id == "flux-2"));
+        srv.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
