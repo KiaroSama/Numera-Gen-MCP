@@ -100,6 +100,16 @@ pub fn propose_mode(args: &Value, row: Option<&Model>) -> Result<String> {
     if args["parameters"]["firstFrameMediaId"].is_string() {
         input = "image";
     }
+    if let Some(row) = row
+        && row.engine == "replicate"
+        && row.modes.len() == 1
+        && row.modes[0].ends_with(&format!("-to-{output}"))
+        && refs
+            .iter()
+            .any(|r| r["kind"].as_str() == row.modes[0].split_once("-to-").map(|m| m.0))
+    {
+        return Ok(row.modes[0].clone());
+    }
     let mode = format!("{input}-to-{output}");
     if !crate::config::media::MODES.contains(&mode.as_str()) {
         return Err(invalid(
@@ -175,7 +185,11 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
     {
         warnings.push("Enable this model on the connection before submitting.");
     }
-    let params = &args["parameters"];
+    let supplied = args.get("parameters").cloned().unwrap_or_else(|| json!({}));
+    let params = &match (conn, selected) {
+        (Some(c), Some(id)) => crate::services::media_request::merge_parameters(c, id, &supplied)?,
+        _ => supplied,
+    };
     if let Some(m) = row
         && let Err(error) = check_dimensions(m, params)
     {
@@ -234,6 +248,7 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
     } else {
         roles(&mode)
     };
+    let cost = selected.map(|id| super::usage::estimate_cost(row, id, params));
     let estimate = row.and_then(|m| {
         params["resolution"]
             .as_str()
@@ -243,6 +258,8 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
     Ok(
         json!({"mode":mode,"provider":provider,"connection":connected.as_ref().map(|(id,_)|id),"model":selected,
         "route":row.map(Model::info),"required_roles":reference_roles,"suggestions":suggested,"fal_endpoint":fal_choice,
+        "estimated_cost_usd":cost.as_ref().and_then(|v|v.estimated_usd),
+        "cost_source":cost.as_ref().map(|v|&v.source),"cost_breakdown":cost.as_ref().map(|v|&v.breakdown),
         "warnings":warnings,"estimated_unit_usd":estimate,"checked":catalog::CHECKED,
         "documentation":provider.and_then(|p|catalog.provider(p).ok()).map(|p|&p.docs),
         "cost_confirmed":false,"submitted":false,"reference_count":refs}),
@@ -303,9 +320,10 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
             ));
         }
     }
-    if let Some(value) = params
-        .get("duration")
-        .or_else(|| params.get("duration_seconds"))
+    if row.engine != "replicate"
+        && let Some(value) = params
+            .get("duration")
+            .or_else(|| params.get("duration_seconds"))
     {
         let number = value
             .as_u64()
@@ -738,6 +756,14 @@ mod tests {
         let rev = crate::config::managed::change(&tmp, &change, None, None).unwrap();
         crate::config::managed::change(&tmp, &change, rev["revision"].as_str(), None).unwrap();
         let cfg = crate::config::load_config(&[], &std::collections::HashMap::new(), &tmp).unwrap();
+        let plan_venue = plan(
+            &cfg,
+            &json!({"provider":"venice","model":"venice-sd35","parameters":{"variants":4}}),
+        )
+        .unwrap();
+        assert_eq!(plan_venue["estimated_cost_usd"], json!(0.04));
+        let unscoped = plan(&cfg, &json!({"model":"venice-sd35"})).unwrap();
+        assert!(unscoped["estimated_cost_usd"].is_null());
         // Provider mismatch
         assert!(plan(&cfg, &json!({"connection":"oa","provider":"google"})).is_err());
         // Valid plan with warnings: refs on text-to-image

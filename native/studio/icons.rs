@@ -352,10 +352,6 @@ fn has_theme_pair(cid: &str) -> bool {
     matches!(cid, "luma" | "runway" | "midjourney")
 }
 
-pub fn infer_provider_id(provider: &str, adapter: &str, _model: &str) -> String {
-    brand::resolve_serving_provider(provider, adapter, "", "")
-}
-
 /// Map any provider ID or alias to its canonical icon key; unknown IDs fall back to `"generic"`.
 pub fn canonical_id(id: &str) -> &'static str {
     brand::known_provider_id(id).unwrap_or("generic")

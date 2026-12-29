@@ -245,6 +245,10 @@ fn normalize_fal_integers(
 }
 
 pub fn effective_parameters(connection: &Value, model: &str, request: &Request) -> Result<Json> {
+    merge_parameters(connection, model, &request.parameters)
+}
+
+pub(crate) fn merge_parameters(connection: &Value, model: &str, supplied: &Json) -> Result<Json> {
     let mut parameters = serde_json::Map::new();
     let fal_contract = connection["modelOverrides"]
         .get(model)
@@ -272,8 +276,7 @@ pub fn effective_parameters(connection: &Value, model: &str, request: &Request) 
         parameters.extend(defaults.clone());
     }
     parameters.extend(
-        request
-            .parameters
+        supplied
             .as_object()
             .ok_or_else(|| invalid("Native media parameters must be an object."))?
             .clone(),

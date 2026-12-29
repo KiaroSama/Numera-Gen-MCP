@@ -214,6 +214,7 @@ pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> C
     let count = params["n"]
         .as_u64()
         .or_else(|| params["num_images"].as_u64())
+        .or_else(|| params["number_of_images"].as_u64())
         .or_else(|| params["variants"].as_u64())
         .or_else(|| params["batchSize"].as_u64())
         .or_else(|| params["n_samples"].as_u64())
@@ -321,6 +322,7 @@ pub fn resolve_actual_cost(
     }
 }
 
+/// Search-only helper for discovery. Billing and capabilities require the serving provider.
 pub fn lookup_catalog_model(model_id: &str) -> Option<&'static Model> {
     catalog::get().ok()?.find_any(model_id)
 }

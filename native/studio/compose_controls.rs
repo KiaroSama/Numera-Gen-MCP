@@ -97,6 +97,17 @@ fn lang_select(name: &str, shown: &str) -> Html {
 pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
     let name = format!("p.{key}");
     let shown = q.get(&name);
+    if let Some(m) = model.filter(|m| m.engine == "replicate")
+        && let Some(values) = m.limits["parameters"][key]["values"].as_array()
+    {
+        let vals = values.iter().map(value_text).collect::<Vec<_>>();
+        return preset_select(
+            &name,
+            &shell::label(key),
+            shown,
+            &vals.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+    }
     if key == "voice" {
         if let Some(m) = model {
             if let Some(arr) = m.limits["voices"].as_array().filter(|a| !a.is_empty()) {
@@ -129,7 +140,7 @@ pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
     if key == "language_code" || key == "language" {
         return lang_select(&name, shown);
     }
-    if key == "speed" {
+    if key == "speed" && model.is_none_or(|m| m.engine != "replicate") {
         let is_qwen = model.is_some_and(|m| m.engine == "qwen-speech");
         let (min_s, max_s, lbl) = if is_qwen {
             ("0.5", "2", "Speed (0.5x–2.0x)")
@@ -162,7 +173,7 @@ pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
             }
         };
     }
-    if key == "sample_rate" {
+    if key == "sample_rate" && model.is_none_or(|m| m.engine != "replicate") {
         return preset_select(
             &name,
             "Sample rate (Hz)",
@@ -335,6 +346,8 @@ pub(super) fn setting(model: Option<&Model>, key: &str, q: &Form) -> Html {
                     option value="true" selected[shown == "true"] { "On" }
                     option value="false" selected[shown == "false"] { "Off" }
                 }
+            } @else if spec.is_some_and(|v| v["type"]=="number") {
+                input type="number" step="any" name=(name) min=[min] max=[max] value=(shown) placeholder="Default";
             } @else if number {
                 input type="number" step="1" name=(name) min=[min] max=[max] value=(shown) placeholder="Default";
             } @else {
@@ -403,7 +416,11 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
         .map(|s| (*s).to_owned())
         .collect();
     let ratios: Vec<String> = model
-        .and_then(|m| m.limits["aspect_ratios"].as_array())
+        .and_then(|m| {
+            m.limits["parameters"]["aspect_ratio"]["values"]
+                .as_array()
+                .or_else(|| m.limits["aspect_ratios"].as_array())
+        })
         .filter(|a| !a.is_empty())
         .map(|a| a.iter().map(value_text).collect())
         .unwrap_or(default_ratios);
@@ -424,8 +441,9 @@ pub(super) fn full_controls(model: Option<&Model>, active_tab: &str, q: &Form) -
     .collect();
     let sizes: Vec<String> = model
         .and_then(|m| {
-            m.limits["sizes"]
+            m.limits["parameters"]["size"]["values"]
                 .as_array()
+                .or_else(|| m.limits["sizes"].as_array())
                 .filter(|a| !a.is_empty())
                 .or_else(|| m.limits["resolutions"].as_array().filter(|a| !a.is_empty()))
         })

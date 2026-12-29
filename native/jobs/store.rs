@@ -426,7 +426,10 @@ impl Store {
             .to_owned();
         if cost.is_none() && !model.is_empty() {
             let est = crate::router::usage::estimate_cost(
-                crate::router::usage::lookup_catalog_model(&model),
+                crate::router::usage::lookup_catalog_model_for(
+                    v["provider"].as_str().unwrap_or(""),
+                    &model,
+                ),
                 &model,
                 &serde_json::json!({}),
             );
@@ -594,7 +597,10 @@ impl Store {
                         && let Some(m) = out["model"].as_str()
                     {
                         let est = crate::router::usage::estimate_cost(
-                            crate::router::usage::lookup_catalog_model(m),
+                            crate::router::usage::lookup_catalog_model_for(
+                                out["provider"].as_str().unwrap_or(""),
+                                m,
+                            ),
                             m,
                             &serde_json::json!({}),
                         );

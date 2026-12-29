@@ -276,7 +276,10 @@ pub async fn finalize(
             .or_else(|| receipt.value["upstream_model"].as_str())
             .unwrap_or("");
         let usage_serde = receipt.value.get("usage").and_then(|u| u.to_serde().ok());
-        let model_ref = crate::router::usage::lookup_catalog_model(model_id);
+        let model_ref = crate::router::usage::lookup_catalog_model_for(
+            receipt.value["provider"].as_str().unwrap_or(""),
+            model_id,
+        );
         let cost = crate::router::usage::resolve_actual_cost(
             usage_serde.as_ref(),
             model_ref,
