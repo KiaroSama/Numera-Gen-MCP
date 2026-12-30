@@ -171,19 +171,24 @@ export function GenerationStage({
   onCancel,
 }: GenerationStageProps) {
   const phase = event?.phase ?? "submitting";
-  const terminal = ["completed", "failed", "cancelled", "outcome_unknown"].includes(phase);
-  const previewSrc = event?.preview_asset_id
-    ? apiUrl(`api/previews/${event.preview_asset_id}`)
+  const terminal = ["completed", "partial", "failed", "cancelled", "outcome_unknown"].includes(phase);
+  const previewSrc = !terminal && event?.is_real_preview && event.preview_asset_id
+    ? apiUrl(`api/previews/${encodeURIComponent(event.preview_asset_id)}`)
     : null;
   const pct =
-    event?.progress?.total && event.progress.total > 0
-      ? Math.min(100, Math.round((event.progress.current / event.progress.total) * 100))
+    event?.progress?.total &&
+    Number.isFinite(event.progress.total) &&
+    event.progress.total > 0 &&
+    Number.isFinite(event.progress.current) &&
+    event.progress.current >= 0 &&
+    event.progress.current <= event.progress.total
+      ? Math.round((event.progress.current / event.progress.total) * 100)
       : null;
 
   return (
     <div className="studio-card overflow-hidden" data-generation-kind={modality}>
       <div className="relative flex min-h-[240px] flex-col items-center justify-center overflow-hidden bg-[#0c1018] p-5 text-white">
-        {finalMediaUrl && phase === "completed" ? (
+        {finalMediaUrl && (phase === "completed" || phase === "partial") ? (
           modality === "image" ? (
             <img
               src={finalMediaUrl}
@@ -213,7 +218,15 @@ export function GenerationStage({
             />
           ) : event?.preview_mime?.startsWith("audio/") ? (
             <audio src={previewSrc} controls preload="metadata" className="w-full max-w-md" />
-          ) : null
+          ) : event?.preview_mime?.startsWith("video/") ? (
+            <video src={previewSrc} controls preload="metadata" className="max-h-[420px] w-full" />
+          ) : event?.preview_mime === "model/gltf-binary" ? (
+            <div className="w-full"><GlbViewer src={previewSrc} height={320} /></div>
+          ) : (
+            <p className="text-sm">Preview format unavailable.</p>
+          )
+        ) : terminal ? (
+          <p className="text-sm text-white/80">{PHASE_LABEL[phase] ?? phase}</p>
         ) : modality === "image" ? (
           <div className="gen-sweep gen-mosaic absolute inset-0 flex items-center justify-center">
             <Sparkles size={32} className="text-sky-300/80" />
@@ -255,10 +268,10 @@ export function GenerationStage({
             {stale && <AlertTriangle size={15} className="text-[var(--warn)]" />}
             <span>{PHASE_LABEL[phase] ?? phase}</span>
             <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-              {event?.is_real_preview
-                ? "Live provider preview"
-                : terminal
-                  ? "Final state"
+              {terminal
+                ? "Final state"
+                : previewSrc
+                  ? "Live provider preview"
                   : "Decorative animation"}
             </span>
           </div>
