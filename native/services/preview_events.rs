@@ -165,7 +165,7 @@ pub fn validate_phase(phase: &str) -> &'static str {
 pub fn is_terminal_phase(phase: &str) -> bool {
     matches!(
         phase,
-        "completed" | "failed" | "cancelled" | "outcome_unknown"
+        "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
     )
 }
 
@@ -659,6 +659,7 @@ mod tests {
         let mut bad_payload = Vec::from([0, 0, 0, 1, 0, 0, 0, 2]);
         bad_payload.extend_from_slice(b"RIFF\x00\x00\x00\x00WAVE");
         assert!(parse_comfy_binary_preview(&bad_payload).is_none());
+        assert!(is_terminal_phase("partial"));
         assert!(is_terminal_phase("failed"));
         assert!(is_terminal_phase("cancelled"));
         assert!(is_terminal_phase("outcome_unknown"));
