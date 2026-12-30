@@ -16,7 +16,9 @@ export function LibraryView() {
   const [appliedQuery, setAppliedQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const requestKey = JSON.stringify([kind, appliedQuery, offset, refresh]);
+  const [settledKey, setSettledKey] = useState("");
+  const loading = settledKey !== requestKey;
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LibraryItem | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
@@ -31,27 +33,34 @@ export function LibraryView() {
     if (appliedQuery) {
       qs.set("q", appliedQuery);
     }
-    setLoading(true);
-    setError(null);
     apiGet<{ items: Array<LibraryItem>; total: number }>(`api/library?${qs.toString()}`)
       .then((res) => {
-        if (!active) return;
+        if (!active) {
+          return;
+        }
+        setError(null);
         setItems(res.items);
         setTotal(res.total);
         if (offset >= res.total && offset > 0) {
           setOffset(Math.max(0, Math.floor((res.total - 1) / 60) * 60));
         }
       })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load library.");
+      .catch((error_: unknown) => {
+        if (active) {
+          setItems([]);
+          setTotal(0);
+          setError(error_ instanceof Error ? error_.message : "Could not load library.");
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setSettledKey(requestKey);
+        }
       });
     return () => {
       active = false;
     };
-  }, [kind, appliedQuery, offset, refresh]);
+  }, [kind, appliedQuery, offset, requestKey]);
 
   const load = () => {
     setOffset(0);
@@ -84,7 +93,10 @@ export function LibraryView() {
             <button
               key={k}
               type="button"
-              onClick={() => { setKind(k); setOffset(0); }}
+              onClick={() => {
+                setKind(k);
+                setOffset(0);
+              }}
               className={`btn !px-3 !py-1.5 !text-xs ${kind === k ? "btn-primary" : ""}`}
             >
               {k === "all" ? `All (${total})` : k.toUpperCase()}
@@ -114,9 +126,14 @@ export function LibraryView() {
         </div>
       )}
 
-      {error && <div role="alert" className="text-xs text-[var(--danger)]">{error}</div>}
       {loading ? (
-        <div role="status" className="studio-card p-6 text-sm">Loading outputs…</div>
+        <div role="status" className="studio-card p-6 text-sm">
+          Loading outputs…
+        </div>
+      ) : error ? (
+        <div role="alert" className="text-xs text-[var(--bad)]">
+          {error}
+        </div>
       ) : items.length === 0 ? (
         <div className="studio-card py-14 text-center text-sm text-[var(--fg-soft)]">
           No saved outputs match this filter.
@@ -180,12 +197,26 @@ export function LibraryView() {
       )}
 
       {!loading && total > 0 && (
-        <div className="flex items-center justify-between gap-2">
-          <button type="button" className="btn" disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - 60))}>Previous</button>
-          <span className="text-xs">{offset + 1}–{Math.min(offset + 60, total)} of {total}</span>
-          <button type="button" className="btn" disabled={offset + 60 >= total}
-            onClick={() => setOffset(offset + 60)}>Next</button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            className="btn"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - 60))}
+          >
+            Previous
+          </button>
+          <span className="text-xs">
+            {offset + 1}–{Math.min(offset + 60, total)} of {total}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={offset + 60 >= total}
+            onClick={() => setOffset(offset + 60)}
+          >
+            Next
+          </button>
         </div>
       )}
 
