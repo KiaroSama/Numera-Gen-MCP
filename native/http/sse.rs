@@ -184,6 +184,18 @@ fn frame(text: &str, filtering: bool) -> Result<Option<Event>> {
             "Image stream ended with an error; no resubmission made.",
         ));
     }
+    // Publish genuine OpenAI partial images before discarding non-final frames.
+    // The task-local preview sink is absent for callers without a Studio subscription.
+    if filtering
+        && matches!(
+            kind.as_str(),
+            "image_generation.partial_image" | "response.image_generation_call.partial_image"
+        )
+        && let Some((_, bytes)) =
+            crate::services::preview_events::parse_openai_partial_image_sse(&data)
+    {
+        crate::services::preview_events::emit_active_partial_image(bytes, "Provider partial image.");
+    }
     if filtering
         && matches!(
             kind.as_str(),
