@@ -294,24 +294,28 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           if (ev.phase === "completed" || ev.phase === "partial") {
             void apiGet<{ job: { outputs?: ActiveJob["outputs"] } }>(
               `api/jobs/${encodeURIComponent(requestId)}`,
-            ).then((detail) => {
-              const outputs = (detail.job.outputs ?? []).filter((item) => item.output_id);
-              if (streams.has(requestId)) {
-                setActiveJobs((prev) =>
-                  prev.map((j) => (j.requestId === requestId ? { ...j, outputs } : j)),
-                );
-              }
-            }).catch(() => {
-              if (streams.has(requestId)) {
-                setActiveJobs((prev) =>
-                  prev.map((j) => (j.requestId === requestId ? { ...j, stale: true } : j)),
-                );
-              }
-            });
+            )
+              .then((detail) => {
+                const outputs = (detail.job.outputs ?? []).filter((item) => item.output_id);
+                if (streams.has(requestId)) {
+                  setActiveJobs((prev) =>
+                    prev.map((j) => (j.requestId === requestId ? { ...j, outputs } : j)),
+                  );
+                }
+              })
+              .catch(() => {
+                if (streams.has(requestId)) {
+                  setActiveJobs((prev) =>
+                    prev.map((j) => (j.requestId === requestId ? { ...j, stale: true } : j)),
+                  );
+                }
+              });
           }
         },
         (stale) => {
-          setActiveJobs((prev) => prev.map((j) => (j.requestId === requestId ? { ...j, stale } : j)));
+          setActiveJobs((prev) =>
+            prev.map((j) => (j.requestId === requestId ? { ...j, stale } : j)),
+          );
         },
       );
       streams.set(requestId, stop);

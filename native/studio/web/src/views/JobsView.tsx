@@ -44,16 +44,18 @@ export function JobsView() {
     <div className="space-y-4">
       <div className="studio-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex flex-wrap gap-1.5">
-          {["all", "running", "completed", "partial", "failed", "cancelled", "outcome_unknown"].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`btn !px-3 !py-1.5 !text-xs ${statusFilter === st ? "btn-primary" : ""}`}
-            >
-              {st.replace("_", " ")}
-            </button>
-          ))}
+          {["all", "running", "completed", "partial", "failed", "cancelled", "outcome_unknown"].map(
+            (st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`btn !px-3 !py-1.5 !text-xs ${statusFilter === st ? "btn-primary" : ""}`}
+              >
+                {st.replace("_", " ")}
+              </button>
+            ),
+          )}
         </div>
         <button type="button" className="btn !py-1.5 !text-xs" onClick={() => void load()}>
           <RefreshCw size={13} /> Refresh

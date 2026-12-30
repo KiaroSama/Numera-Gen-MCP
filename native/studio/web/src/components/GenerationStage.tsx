@@ -171,10 +171,13 @@ export function GenerationStage({
   onCancel,
 }: GenerationStageProps) {
   const phase = event?.phase ?? "submitting";
-  const terminal = ["completed", "partial", "failed", "cancelled", "outcome_unknown"].includes(phase);
-  const previewSrc = !terminal && event?.is_real_preview && event.preview_asset_id
-    ? apiUrl(`api/previews/${encodeURIComponent(event.preview_asset_id)}`)
-    : null;
+  const terminal = ["completed", "partial", "failed", "cancelled", "outcome_unknown"].includes(
+    phase,
+  );
+  const previewSrc =
+    !terminal && event?.is_real_preview && event.preview_asset_id
+      ? apiUrl(`api/previews/${encodeURIComponent(event.preview_asset_id)}`)
+      : null;
   const pct =
     event?.progress?.total &&
     Number.isFinite(event.progress.total) &&
@@ -221,7 +224,9 @@ export function GenerationStage({
           ) : event?.preview_mime?.startsWith("video/") ? (
             <video src={previewSrc} controls preload="metadata" className="max-h-[420px] w-full" />
           ) : event?.preview_mime === "model/gltf-binary" ? (
-            <div className="w-full"><GlbViewer src={previewSrc} height={320} /></div>
+            <div className="w-full">
+              <GlbViewer src={previewSrc} height={320} />
+            </div>
           ) : (
             <p className="text-sm">Preview format unavailable.</p>
           )
