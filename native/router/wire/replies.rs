@@ -341,6 +341,39 @@ pub(super) fn parse(
 ) -> Result<Outcome> {
     let engine = row.engine.as_str();
     let kind = output(row)?;
+    if engine == "openai-image"
+        && response
+            .mime
+            .to_ascii_lowercase()
+            .starts_with("text/event-stream")
+    {
+        let normalized = crate::adapters::normalize::response_with_limit(
+            &crate::compat::value::json!({"adapter":"openai-images"}),
+            response.bytes,
+            &response.mime,
+            limit,
+        )?;
+        let artifacts = normalized
+            .images
+            .into_iter()
+            .map(|item| {
+                if item.error.is_some() {
+                    return Err(unexpected());
+                }
+                if let Some(data) = item.bytes {
+                    return bytes(Kind::Image, &data);
+                }
+                if let Some(data) = item.base64 {
+                    return encoded(Kind::Image, data.checked_str()?);
+                }
+                if let Some(url) = item.url {
+                    return artifact(Kind::Image, url.checked_str()?);
+                }
+                Err(unexpected())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(Outcome::Complete(artifacts));
+    }
     if response.bytes.starts_with(b"PK\x03\x04") && matches!(engine, "novel-image" | "novel-tool") {
         return Ok(Outcome::Complete(archive(&response.bytes, limit)?));
     }

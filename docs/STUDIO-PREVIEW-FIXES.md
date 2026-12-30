@@ -1,30 +1,98 @@
-# Studio live preview follow-up — implementation and verification
+# Studio live preview fixes and verification
 
-Audit base: f73d06703ec3b5a8e966d4cebc48a3eb1f0d42ed. PR #54 was merged. The Next.js App Router workspace now exists at native/studio/web; Rust remains the authoritative backend. Do not revert to a Rust-only frontend or make a second frontend.
+Follow-up PR: [#55](https://github.com/KiaroSama/Numera-Gen-MCP/pull/55), branch
+`fix/studio-live-preview-lifecycle`, based on `f73d06703ec3b5a8e966d4cebc48a3eb1f0d42ed`.
+PR #54 is already merged. The frontend remains the existing Next.js App Router, React and strict
+TypeScript workspace at `native/studio/web`; Rust owns provider submission, credentials and jobs.
+Pure Rust, a single executable and a Node-free runtime are not mandatory architectural constraints.
 
-## Changes in this follow-up
-- Keep real event sequence separate from persisted status; check request identity; avoid repeated SSE EOF reconnects, use bounded read-only polling fallback.
-- Preserve non-terminal provider status; do not invent completed or cancelled states. Treat partial as a result state consistent with existing job service; support manual recovery where needed.
-- Unsubscribe on Create unmount/eviction; render all receipt outputs for completed/partial jobs, not just the first; handle video/GLB preview assets and terminal placeholder states.
-- Forward recognized OpenAI partial-image SSE frames into the existing task-local preview sink before final-only filtering. This does NOT enable streaming for endpoints that do not request it.
-- Build and runtime verification of these changes remain required.
+The first version of this PR fixed only a subset of the known problems. The follow-up implements
+the outstanding code paths below instead of leaving implementation instructions as the deliverable.
+Source implementation and execution evidence are separate: a source change is not proof of a
+successful hosted qualification or a paid provider run.
 
-## Mandatory remaining work
-1. Review and fix the actual diff first, run rustfmt and oxfmt; add regression tests for SSE chunk forwarding under with_active_preview, sequence gaps, wrong request ID, bounded SSE EOF, restart and stale feed, terminal-vs-stale status, simultaneous cancel/completion, partial recovery, multiple output IDs and navigation/unmount. Check the final output MIME contract (mime_type vs mime) and use per-output modality if mixed.
-2. Durable submission: native/studio/api_create.rs currently spawns the paid operation before a durable receipt is necessarily visible. Refactor using existing durable admission/lifecycle machinery so accepted submission returns only after persisted intent. Never double-submit, replay paid POST, auto-retry ambiguous outcomes, or treat local cancellation as provider confirmation. Make batch approval atomic for ticket validation, explicitly report partial admission and preserve successfully admitted IDs. Provide accurate retry/error UI.
-3. Real previews: audit every route in docs/testing/provider-preview-coverage.json. Current manifest declares 1669 routes (17 real_media, 165 real_progress, 679 status_only, 808 unknown); this is a classification, not proof of runtime support. Its pinned_revision is the Numera release and fixture_path may point only at generic parser tests. Require exact upstream commit/version, endpoint docs, per-mode fixture and end-to-end runtime wiring before claiming real_media or real_progress. Downgrade unverified routes. Do not interpret fal queue positions/logs as percent or frames.
-4. OpenAI: native/http/sse.rs previously discarded partials; this PR forwards recognized events. Verify official OpenAI example https://github.com/openai/openai-imagegen-demo and https://platform.openai.com/docs/guides/image-generation. Implement explicit capability-gated stream/partial_images negotiation in existing adapter for supported generation/edit/Responses routes, preserve final result parser, billing and cancellation; include fixture tests. Check task-local context is preserved across spawned workers.
-5. ComfyUI: native/services/comfy.rs currently emits history polling phases only. Integrate official https://github.com/Comfy-Org/ComfyUI and https://github.com/Comfy-Org/ComfyUI_frontend documented WebSocket events; bind prompt/client ID and binary image previews, use genuine step counters. No mixing jobs; history finalization remains authoritative. Audit fal https://github.com/fal-ai/fal-js, Replicate https://github.com/replicate/replicate-javascript, Google https://github.com/googleapis/js-genai, ElevenLabs https://github.com/elevenlabs/elevenlabs-js, Meshy https://docs.meshy.ai/, Tripo https://platform.tripo3d.ai/docs, and all remaining sources listed in docs/STUDIO-GENERATION-PREVIEWS.md. Only use provider-native previews if supported. No unofficial endpoints.
-6. UI: directly integrate license-compatible reference components from the original specification. Image: GPU pixel/grain reveal (https://github.com/Jakubantalik/img-fx), partial crossfade; video: cinematic transition (https://github.com/fal-ai-community/video-generator-demo, https://github.com/vmyazin/scene-assembly); audio: actual waveform/seek and supported chunk streaming (https://github.com/elevenlabs/ui, https://github.com/katspaugh/wavesurfer.js); 3D: replace Canvas2D waiting particles with lazy GPU Three.js/React Three Fiber shader (https://github.com/mrdoob/three.js, https://github.com/pmndrs/react-three-fiber, https://github.com/chrismaldona2/tsl-morphing-particles), preserve fallback. Use original spec for all additional references; verify URL and SPDX before reuse, pin dependencies and notices. Add media loading/error recovery and accessible download, reduced motion and theme. Do not show animated waiting placeholders in terminal state.
-7. Restore active jobs on refresh/navigation from read-only Rust store. Share renderer between Create, Jobs and Library; avoid keeping unbounded feeds or subscriptions. Use a verified durable snapshot on reconnect and reconcile terminal races; provide manual refresh for unknown/partial outcomes. Consider genuine streaming SSE versus bounded responses; preserve fallback and offline operation.
-8. Harden PreviewHub: bound number of feeds globally, expire job metadata, validate asset ownership and MIME/size/dimensions, avoid expired asset references in replay; handle concurrent terminal transitions without overwriting durable state. No signed URLs or secrets in preview payloads. Harden GLB: block external URI resources, bounded parsing, texture disposal, abort loader/cleanup including late completion, fix centering and wireframe state, reduced-motion and offscreen render suspension. Harden audio: resume context on user play, stop RAF on pause/hidden, cleanup on source changes and decode errors. Keep timestamped INFO/WARNING/ERROR/DEBUG logs without sensitive data.
-9. Test and ship: in native/studio/web add actual unit tests and Playwright scripts/dependencies with frozen pnpm lockfile. Run pnpm install --frozen-lockfile; pnpm fmt; pnpm fmt:check; pnpm typecheck; pnpm lint; pnpm test; pnpm build; pnpm pack:verify; pnpm test:e2e. Run cargo fmt --all; cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; cargo build --release --bin Numera-Gen. Verify actual Rust-served Next static export with live Rust APIs and production CSP. Static export is acceptable if fully functional; server-side Next.js is also permitted if justified. Preserve existing CI floors and Windows/Linux x64/ARM64 packaging. Use mocked providers only in tests; no paid requests.
-10. Update original architecture document, coverage manifest, implementation status, license notices and screenshots. Do not mark PR ready until tests pass and remaining behavior is implemented. Commit to the existing follow-up branch, not a duplicate PR.
+## Implemented behavior
 
-## Evidence links
-- https://github.com/KiaroSama/Numera-Gen-MCP/pull/54
-- https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/docs/STUDIO-GENERATION-PREVIEWS.md
-- https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/docs/testing/provider-preview-coverage.json
-- https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/native/studio/web/src/components/GenerationStage.tsx
-- https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/native/http/sse.rs
-- https://github.com/KiaroSama/Numera-Gen-MCP/blob/main/native/studio/api_create.rs
+| Area | Result | Primary source |
+| --- | --- | --- |
+| Durable admission | Studio waits for the existing submission transaction to persist an intent. A task-local acknowledgement adds no second reservation, POST or retry. Preflight failures return an error instead of a phantom accepted job. The approved configuration is pinned. | `native/services/admission.rs`, `native/studio/api_create_jobs.rs` |
+| Batch approval | Validate every ticket under one lock before consuming any. Report admitted request IDs and failures explicitly if execution admission partially succeeds. Duplicate submissions continue through existing durable request identity checks. | `native/studio/api_create.rs` |
+| Terminal states and cancellation | Completed, partial, failed, cancelled and unknown outcomes follow persisted receipts. Cancellation stops local waiting without claiming provider cancellation or a billing refund. Reconciliation holds the store lock while publishing to avoid stale observations winning a race. | `native/studio/api_jobs.rs` |
+| Events and reconnect | Sequence IDs belong to real events. Durable snapshots have no synthetic sequence. JSON reports cursor resets; bounded SSE includes a durable snapshot. EOF falls back to read-only polling. The client validates request identity, event shape, progress and MIME, aborts reads, times out stalled GETs and cleans up on navigation. | `native/services/preview_events.rs`, `native/studio/web/src/lib/api.ts` |
+| Bounded previews | Bound event history, total feeds, feed age, asset age and per-job/global bytes. Inspect actual media bytes and pixel limits; enforce ownership and matching MIME. Strip expired asset references from replay. Late provider updates cannot reopen a terminal feed; durable recovery can. | `native/services/preview_events.rs` |
+| OpenAI native previews | Negotiate documented raster streaming only for a verified direct destination/model/endpoint and an active Studio context. Generation, multipart edits and Responses use their respective event contracts. Incremental partial images never become final receipt outputs. Preserve explicit caller settings and background behavior. | `native/adapters/preview.rs`, `native/http/sse.rs`, `native/router/wire/transport.rs` |
+| ComfyUI native previews | Open a bounded read-only WebSocket before the single prompt submission. Match the session and prompt, validate real node step counters and PNG/JPEG binary frames, close on cancellation/terminal state/deadline, and keep history authoritative for final output. Unsupported upgrades retain history polling. | `native/services/comfy_preview.rs` |
+| Honest provider coverage | Schema 2 covers the full catalog and each mode. Only claims with exact source revisions, runtime wiring and fixtures retain support classification. Unknown models still get honest local status and decorative waiting effects. Queue position and provider logs never become percentages. | `docs/testing/provider-preview-coverage.json`, `docs/testing/PREVIEW-EVIDENCE.md` |
+| Job recovery and outputs | Restore recent active jobs with read-only store calls. Share job/media rendering across Create, Jobs and Library. Render every output using its own MIME, including partial results. Keep errors and manual receipt/provider refresh visible. Prevent duplicate clicks and do not replay an ambiguous paid submission. | `native/studio/web/src/components/JobPreview.tsx` |
+| Media lifecycle | Use original Three.js GPU waiting effects, reduced-motion/static fallback, hidden/offscreen suspension, final media download and preview-only retry. The bounded GLB loader rejects external resources, limits geometry/textures and disposes resources. Actual audio waveforms are decoded on user request and expose seek controls. | `native/studio/web/src/components/MediaPreview.tsx`, `GlbViewer.tsx`, `GpuPlaceholder.tsx` |
+| Build and browser gates | Pin pnpm, preserve a frozen lock, make the export reproducible and compare it with the committed archive without overwriting that archive first. Add unit and Chromium production-export tests. Native qualification also runs a separate browser smoke against its actual Rust binary and CSP. | `native/studio/web/package.json`, `.github/workflows/studio-client.yml`, `.github/workflows/ci.yml` |
+
+Local image-to-GIF remains available through the existing Library GIF Maker. It is a synchronous local
+conversion with its own result contract, so the generic provider-job planner routes that use case
+to GIF Maker before approval instead of promising a nonexistent persisted asynchronous job.
+
+## Regression evidence
+
+The added Rust fixtures exercise incremental SSE with one-byte chunks, named image-edit events,
+final/partial separation, exact capability gating, real local WebSocket upgrade and correlation,
+invalid media, feed bounds and eviction, terminal races, atomic batch validation and durable admission.
+The admission HTTP fixture holds the mock provider's final response while asserting that acceptance
+already has a stored receipt, and checks that reuse of the same request identity makes one POST.
+
+Frontend tests exercise identity and runtime schema validation, sequence recovery, terminal snapshots,
+bounded EOF fallback, stalled/aborted subscriptions, mixed output MIME, external-resource GLB rejection
+and bounded media reads. Browser fixtures serve the packed production export under the production
+script policy and use only synthetic local media and local API responses. They are not paid-provider
+or real-account tests. The separate native suite requires `NUMERA_STUDIO_BINARY`; absence is an error,
+not a skipped passing test.
+
+The follow-up was checked locally with the frozen pnpm install, TypeScript, Oxlint, Oxfmt,
+all 9 unit tests, the production Next build, a second deterministic archive verification,
+and all 6 Chromium browser tests. The browser cases include successful silent-WAV decoding
+and seeking, and a self-contained triangle GLB with working wireframe controls. Rust formatting
+and diff whitespace checks passed. Rust compilation, native tests, Clippy, coverage and the
+real-Rust browser smoke remain subject to hosted qualification of the final PR commit.
+
+## Verification commands
+
+In `native/studio/web`, run these existing package scripts with the pinned package manager:
+
+1. `pnpm install --frozen-lockfile`
+2. `pnpm run fmt:check`
+3. `pnpm run typecheck`
+4. `pnpm run lint`
+5. `pnpm run test`
+6. `pnpm run build:verify`
+7. `pnpm exec playwright install chromium`
+8. `pnpm run test:e2e`
+
+When intentionally updating frontend source, `pnpm run build` regenerates `native/studio/web_bundle.zip`;
+review and commit that archive with its sources, then run `build:verify` against a second clean export.
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE` may point to an installed Chromium for local tests. CI installs the
+browser version selected by the locked Playwright release.
+
+Native compilation and qualification follow the repository's existing hosted workflow. Dispatch
+`CI` / `ci.yml` on **this branch** with `operation=qualify`. The workflow retains all native targets,
+strict Clippy/format checks, full suite discovery, SDK execution and the unchanged coverage floors.
+Its Linux x64 job checks frontend parity and runs `test:e2e:native` with the just-built executable.
+It does not enable signing or publication on this branch.
+
+For an authenticated GitHub CLI, the exact dispatch is:
+
+`gh workflow run ci.yml --repo KiaroSama/Numera-Gen-MCP --ref fix/studio-live-preview-lifecycle --field operation=qualify`
+
+Use `gh pr checks 55 --repo KiaroSama/Numera-Gen-MCP` for automatic PR checks and inspect the
+manually dispatched qualification run separately. Confirm the run's source SHA matches the final PR
+head. An older successful run on `main` does not qualify these changes. Keep the PR in draft until
+the final required checks have actually passed.
+
+## Provider and deployment limits
+
+- Capability classification is conditional on the recorded endpoint, mode and transport. It does not
+  mean every account, gateway or remote provider was exercised. Unverified routes are `unknown`.
+- No paid provider requests are required for the regression suites. Do not add a paid replay to
+  repair a preview connection, response timeout, cancellation or incomplete final output.
+- The current Next static export is retained as a working deployment choice. No second frontend,
+  independent job store, browser provider credential or competing submission path is introduced.
+- See `docs/testing/PREVIEW-EVIDENCE.md` for pinned primary sources and
+  `docs/licenses/THIRD-PARTY-NOTICES.md` for dependency and original-effect attribution.

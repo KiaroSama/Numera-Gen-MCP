@@ -118,7 +118,7 @@ impl Session<'_> {
 pub async fn submit(
     input: &Input<'_>,
     pinned: &PinnedConnection,
-    operation: Operation,
+    mut operation: Operation,
     request_id: &str,
     max: usize,
     cancel: &CancellationToken,
@@ -129,6 +129,7 @@ pub async fn submit(
         cancel,
         max,
     };
+    negotiate_preview(input, pinned.value(), &mut operation);
     let mut headers = session.headers()?;
     if matches!(input.model.provider.as_str(), "higgsfield" | "uncensored") {
         headers.insert("Idempotency-Key".into(), request_id.to_owned());
@@ -158,4 +159,26 @@ pub async fn submit(
     )
     .await?;
     replies::parse(input.model, session.base()?, response, max)
+}
+
+pub(super) fn negotiate_preview(
+    input: &Input<'_>,
+    connection: &ConfigValue,
+    operation: &mut Operation,
+) {
+    if input.model.provider == "openai"
+        && input.model.engine == "openai-image"
+        && input.request.wait
+        && crate::services::preview_events::has_active_preview()
+        && crate::adapters::preview::supported(
+            connection,
+            &input.model.id,
+            &operation.path,
+            "",
+            operation.data["output_format"].as_str(),
+        )
+    {
+        operation.data["stream"] = json!(true);
+        operation.data["partial_images"] = json!(crate::adapters::preview::PARTIAL_IMAGES);
+    }
 }

@@ -170,7 +170,8 @@ impl Generation {
             }
             status.result.ok_or_else(NumeraError::runtime)?
         } else {
-            let built = built.ok_or_else(NumeraError::runtime)?;
+            let mut built = built.ok_or_else(NumeraError::runtime)?;
+            crate::adapters::preview::negotiate(input, &mut built);
             let max_bytes = config["files"]["maxAggregateBytes"]
                 .as_u64()
                 .unwrap_or(100 * 1024 * 1024) as usize;

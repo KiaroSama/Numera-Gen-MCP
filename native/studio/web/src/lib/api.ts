@@ -1,4 +1,11 @@
 import type { PreviewEvent } from "./types";
+import {
+  isRecord,
+  normalizeJobPhase,
+  parsePreviewEvent,
+  statusEvent,
+  TERMINAL_PHASES,
+} from "./preview-contract.ts";
 
 let csrfToken = "";
 
@@ -85,9 +92,11 @@ function parseJson<T>(text: string): T {
   return val as T;
 }
 
-export async function apiGet<T>(relPath: string): Promise<T> {
+export async function apiGet<T>(relPath: string, signal?: AbortSignal): Promise<T> {
   const resp = await fetch(apiUrl(relPath), {
     credentials: "same-origin",
+    cache: "no-store",
+    signal,
     headers: { Accept: "application/json" },
   });
   const text = await resp.text();
@@ -131,162 +140,166 @@ export async function apiDelete<T>(relPath: string): Promise<T> {
   return parseJson<T>(text);
 }
 
-const TERMINAL = new Set(["completed", "partial", "failed", "cancelled", "outcome_unknown"]);
-
-function isPreviewEvent(v: unknown): v is PreviewEvent {
-  return (
-    typeof v === "object" &&
-    v !== null &&
-    "seq" in v &&
-    typeof v.seq === "number" &&
-    Number.isSafeInteger(v.seq) &&
-    v.seq > 0 &&
-    "request_id" in v &&
-    typeof v.request_id === "string" &&
-    "phase" in v &&
-    typeof v.phase === "string" &&
-    "modality" in v &&
-    typeof v.modality === "string" &&
-    "label" in v &&
-    typeof v.label === "string" &&
-    "timestamp" in v &&
-    typeof v.timestamp === "string" &&
-    "is_real_preview" in v &&
-    typeof v.is_real_preview === "boolean"
-  );
-}
-
-/** Subscribe to a job's live preview feed via SSE with automatic JSON polling fallback. */
+/** Subscribe read-only; durable snapshots decide when to stop, never a paid retry. */
 export function subscribeJobEvents(
   requestId: string,
   onEvent: (ev: PreviewEvent) => void,
   onStaleChange?: (stale: boolean) => void,
 ): () => void {
+  const doc = document;
   let closed = false;
   let lastSeq = 0;
+  let latestPhase = "";
   let source: EventSource | null = null;
-  let timer: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pending: AbortController | null = null;
   let failures = 0;
+  let polling = false;
 
-  const stop = () => {
-    closed = true;
-    if (source) {
-      source.close();
-      source = null;
-    }
+  const clearTimer = () => {
     if (timer !== null) {
-      window.clearTimeout(timer);
-      timer = null;
+      clearTimeout(timer);
     }
+    timer = null;
   };
-
-  const handle = (ev: PreviewEvent) => {
-    if (closed || ev.request_id !== requestId || ev.seq <= lastSeq) {
-      return;
-    }
-    lastSeq = ev.seq;
-    failures = 0;
-    onStaleChange?.(false);
-    onEvent(ev);
-    if (TERMINAL.has(ev.phase)) {
-      stop();
-    }
-  };
-
-  const pollOnce = () => {
+  const stop = () => {
     if (closed) {
       return;
     }
-    if (document.hidden) {
-      timer = window.setTimeout(pollOnce, 2500);
+    closed = true;
+    source?.close();
+    source = null;
+    pending?.abort();
+    pending = null;
+    clearTimer();
+    doc.removeEventListener("visibilitychange", onVisibility);
+  };
+  const handle = (value: unknown) => {
+    const event = parsePreviewEvent(value, requestId);
+    if (closed || !event || event.seq <= lastSeq) {
       return;
     }
-    apiGet<{ events: Array<unknown>; status: string | null }>(
-      `api/jobs/${encodeURIComponent(requestId)}/events?after=${lastSeq}`,
-    )
-      .then((data) => {
-        if (closed) {
-          return;
-        }
-        failures = 0;
+    lastSeq = event.seq;
+    latestPhase = event.phase;
+    onEvent(event);
+  };
+
+  const pollOnce = async () => {
+    if (closed || pending) {
+      return;
+    }
+    clearTimer();
+    if (doc.hidden) {
+      timer = setTimeout(() => void pollOnce(), 2500);
+      return;
+    }
+    const controller = new AbortController();
+    pending = controller;
+    const requestTimeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const data = await apiGet<unknown>(
+        `api/jobs/${encodeURIComponent(requestId)}/events?after=${lastSeq}`,
+        controller.signal,
+      );
+      if (closed) {
+        return;
+      }
+      if (!isRecord(data) || data.request_id !== requestId || !Array.isArray(data.events)) {
+        throw new Error("Invalid job event response.");
+      }
+      if (
+        data.cursor_reset === true ||
+        (typeof data.latest_seq === "number" && data.latest_seq < lastSeq)
+      ) {
+        lastSeq = 0;
+      }
+      const durableStatus = normalizeJobPhase(data.status);
+      // A persisted terminal state wins over older non-terminal events in the ring.
+      if (durableStatus && TERMINAL_PHASES.has(durableStatus)) {
+        const snapshot = isRecord(data.snapshot) ? data.snapshot : null;
+        const modality = typeof snapshot?.modality === "string" ? snapshot.modality : "generic";
+        onEvent(statusEvent(requestId, durableStatus, modality));
         onStaleChange?.(false);
-        for (const ev of data.events) {
-          if (isPreviewEvent(ev)) {
-            handle(ev);
-          }
-        }
-        // A durable terminal receipt can outlive the in-memory event feed.
-        // This local status notification must not advance the provider event cursor.
-        if (!closed && data.status && TERMINAL.has(data.status)) {
-          onEvent({
-            seq: lastSeq,
-            request_id: requestId,
-            modality: "generic",
-            phase: data.status,
-            label: "Job state loaded from local store.",
-            is_real_preview: false,
-            timestamp: new Date().toISOString(),
-          });
-          stop();
-        }
-      })
-      .catch(() => {
-        if (closed) {
-          return;
-        }
+        stop();
+        return;
+      }
+      for (const event of data.events) {
+        handle(event);
+      }
+      if (
+        durableStatus &&
+        (lastSeq === 0 || data.cursor_reset === true || TERMINAL_PHASES.has(latestPhase))
+      ) {
+        onEvent(statusEvent(requestId, durableStatus));
+      }
+      failures = 0;
+      onStaleChange?.(false);
+    } catch {
+      if (!closed) {
         failures += 1;
         if (failures >= 2) {
           onStaleChange?.(true);
         }
-      })
-      .finally(() => {
-        if (!closed) {
-          const delay = Math.min(4000, 900 + failures * 600);
-          timer = window.setTimeout(pollOnce, delay);
+      }
+    } finally {
+      clearTimeout(requestTimeout);
+      pending = null;
+      if (!closed) {
+        timer = setTimeout(
+          () => void pollOnce(),
+          Math.min(8000, 1000 * 2 ** Math.min(failures, 3)),
+        );
+      }
+    }
+  };
+  const beginPolling = () => {
+    if (closed || polling) {
+      return;
+    }
+    polling = true;
+    source?.close();
+    source = null;
+    clearTimer();
+    void pollOnce();
+  };
+  function onVisibility() {
+    if (!doc.hidden && polling && !pending && !closed) {
+      clearTimer();
+      void pollOnce();
+    }
+  }
+  doc.addEventListener("visibilitychange", onVisibility);
+
+  if (typeof EventSource === "undefined" || doc.hidden) {
+    beginPolling();
+  } else {
+    try {
+      const es = new EventSource(
+        apiUrl(`api/jobs/${encodeURIComponent(requestId)}/events?after=0`),
+      );
+      source = es;
+      es.addEventListener("preview", (message) => {
+        if (!("data" in message) || typeof message.data !== "string") {
+          return;
+        }
+        try {
+          const value: unknown = JSON.parse(message.data);
+          const verified = parsePreviewEvent(value, requestId);
+          handle(value);
+          if (verified && TERMINAL_PHASES.has(verified.phase)) {
+            beginPolling();
+          }
+        } catch {
+          // Malformed chunks are isolated from final output and job state.
         }
       });
-  };
-
-  const openSse = () => {
-    if (closed) {
-      return;
+      es.addEventListener("snapshot", beginPolling);
+      // The bounded Rust SSE response ends normally; EOF switches to local polling.
+      es.onerror = beginPolling;
+      timer = setTimeout(beginPolling, 5000);
+    } catch {
+      beginPolling();
     }
-    if (typeof EventSource === "undefined") {
-      pollOnce();
-      return;
-    }
-    const url = apiUrl(`api/jobs/${encodeURIComponent(requestId)}/events?after=${lastSeq}`);
-    const es = new EventSource(url);
-    source = es;
-    es.addEventListener("preview", (msg) => {
-      try {
-        if (
-          typeof msg === "object" &&
-          msg !== null &&
-          "data" in msg &&
-          typeof msg.data === "string"
-        ) {
-          const parsed: unknown = JSON.parse(msg.data);
-          if (isPreviewEvent(parsed)) {
-            handle(parsed);
-          }
-        }
-      } catch {
-        // Ignore malformed event chunk without failing job display.
-      }
-    });
-    es.onerror = () => {
-      es.close();
-      if (closed) {
-        return;
-      }
-      // Rust serves a bounded SSE response, so EOF is expected.
-      // Continue with read-only polling rather than treating every EOF as an outage.
-      source = null;
-      pollOnce();
-    };
-  };
-
-  openSse();
+  }
   return stop;
 }

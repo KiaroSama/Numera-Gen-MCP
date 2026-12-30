@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Copy, Download, Maximize2, Trash2 } from "lucide-react";
-import { GlbViewer } from "@/components/GlbViewer";
+import { MediaPreview } from "@/components/MediaPreview";
 import { Lightbox } from "@/components/Lightbox";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { apiDelete, apiGet, apiUrl } from "@/lib/api";
@@ -190,46 +190,27 @@ export function LibraryView() {
               </button>
             </div>
 
+            <MediaPreview
+              key={selected.output_id}
+              src={apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`)}
+              mime={selected.mime_type ?? selected.mime}
+              kind={selected.kind}
+              alt={selected.model || "Output"}
+              downloadUrl={apiUrl(`download?id=${encodeURIComponent(selected.output_id)}`)}
+            />
             {selected.kind === "image" && (
-              <div className="relative overflow-hidden rounded-xl bg-black/40">
-                <img
-                  src={apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`)}
-                  alt={selected.model || "Output"}
-                  className="mx-auto max-h-[420px] w-auto object-contain"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLightbox({
-                      src: apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`),
-                      alt: selected.model || "Output",
-                    })
-                  }
-                  className="btn absolute right-3 top-3 !px-2.5 !py-1 !text-xs"
-                >
-                  <Maximize2 size={12} /> Zoom
-                </button>
-              </div>
-            )}
-
-            {selected.kind === "video" && (
-              <video
-                src={apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`)}
-                controls
-                className="max-h-[420px] w-full rounded-xl bg-black"
-              />
-            )}
-
-            {selected.kind === "audio" && (
-              <audio
-                src={apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`)}
-                controls
-                className="w-full"
-              />
-            )}
-
-            {selected.kind === "3d" && (
-              <GlbViewer src={apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`)} />
+              <button
+                type="button"
+                className="btn mt-2 !text-xs"
+                onClick={() =>
+                  setLightbox({
+                    src: apiUrl(`original?id=${encodeURIComponent(selected.output_id)}`),
+                    alt: selected.model || "Output",
+                  })
+                }
+              >
+                <Maximize2 size={12} /> Zoom
+              </button>
             )}
 
             {selected.path && (

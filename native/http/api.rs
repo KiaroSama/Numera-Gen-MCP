@@ -114,6 +114,29 @@ pub fn client(timeout: Duration) -> reqwest::ClientBuilder {
         .timeout(timeout)
 }
 
+/// Reuse the configured transport for read-only preview upgrades. An unsupported relay
+/// or unresolved proxy credential falls back to history polling, never a direct bypass.
+pub(crate) fn preview_client(connection: &Value) -> Result<Client> {
+    let Some(proxy) = connection.get("proxy").filter(|p| !p.is_null()) else {
+        return pooled_default_client();
+    };
+    if proxy["type"] == "cloudflare-relay"
+        || ["secretEnv", "secretFile", "secretDpapiFile"]
+            .iter()
+            .any(|key| proxy.get(*key).is_some())
+    {
+        return Err(NumeraError::new(
+            "unsupported_operation",
+            "This configured proxy has no preview upgrade contract.",
+        ));
+    }
+    pooled_proxy_client(
+        proxy["url"].as_str().ok_or_else(NumeraError::runtime)?,
+        None,
+        crate::router::proxy_binding(proxy)?,
+    )
+}
+
 pub async fn request(
     connection: &Value,
     headers: &HashMap<String, String>,

@@ -104,6 +104,7 @@ export interface JobItem {
 }
 
 export interface LibraryItem {
+  mime_type?: string;
   output_id: string;
   request_id?: string;
   kind: string;

@@ -317,7 +317,9 @@ pub fn response_with_limit(
     for ev in &events {
         if matches!(
             ev.kind.as_str(),
-            "image_generation.partial_image" | "response.image_generation_call.partial_image"
+            "image_generation.partial_image"
+                | "image_edit.partial_image"
+                | "response.image_generation_call.partial_image"
         ) && let Ok(raw) = ev.data.to_serde()
             && let Some((idx, frame)) =
                 crate::services::preview_events::parse_openai_partial_image_sse(&raw.to_string())
@@ -368,12 +370,22 @@ pub fn response_with_limit(
         return normalize(connection, &done.data);
     }
     match connection["adapter"].as_str().unwrap_or("") {
-        "openrouter-images" => {
+        "openai-images" | "openrouter-images" => {
             let finals: Vec<_> = events
                 .iter()
-                .filter(|e| e.kind == "image_generation.completed")
+                .filter(|e| {
+                    matches!(
+                        e.kind.as_str(),
+                        "image_generation.completed" | "image_edit.completed"
+                    )
+                })
                 .collect();
-            if !events.iter().any(|e| e.kind == "done") || finals.is_empty() {
+            // Native Images SSE terminates with a completed event; gateways may additionally
+            // require their documented [DONE] sentinel. Never promote a partial frame.
+            if finals.is_empty()
+                || (connection["adapter"] == "openrouter-images"
+                    && !events.iter().any(|e| e.kind == "done"))
+            {
                 return Err(error(
                     "outcome_unknown",
                     "Image stream has no final completion.",

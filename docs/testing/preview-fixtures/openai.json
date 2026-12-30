@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "provenance": "Synthetic media and event fixtures following pinned official SDK types; no provider calls or upstream generated media.",
+  "sources": [
+    {
+      "url": "https://github.com/openai/openai-node/blob/096a624208e32de2225483617753695bb11c5768/src/resources/images.ts",
+      "revision": "096a624208e32de2225483617753695bb11c5768"
+    },
+    {
+      "url": "https://github.com/openai/openai-node/blob/5e49c0fbe88aad708d3f4cd553f251e486207461/src/resources/responses/responses.ts",
+      "revision": "5e49c0fbe88aad708d3f4cd553f251e486207461"
+    }
+  ],
+  "png_base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  "cases": [
+    {
+      "mode": "text-to-image",
+      "partial": {
+        "type": "image_generation.partial_image",
+        "b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+        "partial_image_index": 0,
+        "output_format": "png",
+        "size": "1x1"
+      },
+      "final": {
+        "type": "image_generation.completed",
+        "b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+        "usage": {
+          "total_tokens": 1
+        }
+      }
+    },
+    {
+      "mode": "image-to-image",
+      "partial": {
+        "type": "image_edit.partial_image",
+        "b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+        "partial_image_index": 0,
+        "output_format": "png",
+        "size": "1x1"
+      },
+      "final": {
+        "type": "image_edit.completed",
+        "b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+        "usage": {
+          "total_tokens": 1
+        }
+      }
+    }
+  ],
+  "responses": {
+    "partial": {
+      "type": "response.image_generation_call.partial_image",
+      "partial_image_b64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+      "partial_image_index": 0
+    },
+    "final": {
+      "type": "response.completed",
+      "response": {
+        "id": "resp_fixture",
+        "status": "completed",
+        "output": [
+          {
+            "type": "image_generation_call",
+            "status": "completed",
+            "result": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+          }
+        ]
+      }
+    }
+  }
+}

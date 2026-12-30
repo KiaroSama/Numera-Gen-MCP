@@ -3,6 +3,7 @@ mod images;
 pub mod normalize;
 mod openai;
 mod openrouter;
+pub(crate) mod preview;
 pub mod types;
 pub mod workflow;
 

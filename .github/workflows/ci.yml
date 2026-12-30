@@ -110,7 +110,7 @@ jobs:
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -141,6 +141,25 @@ jobs:
         run: ./target/debug/numera-task --root "$GITHUB_WORKSPACE" evidence-capture
       - name: Native workspace quality, complete suite discovery and actual SDK execution
         run: ./target/debug/numera-task --root "$GITHUB_WORKSPACE" stable
+      - name: Install Node for the production Studio browser check
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify the embedded frontend and exercise the actual Rust Studio
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        timeout-minutes: 8
+        working-directory: native/studio/web
+        env:
+          NUMERA_STUDIO_BINARY: ${{ github.workspace }}/target/release/Numera-Gen
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-cache/playwright
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+          pnpm run build:verify
+          pnpm exec playwright install --with-deps chromium
+          pnpm run test:e2e:native
       - name: Preserve actual runtime dependency notices
         run: ./target/debug/numera-task --root "$GITHUB_WORKSPACE" licenses '${{ matrix.target }}'
       - name: Package explicitly unsigned internal compiler intermediate

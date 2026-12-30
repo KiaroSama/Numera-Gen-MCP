@@ -183,12 +183,9 @@ pub(super) async fn get_until_pinned(
                         .map(|pos| format!("Queued at position {pos}."))
                         .unwrap_or_else(|| "Queued at provider.".to_owned())
                 } else {
-                    status["logs"]
-                        .as_array()
-                        .and_then(|logs| logs.iter().rev().find_map(|l| l["message"].as_str()))
-                        .filter(|s| !s.trim().is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| "Generating at provider.".to_owned())
+                    // Provider logs may contain prompts, paths or credentials. The verified
+                    // state is sufficient for live feedback; never relay free-form logs.
+                    "Generating at provider.".to_owned()
                 };
                 crate::services::preview_events::emit_active_phase(
                     if is_queue { "queued" } else { "running" },

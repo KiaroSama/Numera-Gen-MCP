@@ -16,6 +16,9 @@ pub const MAX_JOB_ASSET_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_GLOBAL_ASSET_BYTES: usize = 96 * 1024 * 1024;
 pub const ASSET_TTL: Duration = Duration::from_secs(600);
 pub const BROADCAST_CAPACITY: usize = 64;
+pub const MAX_JOB_FEEDS: usize = 256;
+pub const JOB_FEED_TTL: Duration = Duration::from_secs(3600);
+pub const MAX_PREVIEW_PIXELS: u64 = 16_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VerifiedProgress {
@@ -54,10 +57,18 @@ pub struct PreviewAsset {
     created_at: Instant,
 }
 
-#[derive(Default)]
 struct JobFeed {
-    next_seq: u64,
     events: VecDeque<PreviewEvent>,
+    touched_at: Instant,
+}
+
+impl Default for JobFeed {
+    fn default() -> Self {
+        Self {
+            events: VecDeque::new(),
+            touched_at: Instant::now(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -65,6 +76,15 @@ struct HubState {
     jobs: HashMap<String, JobFeed>,
     assets: HashMap<String, PreviewAsset>,
     total_asset_bytes: usize,
+    next_seq: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EventPage {
+    pub events: Vec<PreviewEvent>,
+    pub oldest_seq: u64,
+    pub latest_seq: u64,
+    pub cursor_reset: bool,
 }
 
 #[derive(Clone)]
@@ -137,7 +157,24 @@ pub fn sanitize_label(raw: &str) -> String {
         .trim()
         .to_owned();
     let lower = cleaned.to_ascii_lowercase();
-    if lower.contains("bearer ") || lower.contains("sk-") || lower.contains("api_key=") {
+    if [
+        "bearer ",
+        "sk-",
+        "api_key",
+        "apikey",
+        "api-key",
+        "token=",
+        "token:",
+        "secret",
+        "password",
+        "authorization",
+        "https://",
+        "http://",
+        "data:",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
         return "Provider status updated.".to_owned();
     }
     if cleaned.is_empty() {
@@ -149,7 +186,7 @@ pub fn sanitize_label(raw: &str) -> String {
 
 pub fn validate_phase(phase: &str) -> &'static str {
     match phase {
-        "queued" => "queued",
+        "prepared" | "queued" => "queued",
         "submitting" => "submitting",
         "running" => "running",
         "finalizing" => "finalizing",
@@ -180,7 +217,7 @@ pub fn validate_progress(
         return None;
     }
     let total = match total {
-        Some(t) if t.is_finite() && t > 0.0 && current <= t * 1.0001 => Some(t),
+        Some(t) if t.is_finite() && t > 0.0 && current <= t => Some(t),
         Some(_) => return None,
         None => None,
     };
@@ -199,11 +236,18 @@ fn utc_now() -> String {
 /// Parse OpenAI Image API or Responses API SSE lines for genuine partial preview frames.
 pub fn parse_openai_partial_image_sse(data_json: &str) -> Option<(Option<u64>, Vec<u8>)> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    // Bound encoded input before allocation; decoded frames are validated again on storage.
+    let max_encoded = MAX_ASSET_BYTES.div_ceil(3) * 4;
+    if data_json.len() > max_encoded + 4096 {
+        return None;
+    }
     let v: serde_json::Value = serde_json::from_str(data_json).ok()?;
     let event_type = v["type"].as_str().unwrap_or("");
     let is_partial = matches!(
         event_type,
-        "image_generation.partial_image" | "response.image_generation_call.partial_image"
+        "image_generation.partial_image"
+            | "image_edit.partial_image"
+            | "response.image_generation_call.partial_image"
     );
     if !is_partial {
         return None;
@@ -211,8 +255,11 @@ pub fn parse_openai_partial_image_sse(data_json: &str) -> Option<(Option<u64>, V
     let b64 = v["b64_json"]
         .as_str()
         .or_else(|| v["partial_image_b64"].as_str())?;
+    if b64.len() > max_encoded {
+        return None;
+    }
     let bytes = STANDARD.decode(b64).ok()?;
-    if bytes.len() > MAX_ASSET_BYTES || sniff_preview_mime(&bytes).is_none() {
+    if bytes.len() > MAX_ASSET_BYTES || !sniff_preview_mime(&bytes)?.starts_with("image/") {
         return None;
     }
     let idx = v["partial_image_index"].as_u64();
@@ -231,7 +278,7 @@ pub fn parse_comfy_binary_preview(frame: &[u8]) -> Option<(&'static str, Vec<u8>
     }
     let payload = &frame[8..];
     let mime = sniff_preview_mime(payload)?;
-    if !matches!(mime, "image/jpeg" | "image/png") {
+    if !matches!((img_type, mime), (1, "image/jpeg") | (2, "image/png")) {
         return None;
     }
     Some((mime, payload.to_vec()))
@@ -251,6 +298,16 @@ impl PreviewHub {
     }
 
     fn evict_expired(state: &mut HubState) {
+        let stale_jobs: Vec<String> = state
+            .jobs
+            .iter()
+            .filter(|(_, feed)| feed.touched_at.elapsed() >= JOB_FEED_TTL)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale_jobs {
+            state.jobs.remove(&id);
+            Self::remove_job_assets(state, &id);
+        }
         let expired: Vec<String> = state
             .assets
             .iter()
@@ -265,25 +322,93 @@ impl PreviewHub {
         }
     }
 
+    fn remove_job_assets(state: &mut HubState, request_id: &str) {
+        let ids: Vec<String> = state
+            .assets
+            .iter()
+            .filter(|(_, asset)| asset.request_id == request_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            if let Some(asset) = state.assets.remove(&id) {
+                state.total_asset_bytes = state.total_asset_bytes.saturating_sub(asset.bytes.len());
+            }
+        }
+    }
+
+    fn ensure_feed(state: &mut HubState, request_id: &str) {
+        Self::evict_expired(state);
+        if !state.jobs.contains_key(request_id)
+            && state.jobs.len() >= MAX_JOB_FEEDS
+            && let Some(oldest) = state
+                .jobs
+                .iter()
+                .min_by_key(|(_, feed)| feed.touched_at)
+                .map(|(id, _)| id.clone())
+        {
+            state.jobs.remove(&oldest);
+            Self::remove_job_assets(state, &oldest);
+        }
+        state
+            .jobs
+            .entry(request_id.to_owned())
+            .or_default()
+            .touched_at = Instant::now();
+    }
+
     /// Store a validated preview frame/chunk bound to `request_id`. Returns `(id, mime)` or `None`.
     pub fn store_asset(&self, request_id: &str, bytes: Vec<u8>) -> Option<(String, &'static str)> {
         if request_id.is_empty() || bytes.is_empty() || bytes.len() > MAX_ASSET_BYTES {
             return None;
         }
         let mime = sniff_preview_mime(&bytes)?;
+        let kind = match mime {
+            m if m.starts_with("image/") => crate::media::Kind::Image,
+            m if m.starts_with("audio/") => crate::media::Kind::Audio,
+            "video/mp4" => crate::media::Kind::Video,
+            "model/gltf-binary" => crate::media::Kind::Model3d,
+            _ => return None,
+        };
+        let inspected =
+            crate::media::inspect(kind, &bytes, MAX_ASSET_BYTES, MAX_PREVIEW_PIXELS).ok()?;
+        if inspected.mime != mime {
+            return None;
+        }
         let mut guard = self.state.lock().ok()?;
-        Self::evict_expired(&mut guard);
-        let job_used: usize = guard
+        Self::ensure_feed(&mut guard, request_id);
+        if guard
+            .jobs
+            .get(request_id)?
+            .events
+            .back()
+            .is_some_and(|ev| is_terminal_phase(&ev.phase))
+        {
+            return None;
+        }
+        let mut job_used: usize = guard
             .assets
             .values()
             .filter(|a| a.request_id == request_id)
             .map(|a| a.bytes.len())
             .sum();
-        if job_used.saturating_add(bytes.len()) > MAX_JOB_ASSET_BYTES {
-            return None;
-        }
-        if guard.total_asset_bytes.saturating_add(bytes.len()) > MAX_GLOBAL_ASSET_BYTES {
-            return None;
+        // Retain recent usable frames instead of filling the budget with obsolete previews.
+        while job_used.saturating_add(bytes.len()) > MAX_JOB_ASSET_BYTES
+            || guard.total_asset_bytes.saturating_add(bytes.len()) > MAX_GLOBAL_ASSET_BYTES
+        {
+            let candidate = guard
+                .assets
+                .iter()
+                .filter(|(_, a)| {
+                    job_used.saturating_add(bytes.len()) <= MAX_JOB_ASSET_BYTES
+                        || a.request_id == request_id
+                })
+                .min_by_key(|(_, a)| a.created_at)
+                .map(|(id, _)| id.clone())?;
+            let asset = guard.assets.remove(&candidate)?;
+            guard.total_asset_bytes = guard.total_asset_bytes.saturating_sub(asset.bytes.len());
+            if asset.request_id == request_id {
+                job_used = job_used.saturating_sub(asset.bytes.len());
+            }
         }
         let id = Uuid::new_v4().to_string();
         let len = bytes.len();
@@ -311,17 +436,7 @@ impl PreviewHub {
     /// Dispose ephemeral preview assets owned by `request_id` on terminal state or cancel.
     pub fn clear_job_assets(&self, request_id: &str) {
         if let Ok(mut guard) = self.state.lock() {
-            let remove_ids: Vec<String> = guard
-                .assets
-                .iter()
-                .filter(|(_, a)| a.request_id == request_id)
-                .map(|(k, _)| k.clone())
-                .collect();
-            for key in remove_ids {
-                if let Some(a) = guard.assets.remove(&key) {
-                    guard.total_asset_bytes = guard.total_asset_bytes.saturating_sub(a.bytes.len());
-                }
-            }
+            Self::remove_job_assets(&mut guard, request_id);
         }
     }
 
@@ -337,28 +452,111 @@ impl PreviewHub {
         is_real_preview: bool,
         terminal_reason: Option<&str>,
     ) -> PreviewEvent {
+        self.publish_inner(
+            request_id,
+            modality,
+            phase,
+            progress,
+            preview_asset,
+            label,
+            is_real_preview,
+            terminal_reason,
+            false,
+        )
+    }
+
+    /// Only a freshly read persisted receipt may reconcile or reopen a terminal preview feed.
+    pub fn publish_durable(
+        &self,
+        request_id: &str,
+        modality: &str,
+        phase: &str,
+        label: &str,
+    ) -> PreviewEvent {
+        self.publish_inner(
+            request_id, modality, phase, None, None, label, false, None, true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn publish_inner(
+        &self,
+        request_id: &str,
+        modality: &str,
+        phase: &str,
+        progress: Option<VerifiedProgress>,
+        preview_asset: Option<(String, &'static str)>,
+        label: &str,
+        is_real_preview: bool,
+        terminal_reason: Option<&str>,
+        authoritative: bool,
+    ) -> PreviewEvent {
         let phase = validate_phase(phase).to_owned();
-        let (preview_asset_id, preview_mime) = match preview_asset {
-            Some((id, mime)) => (Some(id), Some(mime.to_owned())),
-            None => (None, None),
-        };
         let event = {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let feed = guard.jobs.entry(request_id.to_owned()).or_default();
-            feed.next_seq = feed.next_seq.saturating_add(1);
+            Self::ensure_feed(&mut guard, request_id);
+            if authoritative
+                && let Some(latest) = guard
+                    .jobs
+                    .get(request_id)
+                    .and_then(|feed| feed.events.back())
+                && latest.phase == phase
+                && latest.modality == modality
+            {
+                return latest.clone();
+            }
+            if !authoritative
+                && let Some(latest) = guard
+                    .jobs
+                    .get(request_id)
+                    .and_then(|feed| feed.events.back())
+                && is_terminal_phase(&latest.phase)
+            {
+                return latest.clone();
+            }
+            let preview_asset = preview_asset.filter(|(id, mime)| {
+                !is_terminal_phase(&phase)
+                    && guard
+                        .assets
+                        .get(id)
+                        .is_some_and(|asset| asset.request_id == request_id && asset.mime == *mime)
+            });
+            let (preview_asset_id, preview_mime) = match preview_asset {
+                Some((id, mime)) => (Some(id), Some(mime.to_owned())),
+                None => (None, None),
+            };
+            guard.next_seq = guard.next_seq.saturating_add(1);
+            let seq = guard.next_seq;
+            let feed = guard.jobs.get_mut(request_id).expect("feed was inserted");
+            if authoritative
+                && feed
+                    .events
+                    .back()
+                    .is_some_and(|ev| is_terminal_phase(&ev.phase) && ev.phase != phase)
+            {
+                // Recovered durable state starts a fresh replay window; stale terminal events
+                // must not close a newly reconnected client's subscription.
+                feed.events.clear();
+            }
             let ev = PreviewEvent {
-                seq: feed.next_seq,
+                seq,
                 request_id: request_id.to_owned(),
-                modality: modality.to_owned(),
+                modality: if matches!(modality, "image" | "video" | "audio" | "3d") {
+                    modality
+                } else {
+                    "generic"
+                }
+                .to_owned(),
                 phase: phase.clone(),
-                progress,
+                progress: progress
+                    .and_then(|p| validate_progress(p.current, p.total, &p.unit, &p.source)),
+                is_real_preview: is_real_preview && preview_asset_id.is_some(),
                 preview_asset_id,
                 preview_mime,
                 label: sanitize_label(label),
-                is_real_preview,
                 timestamp: utc_now(),
                 terminal_reason: terminal_reason.map(sanitize_label),
             };
@@ -366,30 +564,56 @@ impl PreviewHub {
                 feed.events.pop_front();
             }
             feed.events.push_back(ev.clone());
+            if is_terminal_phase(&phase) {
+                Self::remove_job_assets(&mut guard, request_id);
+            }
             ev
         };
-        if is_terminal_phase(&phase) {
-            self.clear_job_assets(request_id);
-        }
         let _ = self.tx.send(event.clone());
         event
     }
 
     pub fn events_after(&self, request_id: &str, after_seq: u64) -> Vec<PreviewEvent> {
-        let Ok(guard) = self.state.lock() else {
-            return Vec::new();
-        };
-        guard
-            .jobs
-            .get(request_id)
-            .map(|feed| {
-                feed.events
-                    .iter()
-                    .filter(|ev| ev.seq > after_seq)
-                    .cloned()
-                    .collect()
+        self.event_page(request_id, after_seq).events
+    }
+
+    pub fn event_page(&self, request_id: &str, after_seq: u64) -> EventPage {
+        let mut guard = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Self::evict_expired(&mut guard);
+        let feed = guard.jobs.get(request_id);
+        let oldest_seq = feed.and_then(|f| f.events.front()).map_or(0, |ev| ev.seq);
+        let latest_seq = feed.and_then(|f| f.events.back()).map_or(0, |ev| ev.seq);
+        // A future cursor means server restart or feed eviction; never strand the client.
+        let cursor_reset =
+            after_seq > latest_seq || (after_seq > 0 && oldest_seq > after_seq.saturating_add(1));
+        let events = feed
+            .into_iter()
+            .flat_map(|f| &f.events)
+            .filter(|ev| cursor_reset || ev.seq > after_seq)
+            .cloned()
+            .map(|mut ev| {
+                if ev.preview_asset_id.as_ref().is_some_and(|id| {
+                    !guard
+                        .assets
+                        .get(id)
+                        .is_some_and(|asset| asset.request_id == request_id)
+                }) {
+                    ev.preview_asset_id = None;
+                    ev.preview_mime = None;
+                    ev.is_real_preview = false;
+                }
+                ev
             })
-            .unwrap_or_default()
+            .collect();
+        EventPage {
+            events,
+            oldest_seq,
+            latest_seq,
+            cursor_reset,
+        }
     }
 
     pub fn snapshot(&self, request_id: &str) -> serde_json::Value {
@@ -405,6 +629,15 @@ impl PreviewHub {
 
 tokio::task_local! {
     static ACTIVE_PREVIEW: (PreviewHub, String, &'static str);
+}
+
+/// Explicitly carry the same authenticated request context into a bounded worker task.
+pub fn active_preview() -> Option<(PreviewHub, String, &'static str)> {
+    ACTIVE_PREVIEW.try_with(Clone::clone).ok()
+}
+
+pub fn has_active_preview() -> bool {
+    ACTIVE_PREVIEW.try_with(|_| ()).is_ok()
 }
 
 /// Bind an active request's `PreviewHub` across async adapter/poller calls without altering `Generation`.
@@ -445,260 +678,5 @@ pub fn emit_active_partial_image(bytes: Vec<u8>, label: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PNG_1X1: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52,
-    ];
-
-    #[test]
-    fn preview_hub_enforces_sequence_sanitization_and_isolation() {
-        let hub = PreviewHub::new();
-        let (asset_id, mime) = hub.store_asset("req-1", PNG_1X1.to_vec()).unwrap();
-        assert_eq!(mime, "image/png");
-        assert!(hub.get_asset(&asset_id).is_some());
-        let e1 = hub.publish(
-            "req-1",
-            "image",
-            "running",
-            validate_progress(2.0, Some(4.0), "steps", "comfyui"),
-            Some((asset_id.clone(), mime)),
-            "Authorization: Bearer secret-token",
-            true,
-            None,
-        );
-        assert_eq!(e1.seq, 1);
-        assert_eq!(e1.label, "Provider status updated.");
-        assert_eq!(hub.events_after("req-2", 0).len(), 0);
-        assert!(validate_progress(5.0, Some(4.0), "steps", "test").is_none());
-        assert!(validate_progress(f64::NAN, None, "steps", "test").is_none());
-        let e2 = hub.publish(
-            "req-1",
-            "image",
-            "completed",
-            None,
-            None,
-            "Final image ready.",
-            false,
-            None,
-        );
-        assert_eq!(e2.seq, 2);
-        assert!(
-            hub.get_asset(&asset_id).is_none(),
-            "assets clear on terminal"
-        );
-        assert_eq!(hub.events_after("req-1", 1).len(), 1);
-    }
-
-    #[test]
-    fn parsers_reject_malformed_and_decode_valid_previews() {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let valid_sse = json!({
-            "type": "image_generation.partial_image",
-            "partial_image_index": 1,
-            "b64_json": STANDARD.encode(PNG_1X1),
-        })
-        .to_string();
-        let (idx, bytes) = parse_openai_partial_image_sse(&valid_sse).unwrap();
-        assert_eq!(idx, Some(1));
-        assert_eq!(bytes, PNG_1X1);
-        assert!(parse_openai_partial_image_sse(r#"{"type":"other"}"#).is_none());
-        assert!(parse_openai_partial_image_sse("not json").is_none());
-
-        let mut frame = Vec::from([0, 0, 0, 1, 0, 0, 0, 2]);
-        frame.extend_from_slice(PNG_1X1);
-        let (mime, payload) = parse_comfy_binary_preview(&frame).unwrap();
-        assert_eq!(mime, "image/png");
-        assert_eq!(payload, PNG_1X1);
-        assert!(parse_comfy_binary_preview(&[0, 0, 0, 9, 0, 0, 0, 2, 1, 2, 3, 4]).is_none());
-        assert_eq!(
-            classify_modality("video-to-audio", "generate_media"),
-            "audio"
-        );
-        assert_eq!(classify_modality("image-to-image", "edit_image"), "image");
-        assert_eq!(
-            classify_modality("text-to-video", "generate_media"),
-            "video"
-        );
-        assert_eq!(classify_modality("text-to-3d", "generate_media"), "3d");
-        assert_eq!(classify_modality("unknown", "generate_image"), "image");
-        assert_eq!(classify_modality("unknown", "other"), "generic");
-
-        // Exercise magic-byte sniffers, sanitization, and phase validation branches.
-        assert_eq!(sniff_preview_mime(b"short"), None);
-        assert_eq!(
-            sniff_preview_mime(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"),
-            Some("image/jpeg")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"RIFF\x00\x00\x00\x00WEBP"),
-            Some("image/webp")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"GIF89a\x01\x00\x01\x00\x00\x00"),
-            Some("image/gif")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"RIFF\x00\x00\x00\x00WAVE"),
-            Some("audio/wav")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"fLaC\x00\x00\x00\x22\x00\x00\x00\x00"),
-            Some("audio/flac")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"OggS\x00\x02\x00\x00\x00\x00\x00\x00"),
-            Some("audio/ogg")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00"),
-            Some("audio/mpeg")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"\x00\x00\x00\x18ftypisom"),
-            Some("video/mp4")
-        );
-        assert_eq!(
-            sniff_preview_mime(b"glTF\x02\x00\x00\x00\x00\x00\x00\x00"),
-            Some("model/gltf-binary")
-        );
-        assert_eq!(sniff_preview_mime(b"unknownbytes123"), None);
-
-        assert_eq!(sanitize_label("   "), "Waiting for provider updates.");
-        assert_eq!(sanitize_label("sk-123456"), "Provider status updated.");
-        assert_eq!(sanitize_label("api_key=abc"), "Provider status updated.");
-        for ph in [
-            "queued",
-            "submitting",
-            "running",
-            "finalizing",
-            "completed",
-            "partial",
-            "failed",
-            "cancelled",
-            "outcome_unknown",
-        ] {
-            assert_eq!(validate_phase(ph), ph);
-        }
-        assert_eq!(validate_phase("bogus"), "running");
-        assert!(validate_progress(-1.0, None, "s", "t").is_none());
-        assert!(validate_progress(1.0, Some(0.0), "s", "t").is_none());
-        assert!(validate_progress(1.0, None, "s", "t").is_some());
-        assert!(
-            PreviewHub::default()
-                .store_asset("", PNG_1X1.to_vec())
-                .is_none()
-        );
-        assert!(PreviewHub::default().store_asset("r1", vec![]).is_none());
-        assert!(
-            PreviewHub::default()
-                .store_asset("r1", b"not-media-bytes!".to_vec())
-                .is_none()
-        );
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        rt.block_on(async {
-            let hub = PreviewHub::new();
-            let _rx = hub.subscribe();
-            with_active_preview(hub.clone(), "tl-1".into(), "image", async {
-                emit_active_phase("running", None, "Polling");
-                emit_active_partial_image(PNG_1X1.to_vec(), "Frame 1");
-            })
-            .await;
-            let snap = hub.snapshot("tl-1");
-            assert_eq!(snap["events"].as_array().unwrap().len(), 2);
-            hub.clear_job_assets("tl-1");
-        });
-
-        // Exercise ring eviction, partial_image_b64, invalid base64, non-media SSE, and short/JPEG ComfyUI frames.
-        let hub = PreviewHub::new();
-        for i in 0..(MAX_EVENTS_PER_JOB + 4) {
-            hub.publish(
-                "ring",
-                "image",
-                "running",
-                None,
-                None,
-                &format!("step {i}"),
-                false,
-                None,
-            );
-        }
-        assert_eq!(hub.events_after("ring", 0).len(), MAX_EVENTS_PER_JOB);
-        let resp_sse = json!({
-            "type": "response.image_generation_call.partial_image",
-            "partial_image_b64": STANDARD.encode(PNG_1X1),
-        })
-        .to_string();
-        assert!(parse_openai_partial_image_sse(&resp_sse).is_some());
-        let bad_b64 = json!({
-            "type": "image_generation.partial_image",
-            "b64_json": "!!!not-base64!!!",
-        })
-        .to_string();
-        assert!(parse_openai_partial_image_sse(&bad_b64).is_none());
-        let non_media = json!({
-            "type": "image_generation.partial_image",
-            "b64_json": STANDARD.encode(b"plain text bytes!!"),
-        })
-        .to_string();
-        assert!(parse_openai_partial_image_sse(&non_media).is_none());
-        let missing_b64 = json!({"type": "image_generation.partial_image"}).to_string();
-        assert!(parse_openai_partial_image_sse(&missing_b64).is_none());
-
-        assert!(parse_comfy_binary_preview(&[0; 4]).is_none());
-        let mut jpeg_frame = Vec::from([0, 0, 0, 1, 0, 0, 0, 1]);
-        jpeg_frame.extend_from_slice(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01");
-        assert_eq!(
-            parse_comfy_binary_preview(&jpeg_frame).unwrap().0,
-            "image/jpeg"
-        );
-        let mut bad_payload = Vec::from([0, 0, 0, 1, 0, 0, 0, 2]);
-        bad_payload.extend_from_slice(b"RIFF\x00\x00\x00\x00WAVE");
-        assert!(parse_comfy_binary_preview(&bad_payload).is_none());
-        assert!(is_terminal_phase("partial"));
-        assert!(is_terminal_phase("failed"));
-        assert!(is_terminal_phase("cancelled"));
-        assert!(is_terminal_phase("outcome_unknown"));
-        assert!(!is_terminal_phase("running"));
-    }
-
-    #[test]
-    fn provider_preview_coverage_manifest_covers_every_catalog_route() {
-        let cat = crate::router::catalog::get().expect("catalog loads");
-        let manifest: serde_json::Value = serde_json::from_str(include_str!(
-            "../../docs/testing/provider-preview-coverage.json"
-        ))
-        .expect("valid provider-preview-coverage.json");
-        let rows = manifest["routes"].as_array().expect("routes array");
-        assert_eq!(rows.len(), cat.all().count());
-        let mut seen = std::collections::BTreeSet::new();
-        for row in rows {
-            let prov = row["provider"].as_str().expect("provider");
-            let model = row["model"].as_str().expect("model");
-            let status = row["support_status"].as_str().expect("support_status");
-            assert!(
-                matches!(
-                    status,
-                    "real_media" | "real_progress" | "status_only" | "unknown"
-                ),
-                "invalid support_status {status} for {prov}/{model}"
-            );
-            assert!(
-                seen.insert((prov.to_owned(), model.to_owned())),
-                "duplicate preview coverage row {prov}/{model}"
-            );
-        }
-        for model in cat.all() {
-            assert!(
-                seen.contains(&(model.provider.clone(), model.id.clone())),
-                "missing preview coverage row for {}/{}",
-                model.provider,
-                model.id
-            );
-        }
-    }
-}
+#[path = "preview_events_tests.rs"]
+mod tests;
