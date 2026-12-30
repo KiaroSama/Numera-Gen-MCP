@@ -171,7 +171,9 @@ export function GenerationStage({
   onCancel,
 }: GenerationStageProps) {
   const phase = event?.phase ?? "submitting";
-  const terminal = ["completed", "failed", "cancelled", "outcome_unknown"].includes(phase);
+  const terminal = ["completed", "partial", "failed", "cancelled", "outcome_unknown"].includes(
+    phase,
+  );
   const previewSrc = event?.preview_asset_id
     ? apiUrl(`api/previews/${event.preview_asset_id}`)
     : null;
@@ -183,7 +185,7 @@ export function GenerationStage({
   return (
     <div className="studio-card overflow-hidden" data-generation-kind={modality}>
       <div className="relative flex min-h-[240px] flex-col items-center justify-center overflow-hidden bg-[#0c1018] p-5 text-white">
-        {finalMediaUrl && phase === "completed" ? (
+        {finalMediaUrl && (phase === "completed" || phase === "partial") ? (
           modality === "image" ? (
             <img
               src={finalMediaUrl}

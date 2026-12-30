@@ -131,7 +131,7 @@ export async function apiDelete<T>(relPath: string): Promise<T> {
   return parseJson<T>(text);
 }
 
-const TERMINAL = new Set(["completed", "failed", "cancelled", "outcome_unknown"]);
+const TERMINAL = new Set(["completed", "partial", "failed", "cancelled", "outcome_unknown"]);
 
 function isPreviewEvent(v: unknown): v is PreviewEvent {
   return (

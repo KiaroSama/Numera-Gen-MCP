@@ -165,7 +165,7 @@ fn allowed(model: &Model) -> &'static str {
         "runway" => "ratio duration seed",
         "openai-speech" | "relay-speech" => "voice response_format speed instructions",
         "openai-audio" => "voice response_format format instructions",
-        "gemini-speech" => "voice language_code",
+        "gemini-speech" => "voice language_code speakers",
         "gemini-music" => {
             if model.provider == "vertex" {
                 "negative_prompt seed"
@@ -269,6 +269,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
             .is_some_and(|s| !s.is_empty() && s.len() <= n && !s.contains('\0'))
     };
     match key {
+        "speakers" => value.is_array(),
         "duration" | "duration_seconds" => {
             int(1, 86_400)
                 || value.as_str().is_some_and(|s| {

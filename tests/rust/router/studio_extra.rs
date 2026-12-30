@@ -210,6 +210,43 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .count();
     assert_eq!(cov["routes"].as_array().unwrap().len(), cat_count);
 
+    let configured: Value = http
+        .get(format!(
+            "{origin}{prefix}api/models?connection=art&mode=text-to-image"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let rows = configured["models"].as_array().unwrap();
+    assert!(rows.iter().all(|m| m["provider"] == "openai"));
+    assert!(rows.iter().any(|m| m["id"] == "gpt-image-2"
+        && m["controls"].is_array()
+        && m["prompt_rule"] == "required"));
+    for fields in [
+        json!({"provider":"google"}),
+        json!({"model":"missing"}),
+        json!({"parameters":{"invalid_control":true}}),
+        json!({"mode":"text-to-video"}),
+    ] {
+        let mut item = json!({"connection":"art","model":"gpt-image-2","prompt":"Test"});
+        item.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        let response = http
+            .post(format!("{origin}{prefix}api/create/plan"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&item)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
     // Single plan + no-checkbox submit returns job handle immediately.
     let plan: Value = http
         .post(format!("{origin}{prefix}api/create/plan"))
@@ -233,6 +270,20 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
     assert_eq!(plan["modality"], "image");
     assert_eq!(plan["operation"], "generate_media");
 
+    assert_eq!(plan["provider"], "openai");
+    for bad in [ticket_id, "invalid", "00000000-0000-0000-0000-000000000000"] {
+        let response = http
+            .post(format!("{origin}{prefix}api/create/batch/submit"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, &origin)
+            .header("X-Numera-CSRF", &csrf)
+            .json(&json!({"ticket_ids":[ticket_id,bad]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    // Failed batch submissions must leave the first ticket usable.
     let submit_res = http
         .post(format!("{origin}{prefix}api/create/submit"))
         .header(header::COOKIE, &cookie)
@@ -293,6 +344,21 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
     assert_eq!(batch["count"], 2);
     assert_eq!(batch["items"][1]["operation"], "generate_media");
 
+    let discarded: Value = http
+        .post(format!("{origin}{prefix}api/create/discard"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(
+            &json!({"ticket_ids":[batch["items"][0]["ticket_id"],batch["items"][1]["ticket_id"]]}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(discarded["discarded"], 2);
     // Batch submit rejects empty list.
     assert_eq!(
         http.post(format!("{origin}{prefix}api/create/batch/submit"))

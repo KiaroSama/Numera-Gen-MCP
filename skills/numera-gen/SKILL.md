@@ -102,7 +102,7 @@ recursive routing back into a `comfyui` connection or `workflow` model.
 ## Supported media modes and formats
 
 All 11 modes (`text-to-image`, `image-to-image`, `text-to-video`, `image-to-video`,
-`video-to-video`, `text-to-audio`, `audio-to-audio`, `video-to-audio`, `text-to-3d`, `image-to-3d`,
+`video-to-video`, `text-to-audio`, `image-to-audio`, `audio-to-audio`, `video-to-audio`, `text-to-3d`, `image-to-3d`,
 `3d-to-3d`) plus route-specific `audio-to-video` and `video-to-image` entries are modeled across 32
 provider profiles (including NovelAI V5, fal, Kling 4.5 Preview, Higgsfield Cinema Studio 4.0,
 OpenAI, Surplus Intelligence, DeepInfra, OpenRouter, Meta Muse, ComfyUI, Google Gemini/Vertex,

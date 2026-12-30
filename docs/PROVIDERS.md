@@ -47,6 +47,23 @@ non-image prediction dispatch (`video`, `audio`, `3d`), and direct Google Develo
 (`:predictLongRunning`). Provider icon assets and attribution rules live in
 [PROVIDER-ICONS.md](PROVIDER-ICONS.md).
 
+## Studio model selection and audio inputs
+
+Create lists enabled models for the selected connection and mode. A review checks the
+provider contract before submission. Closing the review discards the pending tickets.
+Changing the configuration invalidates earlier reviews. The HTTP request limit is
+4 MiB including base64 overhead and repeated batch inputs.
+
+- [Gemini speech](https://ai.google.dev/gemini-api/docs/speech-generation) accepts a single
+  voice or two distinct speaker names with their own voices. Match the names in the script.
+- [Google Lyria](https://aistudio.google.com/docs/music-generation?generate-content=true#image-to-music)
+  supports a prompt and 1–10 images in `image-to-audio` on `lyria-3.5` and
+  `lyria-3-clip-preview`. Clip returns MP3. Use `audio-to-audio` on `lyria-4` for
+  one instrumental audio reference. Signed multi-turn editing is outside this route.
+- [Replicate Lyria 3.5](https://replicate.com/google/lyria-3.5/api/schema) maps image
+  inputs to the prediction's `images` array. Existing connection declarations need
+  the new mode enabled before it appears in Create.
+
 ## Auth and availability modes
 
 - **API Key (`api`):** documented HTTP endpoint using a Bearer token, `Key` token, or provider

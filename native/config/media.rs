@@ -15,6 +15,7 @@ pub const MODES: &[&str] = &[
     "video-to-video",
     "text-to-audio",
     "audio-to-audio",
+    "image-to-audio",
     "video-to-audio",
     "text-to-3d",
     "image-to-3d",

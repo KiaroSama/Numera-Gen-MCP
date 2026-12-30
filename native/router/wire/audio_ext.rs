@@ -68,14 +68,17 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                 let arr = speakers.as_array().ok_or_else(|| {
                     invalid("speakers must be an array of { speaker, voice } entries.")
                 })?;
-                if arr.len() < 2 || arr.len() > 8 {
+                if arr.len() != 2 || obj.get("voice").is_some() {
                     return Err(invalid(
-                        "Multi-speaker Gemini TTS requires between 2 and 8 speaker definitions.",
+                        "Multi-speaker Gemini TTS requires exactly two speakers and no single voice.",
                     ));
                 }
                 let mut configs = Vec::with_capacity(arr.len());
                 let mut seen = std::collections::BTreeSet::new();
                 for entry in arr {
+                    if !entry.as_object().is_some_and(|o| o.len() == 2) {
+                        return Err(invalid("Each entry must contain only speaker and voice."));
+                    }
                     let name = entry["speaker"]
                         .as_str()
                         .map(str::trim)
@@ -166,7 +169,20 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
                     }
                     parts[0]["thoughtSignature"] = json!(sig);
                 }
-                if !input.refs.is_empty() {
+                if input.request.mode == "image-to-audio"
+                    && matches!(model.as_str(), "lyria-3.5" | "lyria-3-clip-preview")
+                {
+                    for url in input.images()? {
+                        let data = super::data(url)?;
+                        let mime = url
+                            .strip_prefix("data:")
+                            .and_then(|s| s.split_once(';'))
+                            .map(|(mime, _)| mime)
+                            .filter(|s| matches!(*s, "image/png" | "image/jpeg" | "image/webp"))
+                            .ok_or_else(|| invalid("Use a PNG, JPEG or WebP image for Lyria."))?;
+                        parts.push(json!({"inlineData":{"mimeType":mime,"data":data}}));
+                    }
+                } else if !input.refs.is_empty() {
                     if model != "lyria-4" || input.refs.len() != 1 {
                         return Err(invalid(
                             "Only Lyria 4 accepts one instrumental audio reference on this route.",

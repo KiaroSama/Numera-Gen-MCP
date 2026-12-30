@@ -269,7 +269,7 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
 fn roles(mode: &str) -> Vec<String> {
     match mode {
         "image-to-video" => vec!["first_frame".into()],
-        "image-to-image" | "image-to-3d" => vec!["image".into()],
+        "image-to-image" | "image-to-3d" | "image-to-audio" => vec!["image".into()],
         "audio-to-audio" | "audio-to-video" => vec!["audio".into()],
         "video-to-video" | "video-to-audio" => vec!["video".into()],
         "3d-to-3d" => vec!["mesh".into()],

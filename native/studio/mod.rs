@@ -357,6 +357,7 @@ impl Studio {
     async fn handle_api_post(&self, sub: &str, body: &Value) -> Result<Reply> {
         let mut set_theme: Option<&'static str> = None;
         let val = match sub {
+            "create/discard" => self.api_create_discard(body)?,
             "create/plan" => self.api_create_plan(body).await?,
             "create/submit" => self.api_create_submit(body).await?,
             "create/batch/plan" => self.api_create_batch_plan(body).await?,

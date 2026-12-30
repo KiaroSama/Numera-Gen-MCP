@@ -30,6 +30,44 @@ pub(super) fn enrich_connection(c: &mut Value) {
     c["icon"] = icons::icon_meta(&pid);
 }
 
+pub(super) fn configured_models(
+    c: &crate::compat::value::Value,
+    provider: &str,
+    mode: Option<&str>,
+) -> Vec<Value> {
+    use crate::router::{probe, wire};
+    crate::error::array(&c["configuredModels"])
+        .iter()
+        .filter_map(|entry| {
+            let id = entry["id"].as_str()?;
+            let row = probe::eligible(c, id).ok()?;
+            let declared = crate::config::media::declaration(c, &id.into())?;
+            let modes: Vec<_> = crate::error::array(&declared["modes"])
+                .iter()
+                .filter_map(|v| v.as_str())
+                .filter(|m| row.is_none_or(|r| r.require(m).is_ok()))
+                .collect();
+            if modes.is_empty() || mode.is_some_and(|m| !modes.contains(&m)) {
+                return None;
+            }
+            Some(json!({
+                "provider":provider,"id":id,"name":row.map_or(id,|r|r.name.as_str()),"modes":modes,
+                "engine":row.map(|r|r.engine.as_str()).or_else(||c["adapter"].as_str()),
+                "availability":row.map_or("configured",|r|r.availability()),
+                "prompt_rule":format!("{:?}",wire::prompt_rule(row)).to_ascii_lowercase(),
+                "controls":row.map(wire::controls).unwrap_or_default(),
+                "required":row.and_then(|r|r.limits.get("required")),
+                "bindings":row.and_then(|r|r.limits.get("bindings")),
+                "public_urls":row.is_some_and(|r|r.limits["public_urls"]==true),
+                "parameters":row.map(|r|if r.engine=="gemini-music"&&r.provider=="google"{
+                    json!({"output_format":{"type":"string","values":r.limits["formats"]}})
+                }else{r.limits["parameters"].clone()}),
+                "icon":icons::icon_meta(provider),
+            }))
+        })
+        .collect()
+}
+
 fn category_for_provider(p: &catalog::Provider) -> &'static str {
     if p.id == "flow" {
         "CLI / Browser"
@@ -42,11 +80,11 @@ fn category_for_provider(p: &catalog::Provider) -> &'static str {
     }
 }
 
-fn summary_json(s: &catalog::ProviderSummary) -> Value {
+fn summary_json(s: &catalog::ProviderSummary, api_count: usize) -> Value {
     let modalities: Vec<&String> = s.outputs.iter().collect();
     json!({
         "total": s.model_count,
-        "api": usize::from(s.has_api),
+        "api": api_count,
         "max_tier": s.max_tier,
         "modalities": modalities,
         "has_api": s.has_api,
@@ -80,7 +118,7 @@ fn cached_providers() -> Result<&'static [CachedProvider]> {
                 .unwrap_or_default();
             let api_models = cat
                 .group(&p.id)
-                .filter(|m| m.availability() == "api" || m.availability() == "gflow")
+                .filter(|m| m.availability() == "api")
                 .count();
             let base = json!({
                 "id": p.id,
@@ -200,7 +238,7 @@ impl Studio {
                 "base_url": p.base,
                 "auth_kinds": p.credential.as_slice(),
                 "icon": icons::icon_meta(&p.id),
-                "summary": summary.map(summary_json),
+                "summary": summary.map(|s|summary_json(s,models.iter().filter(|m|m["availability"]=="api").count())),
             },
             "models": models,
             "connections": conns,
@@ -210,6 +248,21 @@ impl Studio {
 
     pub(super) async fn api_models(&self, params: &BTreeMap<String, String>) -> Result<Value> {
         let cat = catalog::get()?;
+        if let Some(name) = params.get("connection") {
+            let (_, c) = self.app.current()?.config.select(Some(name))?;
+            let mut meta =
+                json!({"provider":c["provider"].as_str(),"adapter":c["adapter"].as_str()});
+            enrich_connection(&mut meta);
+            let models = configured_models(
+                &c,
+                meta["provider"].as_str().unwrap_or("generic"),
+                params
+                    .get("mode")
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty()),
+            );
+            return Ok(json!({"total":models.len(),"models":models}));
+        }
         let mut args = json!({
             "offset": params.get("offset").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
             "limit": params.get("limit").and_then(|v| v.parse::<u64>().ok()).unwrap_or(100).clamp(1, 100),
@@ -226,6 +279,7 @@ impl Studio {
             for m in arr {
                 if let Some(pid) = m["provider"].as_str().map(str::to_owned) {
                     m["icon"] = icons::icon_meta(&pid);
+                    m["unit_usd"] = m["limits"]["unit_usd"].clone();
                 }
             }
         }
@@ -253,14 +307,34 @@ impl Studio {
     }
 
     pub(super) async fn api_connections(&self) -> Result<Value> {
+        let snap = self.app.current()?;
         let res = self
             .app
-            .call("list_connections", compat_json!({}), &self.app.stop)
+            .call_snapshot(
+                snap.clone(),
+                "list_connections",
+                compat_json!({}),
+                &self.app.stop,
+            )
             .await?;
         let mut v = typed(&res)?;
         if let Some(arr) = v["connections"].as_array_mut() {
             for c in arr {
                 enrich_connection(c);
+                if let Some(name) = c["name"].as_str()
+                    && let Ok((_, cfg)) = snap.config.select(Some(name))
+                {
+                    let routes =
+                        configured_models(&cfg, c["provider"].as_str().unwrap_or("generic"), None);
+                    c["routes"] = Value::Object(
+                        routes
+                            .into_iter()
+                            .filter_map(|r| {
+                                Some((r["id"].as_str()?.to_owned(), r["modes"].clone()))
+                            })
+                            .collect(),
+                    );
+                }
             }
         }
         Ok(v)
@@ -314,15 +388,19 @@ impl Studio {
             }
         }
         if action == "save"
-            && payload["models"].as_array().is_none_or(Vec::is_empty)
+            && payload.get("models").is_none()
             && let Some(pid) = payload["provider"].as_str()
             && let Ok(cat) = catalog::get()
         {
             let defaults: Vec<String> = cat
                 .group(pid)
-                .filter(|m| matches!(m.availability(), "api" | "gflow" | "local"))
+                .filter(|m| {
+                    matches!(
+                        m.availability(),
+                        "api" | "gflow" | "local_workflow" | "cookie"
+                    )
+                })
                 .map(|m| m.id.clone())
-                .take(75)
                 .collect();
             if !defaults.is_empty() {
                 payload["models"] = json!(defaults);
@@ -409,7 +487,8 @@ mod tests {
         assert!(items.len() >= 20);
         assert!(items.iter().any(|p| p.id == "flow"));
         if let Some(s) = cat.summary("openai") {
-            let j = summary_json(s);
+            let j = summary_json(s, 9);
+            assert_eq!(j["api"], 9);
             assert!(j["total"].as_u64().unwrap() > 0);
         }
     }

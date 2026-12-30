@@ -3,11 +3,16 @@ use super::{Result, Studio, invalid};
 use crate::{
     compat::value::Value as Compat,
     error::NumeraError,
-    router::{catalog, typed, usage},
+    router::{probe, typed, usage},
     services::preview_events::classify_modality,
+    services::{generation::Generation, media_request, provider},
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Weak},
+};
 use uuid::Uuid;
 
 const TICKET_LIFETIME: Duration = Duration::from_secs(900);
@@ -16,7 +21,8 @@ const MAX_BATCH_ITEMS: usize = 20;
 pub(super) struct PlanTicket {
     pub created: Instant,
     pub operation: String,
-    pub args: Value,
+    args: Compat,
+    snapshot: Weak<Generation>,
     pub modality: &'static str,
 }
 
@@ -24,7 +30,7 @@ fn operation_for_mode(_mode: &str, _has_refs: bool) -> &'static str {
     "generate_media"
 }
 
-fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str, Value)> {
+fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
     let connection = item["connection"]
         .as_str()
         .map(str::trim)
@@ -41,24 +47,21 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str, Va
         .filter(|s| !s.is_empty())
         .unwrap_or("text-to-image");
     let prompt = item["prompt"].as_str().map(str::to_owned);
+    if item.get("parameters").is_some_and(|v| !v.is_object())
+        || item.get("references").is_some_and(|v| !v.is_array())
+    {
+        return Err(invalid(
+            "Expected a parameters object and a references array.",
+        ));
+    }
     let parameters = item["parameters"].as_object().cloned().unwrap_or_default();
-    let references: Vec<Value> = item["references"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|mut r| {
-            if r["role"].as_str() == Some("reference") {
-                let normalized = if r["kind"].as_str() == Some("audio") {
-                    "audio"
-                } else {
-                    "image"
-                };
-                r["role"] = json!(normalized);
-            }
-            r
-        })
-        .collect();
+    let mut references = item["references"].as_array().cloned().unwrap_or_default();
+    for r in &mut references {
+        if let Some(obj) = r.as_object_mut() {
+            obj.remove("mime");
+            obj.remove("name");
+        }
+    }
     let has_refs = !references.is_empty();
     let op = operation_for_mode(mode, has_refs);
     let modality = classify_modality(mode, op);
@@ -79,91 +82,208 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str, Va
         args["prompt"] = json!(p);
     }
     if !parameters.is_empty() {
-        args["parameters"] = Value::Object(parameters.clone());
+        args["parameters"] = Value::Object(parameters);
     }
     if !references.is_empty() {
         args["references"] = Value::Array(references);
     }
-    let prov = item["provider"].as_str().unwrap_or("");
-    let cat_model = if !prov.is_empty() {
-        usage::lookup_catalog_model_for(prov, model)
-    } else {
-        catalog::get().ok().and_then(|c| c.find_any(model))
-    };
-    let estimate = usage::estimate_cost(cat_model, model, &Value::Object(parameters));
-    let estimate_json = serde_json::to_value(estimate).unwrap_or_else(|_| json!({}));
-    Ok((op.to_owned(), args, modality, estimate_json))
+    Ok((op.to_owned(), args, modality))
+}
+
+fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, PlanTicket, Value)> {
+    let (operation, mut args, modality) = build_args_from_item(body)?;
+    let ticket_id = Uuid::new_v4();
+    let connection = args["connection"].as_str().unwrap_or("").to_owned();
+    let model = args["model"].as_str().unwrap_or("").to_owned();
+    let mode = args["mode"].as_str().unwrap_or("").to_owned();
+    let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
+    let (_, c) = snapshot.config.select(Some(&connection))?;
+    let row = probe::eligible(&c, &model)?;
+    let mut metadata = json!({"provider":c["provider"].as_str(),"adapter":c["adapter"].as_str()});
+    super::api_providers::enrich_connection(&mut metadata);
+    let provider_id = &metadata["provider"];
+    if body["provider"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty() && provider_id != s)
+    {
+        return Err(invalid("Provider does not match this connection."));
+    }
+    if !crate::config::media::declaration(&c, &model.as_str().into()).is_some_and(|d| {
+        crate::error::array(&d["modes"])
+            .iter()
+            .any(|m| m == mode.as_str())
+    }) {
+        return Err(invalid("Selected model does not declare this media mode."));
+    }
+    // Older Studio clients sent 'reference' for ordinary OpenAI image inputs.
+    if row.is_some_and(|r| r.engine == "openai-image")
+        && let Some(refs) = args.get_mut("references").and_then(Value::as_array_mut)
+    {
+        for r in refs {
+            if r["kind"] == "image" && r["role"] == "reference" {
+                r["role"] = json!("image");
+            }
+        }
+    }
+    let raw = Compat::from_serde(&args)?;
+    let parsed =
+        media_request::Request::parse_with_limits(raw.clone(), c["adapter"] == "generator")?;
+    let effective = media_request::effective_parameters(&c, &model, &parsed)?;
+    if c["adapter"] == "generator" {
+        provider::preflight(
+            &c,
+            provider::lookup(&c, &model)?,
+            &parsed,
+            &effective,
+            &snapshot.config.value,
+        )?;
+    } else if c["adapter"] == "fal-queue" {
+        media_request::preflight_with_contract(
+            &model,
+            &parsed,
+            &effective,
+            &snapshot.config.value,
+            c["modelOverrides"]
+                .get(model.as_str())
+                .and_then(|e| e.get("falContract")),
+        )?;
+    }
+    let cost_estimate = usage::estimate_cost(row, &model, &effective);
+    let summary = json!({
+        "ticket_id": ticket_id.to_string(),
+        "request_id": request_id,
+        "operation": operation,
+        "provider": provider_id,
+        "connection": connection,
+        "model": model,
+        "mode": mode,
+        "modality": modality,
+        "prompt_preview": args["prompt"].as_str().unwrap_or("").chars().take(240).collect::<String>(),
+        "input_count": args["references"].as_array().map_or(0, Vec::len),
+        "cost_estimate": cost_estimate,
+        "expires_in_seconds": TICKET_LIFETIME.as_secs(),
+    });
+    Ok((
+        ticket_id,
+        PlanTicket {
+            created: Instant::now(),
+            operation,
+            args: raw,
+            modality,
+            snapshot: Arc::downgrade(snapshot),
+        },
+        summary,
+    ))
+}
+
+fn ticket_ids(body: &Value) -> Result<Vec<Uuid>> {
+    let ids = body["ticket_ids"]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
+        .ok_or_else(|| invalid("Provide between 1 and 20 ticket IDs."))?;
+    let mut seen = HashSet::new();
+    ids.iter()
+        .map(|id| {
+            id.as_str()
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .filter(|id| seen.insert(*id))
+                .ok_or_else(|| invalid("Invalid or duplicate ticket ID."))
+        })
+        .collect()
 }
 
 impl Studio {
-    pub(super) async fn api_create_plan(&self, body: &Value) -> Result<Value> {
-        let (operation, args, modality, cost_estimate) = build_args_from_item(body)?;
-        let ticket_id = Uuid::new_v4();
-        let connection = args["connection"].as_str().unwrap_or("").to_owned();
-        let model = args["model"].as_str().unwrap_or("").to_owned();
-        let mode = args["mode"].as_str().unwrap_or("").to_owned();
-        let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
-        let provider_id = body["provider"].as_str().unwrap_or("").to_owned();
-        {
-            let mut tickets = self
-                .plan_tickets
-                .lock()
-                .map_err(|_| NumeraError::runtime())?;
-            tickets.retain(|_, t| t.created.elapsed() < TICKET_LIFETIME);
-            if tickets.len() >= 64 {
-                return Err(invalid(
-                    "Too many open plans. Submit or cancel an earlier plan.",
-                ));
+    fn plan_items(&self, items: &[Value]) -> Result<Vec<Value>> {
+        let snapshot = self.app.current()?;
+        let mut seen = HashSet::new();
+        let mut plans = Vec::new();
+        let mut summaries = Vec::new();
+        for item in items {
+            let (id, ticket, summary) = validated_plan(&snapshot, item)?;
+            if !seen.insert(summary["request_id"].clone()) {
+                return Err(invalid("Duplicate request ID."));
             }
-            tickets.insert(
-                ticket_id,
-                PlanTicket {
-                    created: Instant::now(),
-                    operation: operation.clone(),
-                    args: args.clone(),
-                    modality,
-                },
-            );
+            plans.push((id, ticket));
+            summaries.push(summary);
         }
-        Ok(json!({
-            "ticket_id": ticket_id.to_string(),
-            "request_id": request_id,
-            "operation": operation,
-            "provider": provider_id,
-            "connection": connection,
-            "model": model,
-            "mode": mode,
-            "modality": modality,
-            "prompt_preview": args["prompt"].as_str().unwrap_or("").chars().take(240).collect::<String>(),
-            "input_count": args["references"].as_array().map_or(0, Vec::len),
-            "cost_estimate": cost_estimate,
-            "expires_in_seconds": TICKET_LIFETIME.as_secs(),
-        }))
+        let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
+        tickets
+            .retain(|_, t| t.created.elapsed() < TICKET_LIFETIME && t.snapshot.strong_count() > 0);
+        if tickets.len() + plans.len() > 64 {
+            return Err(invalid(
+                "Too many open plans. Submit or cancel an earlier plan.",
+            ));
+        }
+        tickets.extend(plans);
+        Ok(summaries)
     }
 
-    /// Consume a plan ticket and dispatch immediately — no approval checkbox required.
+    pub(super) async fn api_create_plan(&self, body: &Value) -> Result<Value> {
+        self.plan_items(std::slice::from_ref(body))?
+            .pop()
+            .ok_or_else(NumeraError::runtime)
+    }
+
+    pub(super) fn api_create_discard(&self, body: &Value) -> Result<Value> {
+        let ids = ticket_ids(body)?;
+        let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
+        let discarded = ids.iter().filter(|id| tickets.remove(id).is_some()).count();
+        Ok(json!({"discarded":discarded}))
+    }
+
     pub(super) async fn api_create_submit(&self, body: &Value) -> Result<Value> {
-        let raw_id = body["ticket_id"]
-            .as_str()
-            .ok_or_else(|| invalid("Missing plan ticket ID."))?;
-        let ticket_id = Uuid::parse_str(raw_id).map_err(|_| invalid("Invalid plan ticket ID."))?;
-        let ticket = {
-            let mut tickets = self
-                .plan_tickets
-                .lock()
-                .map_err(|_| NumeraError::runtime())?;
-            tickets.remove(&ticket_id).ok_or_else(|| {
-                invalid("This plan expired or was already sent. Review Jobs before retrying.")
-            })?
-        };
-        if ticket.created.elapsed() >= TICKET_LIFETIME {
-            return Err(invalid("This plan expired. Open the send dialog again."));
+        self.submit_items(ticket_ids(&json!({"ticket_ids":[body["ticket_id"]]}))?)?
+            .pop()
+            .ok_or_else(NumeraError::runtime)
+    }
+
+    fn submit_items(&self, ids: Vec<Uuid>) -> Result<Vec<Value>> {
+        let snapshot = self.app.current()?;
+        let current = Arc::downgrade(&snapshot);
+        let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
+        // Validate every ticket under the same lock before consuming or dispatching any.
+        let mut seen = HashSet::new();
+        for id in &ids {
+            let ticket = tickets.get(id).ok_or_else(|| {
+                invalid("Plan missing or already submitted. Review Jobs before retrying.")
+            })?;
+            if ticket.created.elapsed() >= TICKET_LIFETIME
+                || !Weak::ptr_eq(&ticket.snapshot, &current)
+            {
+                return Err(invalid(
+                    "Plan expired or configuration changed. Review a new plan.",
+                ));
+            }
+            if !seen.insert(ticket.args["request_id"].as_str()) {
+                return Err(invalid("Duplicate request ID."));
+            }
         }
+        let ready = ids
+            .into_iter()
+            .map(|id| tickets.remove(&id).ok_or_else(NumeraError::runtime))
+            .collect::<Result<Vec<_>>>()?;
+        drop(tickets);
+        Ok(ready
+            .into_iter()
+            .map(|t| self.dispatch(snapshot.clone(), t))
+            .collect())
+    }
+
+    fn dispatch(&self, snapshot: Arc<Generation>, ticket: PlanTicket) -> Value {
         let req_id = ticket.args["request_id"].as_str().unwrap_or("").to_owned();
         let modality = ticket.modality;
         let app = self.app.clone();
         let operation = ticket.operation;
-        let args = ticket.args;
+        let compat_args = ticket.args;
         app.previews.publish(
             &req_id,
             modality,
@@ -175,7 +295,7 @@ impl Studio {
             None,
         );
         let req_id_bg = req_id.clone();
-        let compat_args = Compat::from_serde(&args)?;
+
         tokio::spawn(async move {
             app.previews.publish(
                 &req_id_bg,
@@ -191,20 +311,20 @@ impl Studio {
                 app.previews.clone(),
                 req_id_bg.clone(),
                 modality,
-                app.call(&operation, compat_args, &app.stop),
+                app.call_snapshot(snapshot, &operation, compat_args, &app.stop),
             )
             .await;
             match res {
                 Ok(val) => {
                     let parsed = typed(&val).unwrap_or_else(|_| json!({}));
-                    let status = parsed["status"].as_str().unwrap_or("completed");
+                    let status = parsed["status"].as_str().unwrap_or("outcome_unknown");
                     let phase = if matches!(
                         status,
                         "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
                     ) {
                         status
                     } else {
-                        "completed"
+                        "outcome_unknown"
                     };
                     app.previews.publish(
                         &req_id_bg,
@@ -231,13 +351,13 @@ impl Studio {
                 }
             }
         });
-        Ok(json!({
+        json!({
             "submitted": true,
             "request_id": req_id,
             "job_id": req_id,
             "modality": modality,
             "status": "submitting",
-        }))
+        })
     }
 
     pub(super) async fn api_create_batch_plan(&self, body: &Value) -> Result<Value> {
@@ -245,16 +365,14 @@ impl Studio {
             .as_array()
             .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
             .ok_or_else(|| invalid("Batch requires between 1 and 20 items."))?;
-        let mut planned = Vec::with_capacity(items.len());
+        let planned = self.plan_items(items)?;
         let mut total_usd = 0.0f64;
         let mut all_known = true;
-        for item in items {
-            let p = self.api_create_plan(item).await?;
+        for p in &planned {
             match p["cost_estimate"]["estimated_usd"].as_f64() {
                 Some(v) => total_usd += v,
                 None => all_known = false,
             }
-            planned.push(p);
         }
         Ok(json!({
             "count": planned.len(),
@@ -264,15 +382,7 @@ impl Studio {
     }
 
     pub(super) async fn api_create_batch_submit(&self, body: &Value) -> Result<Value> {
-        let ids = body["ticket_ids"]
-            .as_array()
-            .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
-            .ok_or_else(|| invalid("Submit between 1 and 20 batch ticket IDs."))?;
-        let mut submitted = Vec::with_capacity(ids.len());
-        for id in ids {
-            let res = self.api_create_submit(&json!({ "ticket_id": id })).await?;
-            submitted.push(res);
-        }
+        let submitted = self.submit_items(ticket_ids(body)?)?;
         Ok(json!({
             "count": submitted.len(),
             "jobs": submitted,
@@ -294,7 +404,7 @@ mod tests {
         );
         assert_eq!(operation_for_mode("text-to-audio", false), "generate_media");
 
-        let (op_t2i, args_t2i, mod_t2i, _) = build_args_from_item(&json!({
+        let (op_t2i, args_t2i, mod_t2i) = build_args_from_item(&json!({
             "connection": "fal",
             "provider": "fal",
             "model": "fal-ai/flux/schnell",
@@ -318,7 +428,7 @@ mod tests {
         assert!(build_args_from_item(&json!({})).is_err());
         assert!(build_args_from_item(&json!({"connection": "art"})).is_err());
 
-        let (op, args, modality, _) = build_args_from_item(&json!({
+        let (op, args, modality) = build_args_from_item(&json!({
             "connection": "oa",
             "provider": "openai",
             "model": "gpt-image-2",
@@ -336,11 +446,11 @@ mod tests {
         assert_eq!(op, "generate_media");
         assert_eq!(modality, "image");
         assert_eq!(args["request_id"], "custom-1");
-        assert_eq!(args["references"][0]["role"], "image");
-        assert_eq!(args["references"][1]["role"], "audio");
+        assert_eq!(args["references"][0]["role"], "reference");
+        assert_eq!(args["references"][1]["role"], "reference");
         assert_eq!(args["references"][2]["role"], "mask");
 
-        let (op2, args2, mod2, _) = build_args_from_item(&json!({
+        let (op2, args2, mod2) = build_args_from_item(&json!({
             "connection": "el",
             "model": "eleven_v3",
             "mode": "text-to-audio"

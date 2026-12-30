@@ -533,3 +533,64 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let six = vec![img_a.clone(); 6];
     assert!(run("prunaai/p-image-edit", "image-to-image", Some("edit"), &six).is_err());
 }
+
+#[test]
+fn gemini_two_speakers_pass_through_the_catalog_wire_gate() {
+    use super::tests_prepare::{prep, req};
+    let model = catalog::get()
+        .unwrap()
+        .group("google")
+        .find(|m| m.engine == "gemini-speech")
+        .unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let pair = json!([{"speaker":"A","voice":"Kore"},{"speaker":"B","voice":"Puck"}]);
+    let prepare = |params| {
+        let request = req("text-to-audio", Some("A: Hello. B: Hi."), params, vec![]);
+        prep(model, &request, &[], &conn)
+    };
+    let op = prepare(json!({"speakers":pair})).unwrap();
+    let speech = &op.data["generationConfig"]["speechConfig"];
+    assert_eq!(
+        speech["multiSpeakerVoiceConfig"]["speakerVoiceConfigs"][1]["speaker"],
+        "B"
+    );
+    assert!(speech.get("voiceConfig").is_none());
+    assert!(prepare(json!({"voice":"Kore","speakers":pair})).is_err());
+    assert!(prepare(json!({"speakers":[pair[0],pair[1],{"speaker":"C","voice":"Kore"}]})).is_err());
+    assert!(prepare(json!({"speakers":[pair[0],pair[0]]})).is_err());
+}
+
+#[test]
+fn lyria_image_routing_keeps_provider_shapes_and_clip_format_limits() {
+    use super::tests_prepare::{input_ref, prep, req};
+    let cat = catalog::get().unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let run = |provider: &str, id: &str, count: usize, format: &str| {
+        let model = cat.model(provider, id).unwrap();
+        let refs = (0..count)
+            .map(|_| make_ref(Kind::Image, "image", PNG_1X1))
+            .collect::<Vec<_>>();
+        let req_refs = vec![input_ref(Kind::Image, "image", PNG_1X1); count];
+        let request = req(
+            "image-to-audio",
+            Some("Test"),
+            json!({"output_format":format}),
+            req_refs,
+        );
+        prep(model, &request, &refs, &conn)
+    };
+    let direct = run("google", "lyria-3.5", 10, "wav").unwrap();
+    let parts = direct.data["contents"][0]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 11);
+    assert_eq!(parts[1]["inlineData"]["mimeType"], "image/png");
+    assert!(run("google", "lyria-3.5", 11, "mp3").is_err());
+    assert!(run("google", "lyria-3.5", 0, "mp3").is_err());
+    assert!(run("google", "lyria-4", 1, "mp3").is_err());
+    assert!(run("google", "lyria-3-clip-preview", 1, "wav").is_err());
+    assert!(run("google", "lyria-3-clip-preview", 1, "mp3").is_ok());
+    let prediction = run("replicate", "google/lyria-3.5", 2, "mp3").unwrap();
+    assert_eq!(
+        prediction.data["input"]["images"],
+        json!([PNG_1X1, PNG_1X1])
+    );
+}
