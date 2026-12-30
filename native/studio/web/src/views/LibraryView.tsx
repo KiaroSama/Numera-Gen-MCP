@@ -13,44 +13,51 @@ export function LibraryView() {
   const [total, setTotal] = useState(0);
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LibraryItem | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const load = async () => {
-    const qs = new URLSearchParams({ limit: "60" });
-    if (kind !== "all") {
-      qs.set("kind", kind);
-    }
-    if (query.trim()) {
-      qs.set("q", query.trim());
-    }
-    const res = await apiGet<{ items: Array<LibraryItem>; total: number }>(
-      `api/library?${qs.toString()}`,
-    );
-    setItems(res.items);
-    setTotal(res.total);
-  };
-
   useEffect(() => {
     let active = true;
-    const qs = new URLSearchParams({ limit: "60" });
+    const qs = new URLSearchParams({ limit: "60", offset: String(offset) });
     if (kind !== "all") {
       qs.set("kind", kind);
     }
+    if (appliedQuery) {
+      qs.set("q", appliedQuery);
+    }
+    setLoading(true);
+    setError(null);
     apiGet<{ items: Array<LibraryItem>; total: number }>(`api/library?${qs.toString()}`)
       .then((res) => {
-        if (!active) {
-          return;
-        }
+        if (!active) return;
         setItems(res.items);
         setTotal(res.total);
+        if (offset >= res.total && offset > 0) {
+          setOffset(Math.max(0, Math.floor((res.total - 1) / 60) * 60));
+        }
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load library.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [kind]);
+  }, [kind, appliedQuery, offset, refresh]);
+
+  const load = () => {
+    setOffset(0);
+    setAppliedQuery(query.trim());
+    setRefresh((v) => v + 1);
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -65,7 +72,7 @@ export function LibraryView() {
   const handleDelete = async (id: string) => {
     await apiDelete(`api/library/${encodeURIComponent(id)}`);
     setSelected(null);
-    await load();
+    setRefresh((v) => v + 1);
     showToast("Output deleted.");
   };
 
@@ -77,7 +84,7 @@ export function LibraryView() {
             <button
               key={k}
               type="button"
-              onClick={() => setKind(k)}
+              onClick={() => { setKind(k); setOffset(0); }}
               className={`btn !px-3 !py-1.5 !text-xs ${kind === k ? "btn-primary" : ""}`}
             >
               {k === "all" ? `All (${total})` : k.toUpperCase()}
@@ -107,7 +114,10 @@ export function LibraryView() {
         </div>
       )}
 
-      {items.length === 0 ? (
+      {error && <div role="alert" className="text-xs text-[var(--danger)]">{error}</div>}
+      {loading ? (
+        <div role="status" className="studio-card p-6 text-sm">Loading outputs…</div>
+      ) : items.length === 0 ? (
         <div className="studio-card py-14 text-center text-sm text-[var(--fg-soft)]">
           No saved outputs match this filter.
         </div>
@@ -166,6 +176,16 @@ export function LibraryView() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {!loading && total > 0 && (
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" className="btn" disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - 60))}>Previous</button>
+          <span className="text-xs">{offset + 1}–{Math.min(offset + 60, total)} of {total}</span>
+          <button type="button" className="btn" disabled={offset + 60 >= total}
+            onClick={() => setOffset(offset + 60)}>Next</button>
         </div>
       )}
 

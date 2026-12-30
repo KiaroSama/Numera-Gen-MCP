@@ -72,6 +72,41 @@ fn compat_vec_to_json(items: Vec<crate::compat::value::Value>) -> Vec<Value> {
     items.into_iter().filter_map(|v| typed(&v).ok()).collect()
 }
 
+// The store returns one look-ahead row. Scan bounded pages without counting it twice.
+fn library_page(
+    mut read: impl FnMut(u32, u32) -> Result<Vec<Value>>,
+    kind: Option<&str>,
+    search: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<(usize, Vec<Value>)> {
+    const PAGE: u32 = 128;
+    let mut scanned = 0u32;
+    let mut total = 0usize;
+    let mut items = Vec::new();
+    loop {
+        let page = read(scanned, PAGE)?;
+        let more = page.len() > PAGE as usize;
+        for row in page.into_iter().take(PAGE as usize) {
+            let kind_ok = kind.is_none_or(|k| k == "all" || row["kind"].as_str().unwrap_or("image") == k);
+            let search_ok = search.is_empty() || ["prompt", "model", "provider", "output_id"]
+                .iter()
+                .any(|key| row[*key].as_str().unwrap_or("").to_ascii_lowercase().contains(search));
+            if kind_ok && search_ok {
+                if total >= offset as usize && items.len() < limit as usize {
+                    items.push(row);
+                }
+                total += 1;
+            }
+        }
+        if !more {
+            break;
+        }
+        scanned = scanned.checked_add(PAGE).ok_or_else(NumeraError::runtime)?;
+    }
+    Ok((total, items))
+}
+
 fn filter_usage_window(summary: &mut usage::UsageSummary, from: Option<&str>, to: Option<&str>) {
     if from.is_none() && to.is_none() {
         return;
@@ -134,9 +169,13 @@ impl Studio {
         let gflow = self.cached_or_fast_gflow_status(&root);
         let (jobs, outputs, summary) = {
             let store = locked(&self.app.store)?;
-            let jobs = compat_vec_to_json(store.list_jobs(None, 0, 12).unwrap_or_default());
-            let outputs =
-                compat_vec_to_json(store.list_outputs_enriched(0, 12).unwrap_or_default());
+            let mut jobs = compat_vec_to_json(store.list_jobs(None, 0, 12)?);
+            let mut outputs = compat_vec_to_json(store.list_outputs_enriched(0, 12)?);
+            jobs.truncate(12);
+            outputs.truncate(12);
+            for row in jobs.iter_mut().chain(outputs.iter_mut()) {
+                row["icon"] = super::icons::icon_meta(row["provider"].as_str().unwrap_or("generic"));
+            }
             let summary = usage::summarize_usage(&store, &snap.config.value)?;
             (jobs, outputs, summary)
         };
@@ -189,41 +228,18 @@ impl Studio {
             .get("q")
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        let all = compat_vec_to_json(locked(&self.app.store)?.list_outputs_enriched(0, 500)?);
-        let mut filtered: Vec<Value> = all
-            .into_iter()
-            .filter(|row| {
-                let kind_ok = filter_kind
-                    .as_deref()
-                    .is_none_or(|k| k == "all" || row["kind"].as_str().unwrap_or("image") == k);
-                let q_ok = search.is_empty()
-                    || row["prompt"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .contains(&search)
-                    || row["model"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .contains(&search)
-                    || row["provider"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .contains(&search)
-                    || row["output_id"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_ascii_lowercase()
-                        .contains(&search);
-                kind_ok && q_ok
-            })
-            .collect();
-        let total = filtered.len();
-        let start = (offset as usize).min(total);
-        let end = start.saturating_add(limit as usize).min(total);
-        let mut items: Vec<Value> = filtered.drain(start..end).collect();
+        let (total, mut items) = {
+            let store = locked(&self.app.store)?;
+            library_page(
+                |start, size| {
+                    store.list_outputs_enriched(start, size)?.into_iter().map(|v| typed(&v)).collect()
+                },
+                filter_kind.as_deref(),
+                &search,
+                offset,
+                limit,
+            )?
+        };
         for item in &mut items {
             clean_paths_in_json(item);
             if let Some(prov) = item["provider"].as_str().map(str::to_owned) {
@@ -242,18 +258,33 @@ impl Studio {
         if Uuid::parse_str(id).is_err() {
             return Err(invalid("Select a valid output ID."));
         }
-        let mut record = typed(&locked(&self.app.store)?.output(id)?)?;
+        let store = locked(&self.app.store)?;
+        let mut record = typed(&store.output(id)?)?;
         clean_paths_in_json(&mut record);
         let req_id = record["request_id"].as_str().unwrap_or("").to_owned();
         if !req_id.is_empty()
-            && let Some(meta) = locked(&self.app.store)?.receipt_meta_for_request(&req_id)
+            && let Some(meta) = store.receipt_meta_for_request(&req_id)
         {
+            let receipt = store.get(&req_id)?;
+            let provider = receipt.value["provider"].as_str().unwrap_or("generic");
+            let status = receipt.status();
             record["receipt_meta"] = json!({
-                "provider": meta.0,
-                "model": meta.1,
+                "provider": provider,
+                "model": meta.0,
+                "connection": meta.1,
                 "cost_usd": meta.2,
-                "status": meta.3,
+                "cost_source": meta.3,
+                "status": status,
             });
+            for key in ["provider", "model", "connection", "cost_usd", "cost_source"] {
+                if record.get(key).is_none_or(Value::is_null) {
+                    record[key] = record["receipt_meta"][key].clone();
+                }
+            }
+            if record.get("icon_url").is_none() {
+                record["icon_url"] = json!(receipt.value["icon_url"].as_str()
+                    .or_else(|| receipt.value["iconUrl"].as_str()));
+            }
         }
         if let Some(prov) = record["provider"].as_str().map(str::to_owned) {
             record["icon"] = super::icons::icon_meta(&prov);
@@ -482,6 +513,24 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_page_finds_old_outputs_and_counts_without_lookahead_duplicates() {
+        let rows: Vec<Value> = (0..650)
+            .map(|i| json!({"output_id": i.to_string(), "kind": "image",
+                "model": if i >= 600 { "old-model" } else { "new-model" }}))
+            .collect();
+        let read = |start: u32, size: u32| -> Result<Vec<Value>> {
+            Ok(rows.iter().skip(start as usize).take(size as usize + 1).cloned().collect())
+        };
+        let (total, page) = library_page(read, Some("image"), "old-model", 10, 20).unwrap();
+        assert_eq!(total, 50);
+        assert_eq!(page.len(), 20);
+        assert_eq!(page[0]["output_id"], "610");
+        let (total, page) = library_page(read, None, "", 640, 20).unwrap();
+        assert_eq!(total, 650);
+        assert_eq!(page.len(), 10);
+    }
 
     fn sample_summary() -> usage::UsageSummary {
         usage::UsageSummary {
