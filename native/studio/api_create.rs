@@ -197,14 +197,10 @@ impl Studio {
             match res {
                 Ok(val) => {
                     let parsed = typed(&val).unwrap_or_else(|_| json!({}));
-                    let status = parsed["status"].as_str().unwrap_or("completed");
-                    let phase = if matches!(
-                        status,
-                        "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
-                    ) {
-                        status
-                    } else {
-                        "completed"
+                    let phase = match parsed["status"].as_str() {
+                        Some(status @ ("completed" | "partial" | "failed" | "cancelled"
+                        | "outcome_unknown" | "running" | "queued" | "submitting" | "finalizing")) => status,
+                        _ => "outcome_unknown",
                     };
                     app.previews.publish(
                         &req_id_bg,
@@ -212,7 +208,11 @@ impl Studio {
                         phase,
                         None,
                         None,
-                        "Generation finished.",
+                        if matches!(phase, "running" | "queued" | "submitting" | "finalizing") {
+                            "Provider job still pending."
+                        } else {
+                            "Generation status updated."
+                        },
                         false,
                         parsed["error"]["message"].as_str(),
                     );
