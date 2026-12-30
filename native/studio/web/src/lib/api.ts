@@ -131,7 +131,7 @@ export async function apiDelete<T>(relPath: string): Promise<T> {
   return parseJson<T>(text);
 }
 
-const TERMINAL = new Set(["completed", "failed", "cancelled", "outcome_unknown"]);
+const TERMINAL = new Set(["completed", "partial", "failed", "cancelled", "outcome_unknown"]);
 
 function isPreviewEvent(v: unknown): v is PreviewEvent {
   return (
@@ -139,10 +139,20 @@ function isPreviewEvent(v: unknown): v is PreviewEvent {
     v !== null &&
     "seq" in v &&
     typeof v.seq === "number" &&
+    Number.isSafeInteger(v.seq) &&
+    v.seq > 0 &&
     "request_id" in v &&
     typeof v.request_id === "string" &&
     "phase" in v &&
-    typeof v.phase === "string"
+    typeof v.phase === "string" &&
+    "modality" in v &&
+    typeof v.modality === "string" &&
+    "label" in v &&
+    typeof v.label === "string" &&
+    "timestamp" in v &&
+    typeof v.timestamp === "string" &&
+    "is_real_preview" in v &&
+    typeof v.is_real_preview === "boolean"
   );
 }
 
@@ -171,7 +181,7 @@ export function subscribeJobEvents(
   };
 
   const handle = (ev: PreviewEvent) => {
-    if (closed || ev.seq <= lastSeq) {
+    if (closed || ev.request_id !== requestId || ev.seq <= lastSeq) {
       return;
     }
     lastSeq = ev.seq;
@@ -191,15 +201,39 @@ export function subscribeJobEvents(
       timer = window.setTimeout(pollOnce, 2500);
       return;
     }
-    apiGet<{ events: Array<PreviewEvent> }>(
+    apiGet<{ events: Array<unknown>; status: string | null }>(
       `api/jobs/${encodeURIComponent(requestId)}/events?after=${lastSeq}`,
     )
       .then((data) => {
+        if (closed) {
+          return;
+        }
+        failures = 0;
+        onStaleChange?.(false);
         for (const ev of data.events) {
-          handle(ev);
+          if (isPreviewEvent(ev)) {
+            handle(ev);
+          }
+        }
+        // A durable terminal receipt can outlive the in-memory event feed.
+        // This local status notification must not advance the provider event cursor.
+        if (!closed && data.status && TERMINAL.has(data.status)) {
+          onEvent({
+            seq: lastSeq,
+            request_id: requestId,
+            modality: "generic",
+            phase: data.status,
+            label: "Job state loaded from local store.",
+            is_real_preview: false,
+            timestamp: new Date().toISOString(),
+          });
+          stop();
         }
       })
       .catch(() => {
+        if (closed) {
+          return;
+        }
         failures += 1;
         if (failures >= 2) {
           onStaleChange?.(true);
@@ -246,13 +280,10 @@ export function subscribeJobEvents(
       if (closed) {
         return;
       }
-      failures += 1;
-      if (failures >= 3) {
-        onStaleChange?.(true);
-        pollOnce();
-      } else {
-        timer = window.setTimeout(openSse, 800 * failures);
-      }
+      // Rust serves a bounded SSE response, so EOF is expected.
+      // Continue with read-only polling rather than treating every EOF as an outage.
+      source = null;
+      pollOnce();
     };
   };
 
