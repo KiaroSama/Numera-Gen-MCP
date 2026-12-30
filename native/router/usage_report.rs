@@ -71,7 +71,7 @@ pub struct FilteredUsageSummary {
     pub balances: Vec<ProviderBalance>,
 }
 
-fn is_valid_date(s: &str) -> bool {
+pub(crate) fn is_valid_date(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 10
         && b[4] == b'-'
@@ -79,6 +79,7 @@ fn is_valid_date(s: &str) -> bool {
         && b.iter()
             .enumerate()
             .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && s.parse::<jiff::civil::Date>().is_ok()
 }
 
 fn days_ago_utc(days: i64) -> String {
@@ -134,6 +135,23 @@ pub fn summarize_filtered(
     store: &Store,
     config: &crate::compat::value::Value,
     filter: &UsageFilter,
+) -> Result<FilteredUsageSummary> {
+    summarize_filtered_inner(store, config, filter, false)
+}
+
+pub(crate) fn summarize_filtered_for_export(
+    store: &Store,
+    config: &crate::compat::value::Value,
+    filter: &UsageFilter,
+) -> Result<FilteredUsageSummary> {
+    summarize_filtered_inner(store, config, filter, true)
+}
+
+fn summarize_filtered_inner(
+    store: &Store,
+    config: &crate::compat::value::Value,
+    filter: &UsageFilter,
+    export_all: bool,
 ) -> Result<FilteredUsageSummary> {
     let now_rfc = crate::time_utc::rfc3339_millis();
     let utc_date = now_rfc.get(..10).unwrap_or("").to_owned();
@@ -198,7 +216,7 @@ pub fn summarize_filtered(
             crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
         };
 
-        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64() {
+        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
             (
                 Some(stored),
                 r["cost_source"].as_str().unwrap_or("stored").to_owned(),
@@ -281,7 +299,7 @@ pub fn summarize_filtered(
         me.1 += outputs;
         me.2 = round6(me.2 + cost_val);
 
-        if recent.len() < 40 && (outputs > 0 || cost_opt.is_some()) {
+        if export_all || (recent.len() < 40 && (outputs > 0 || cost_opt.is_some())) {
             let icon_url = r["icon_url"]
                 .as_str()
                 .or_else(|| r["iconUrl"].as_str())

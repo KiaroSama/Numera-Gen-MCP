@@ -112,3 +112,38 @@ fn summarize_filtered_covers_generic_explicit_provider_model_skip_and_date_bound
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn export_includes_more_than_recent_preview_limit() {
+    let dir = std::env::temp_dir().join(format!("numera-urep-export-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = Store::open(&dir).unwrap();
+    let cfg = cjson!({});
+    for i in 0..45 {
+        let id = format!("export-{i}");
+        store.prepare(crate::jobs::Receipt::new(cjson!({
+            "request_id": id,
+            "status": "completed",
+            "provider": if i % 2 == 0 { "openai" } else { "fal" },
+            "requested_model": "shared-model",
+            "updated_at": "2026-12-20T12:00:00Z",
+            "cost_usd": 0.1,
+            "outputs": []
+        })), &id, &id).unwrap();
+    }
+    let filter = UsageFilter {
+        range: "custom".into(),
+        from_date: Some("2026-12-20".into()),
+        to_date: Some("2026-12-20".into()),
+        ..Default::default()
+    };
+    let preview = summarize_filtered(&store, &cfg, &filter).unwrap();
+    let export = summarize_filtered_for_export(&store, &cfg, &filter).unwrap();
+    assert_eq!(preview.request_count, 45);
+    assert_eq!(preview.recent.len(), 40);
+    assert_eq!(export.recent.len(), 45);
+    assert_eq!(export.period_cost_usd, 4.5);
+    assert_eq!(export.by_model.len(), 2);
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
+}

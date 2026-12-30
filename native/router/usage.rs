@@ -256,7 +256,7 @@ pub fn summarize_usage(
     let mut costed_requests = 0u64;
     let mut total_outputs = 0u64;
     let mut by_provider: BTreeMap<String, GroupSpend> = BTreeMap::new();
-    let mut by_model: BTreeMap<String, GroupSpend> = BTreeMap::new();
+    let mut by_model: BTreeMap<(String, String), GroupSpend> = BTreeMap::new();
     let mut recent = Vec::new();
 
     for r in &receipts {
@@ -297,7 +297,7 @@ pub fn summarize_usage(
             crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
         };
 
-        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64() {
+        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
             (
                 Some(stored),
                 r["cost_source"].as_str().unwrap_or("stored").to_owned(),
@@ -338,7 +338,7 @@ pub fn summarize_usage(
             pe.outputs += outputs;
             pe.cost_usd = round6(pe.cost_usd + cost);
 
-            let me = by_model.entry(model_id.clone()).or_insert(GroupSpend {
+            let me = by_model.entry((provider.clone(), model_id.clone())).or_insert(GroupSpend {
                 key: model_id.clone(),
                 provider: provider.clone(),
                 requests: 0,
