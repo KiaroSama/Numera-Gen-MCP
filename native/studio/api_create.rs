@@ -47,7 +47,11 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
         .filter(|s| !s.is_empty())
         .unwrap_or("text-to-image");
     // The Studio music tab uses the same public audio-generation mode.
-    let mode = if mode == "text-to-music" { "text-to-audio" } else { mode };
+    let mode = if mode == "text-to-music" {
+        "text-to-audio"
+    } else {
+        mode
+    };
     let prompt = item["prompt"].as_str().map(str::to_owned);
     let parameters = match item.get("parameters") {
         None | Some(Value::Null) => serde_json::Map::new(),
@@ -60,7 +64,9 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
         _ => return Err(invalid("References must be an array.")),
     };
     for r in &mut references {
-        let fields = r.as_object_mut().ok_or_else(|| invalid("Reference must be an object."))?;
+        let fields = r
+            .as_object_mut()
+            .ok_or_else(|| invalid("Reference must be an object."))?;
         // Attachment presentation metadata is not part of the native request schema.
         // Keep explicit roles and source order; provider bindings distinguish base and guide images.
         fields.remove("mime");
@@ -99,10 +105,14 @@ fn insert_plans(
     plans: Vec<(Uuid, PlanTicket)>,
 ) -> Result<()> {
     tickets.retain(|_, t| t.created.elapsed() < TICKET_LIFETIME);
-    let bytes = tickets.values().chain(plans.iter().map(|(_, t)| t))
+    let bytes = tickets
+        .values()
+        .chain(plans.iter().map(|(_, t)| t))
         .fold(0usize, |sum, t| sum.saturating_add(t.encoded_len));
     if tickets.len().saturating_add(plans.len()) > MAX_PLAN_TICKETS || bytes > MAX_PLAN_BYTES {
-        return Err(invalid("Too many open plans or reference bytes. Submit an earlier plan or wait for expiry."));
+        return Err(invalid(
+            "Too many open plans or reference bytes. Submit an earlier plan or wait for expiry.",
+        ));
     }
     let mut requests = HashSet::new();
     for t in tickets.values().chain(plans.iter().map(|(_, t)| t)) {
@@ -124,14 +134,24 @@ fn take_plans(
         if !seen.insert(*id) {
             return Err(invalid("Duplicate plan ticket ID."));
         }
-        let t = tickets.get(id).filter(|t| t.created.elapsed() < TICKET_LIFETIME)
-            .ok_or_else(|| invalid("This plan expired or was already sent. Review Jobs before retrying."))?;
+        let t = tickets
+            .get(id)
+            .filter(|t| t.created.elapsed() < TICKET_LIFETIME)
+            .ok_or_else(|| {
+                invalid("This plan expired or was already sent. Review Jobs before retrying.")
+            })?;
         args.push(Compat::from_serde(&t.args)?);
     }
     // Validate and convert the entire set under the same lock before consuming any ticket.
-    ids.iter().zip(args).map(|(id, args)| {
-        tickets.remove(id).map(|t| (t, args)).ok_or_else(NumeraError::runtime)
-    }).collect()
+    ids.iter()
+        .zip(args)
+        .map(|(id, args)| {
+            tickets
+                .remove(id)
+                .map(|t| (t, args))
+                .ok_or_else(NumeraError::runtime)
+        })
+        .collect()
 }
 
 impl Studio {
@@ -143,19 +163,39 @@ impl Studio {
         let (_, selected) = snap.config.select(Some(connection))?;
         crate::router::probe::eligible(&selected, model)?;
         let extended = selected["adapter"] == "generator";
-        let request = media_request::Request::parse_with_limits(Compat::from_serde(&args)?, extended)?;
+        let request =
+            media_request::Request::parse_with_limits(Compat::from_serde(&args)?, extended)?;
         let declaration = crate::config::media::declaration(&selected, &model.into())
-            .ok_or_else(|| invalid("Media generation requires explicit model output types and modes."))?;
-        if !crate::error::array(&declaration["modes"]).iter().any(|v| v == request.mode.as_str()) {
+            .ok_or_else(|| {
+                invalid("Media generation requires explicit model output types and modes.")
+            })?;
+        if !crate::error::array(&declaration["modes"])
+            .iter()
+            .any(|v| v == request.mode.as_str())
+        {
             return Err(invalid("Selected model does not declare this media mode."));
         }
         let effective = media_request::effective_parameters(&selected, model, &request)?;
         if extended {
             let row = crate::services::provider::lookup(&selected, model)?;
-            crate::services::provider::preflight(&selected, row, &request, &effective, &snap.config.value)?;
+            crate::services::provider::preflight(
+                &selected,
+                row,
+                &request,
+                &effective,
+                &snap.config.value,
+            )?;
         } else if selected["adapter"] == "fal-queue" {
-            let contract = selected["modelOverrides"].get(model).and_then(|entry| entry.get("falContract"));
-            media_request::preflight_with_contract(model, &request, &effective, &snap.config.value, contract)?;
+            let contract = selected["modelOverrides"]
+                .get(model)
+                .and_then(|entry| entry.get("falContract"));
+            media_request::preflight_with_contract(
+                model,
+                &request,
+                &effective,
+                &snap.config.value,
+                contract,
+            )?;
         }
         let provider_id = crate::router::brand::resolve_serving_provider(
             selected["provider"].as_str().unwrap_or(""),
@@ -163,9 +203,15 @@ impl Studio {
             selected["baseUrl"].as_str().unwrap_or(""),
             "",
         );
-        let estimate = usage::estimate_cost(usage::lookup_catalog_model_for(&provider_id, model), model, &effective);
+        let estimate = usage::estimate_cost(
+            usage::lookup_catalog_model_for(&provider_id, model),
+            model,
+            &effective,
+        );
         let ticket_id = Uuid::new_v4();
-        let encoded_len = serde_json::to_vec(&args).map_err(|_| NumeraError::runtime())?.len();
+        let encoded_len = serde_json::to_vec(&args)
+            .map_err(|_| NumeraError::runtime())?
+            .len();
         let response = json!({
             "ticket_id": ticket_id.to_string(),
             "request_id": args["request_id"],
@@ -180,14 +226,25 @@ impl Studio {
             "cost_estimate": estimate,
             "expires_in_seconds": TICKET_LIFETIME.as_secs(),
         });
-        Ok((ticket_id, PlanTicket {
-            created: Instant::now(), operation, args, encoded_len, modality,
-        }, response))
+        Ok((
+            ticket_id,
+            PlanTicket {
+                created: Instant::now(),
+                operation,
+                args,
+                encoded_len,
+                modality,
+            },
+            response,
+        ))
     }
 
     pub(super) async fn api_create_plan(&self, body: &Value) -> Result<Value> {
         let (id, ticket, response) = self.prepare_plan(body)?;
-        let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+        let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
         insert_plans(&mut tickets, vec![(id, ticket)])?;
         Ok(response)
     }
@@ -199,8 +256,13 @@ impl Studio {
             .ok_or_else(|| invalid("Missing plan ticket ID."))?;
         let ticket_id = Uuid::parse_str(raw_id).map_err(|_| invalid("Invalid plan ticket ID."))?;
         let (ticket, compat_args) = {
-            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
-            take_plans(&mut tickets, &[ticket_id])?.pop().ok_or_else(NumeraError::runtime)?
+            let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
+            take_plans(&mut tickets, &[ticket_id])?
+                .pop()
+                .ok_or_else(NumeraError::runtime)?
         };
         Ok(self.dispatch_plan(ticket, compat_args))
     }
@@ -304,7 +366,10 @@ impl Studio {
             planned.push(p);
         }
         {
-            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
             insert_plans(&mut tickets, pending)?;
         }
         Ok(json!({
@@ -319,13 +384,25 @@ impl Studio {
             .as_array()
             .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
             .ok_or_else(|| invalid("Submit between 1 and 20 batch ticket IDs."))?;
-        let ids = ids.iter().map(|id| id.as_str().and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(|| invalid("Invalid plan ticket ID."))).collect::<Result<Vec<_>>>()?;
+        let ids = ids
+            .iter()
+            .map(|id| {
+                id.as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| invalid("Invalid plan ticket ID."))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let plans = {
-            let mut tickets = self.plan_tickets.lock().map_err(|_| NumeraError::runtime())?;
+            let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
             take_plans(&mut tickets, &ids)?
         };
-        let submitted: Vec<Value> = plans.into_iter().map(|(t, args)| self.dispatch_plan(t, args)).collect();
+        let submitted: Vec<Value> = plans
+            .into_iter()
+            .map(|(t, args)| self.dispatch_plan(t, args))
+            .collect();
         Ok(json!({
             "count": submitted.len(),
             "jobs": submitted,
