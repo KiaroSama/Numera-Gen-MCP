@@ -98,17 +98,32 @@ impl Studio {
                 &self.app.stop,
             )
             .await?;
-        self.app.previews.publish(
-            id,
-            "generic",
-            "cancelled",
-            None,
-            None,
-            "Local waiting cancelled.",
-            false,
-            None,
-        );
-        typed(&res)
+        let result = typed(&res)?;
+        // Local cancellation is not proof that the upstream job was cancelled.
+        // Publish the authoritative persisted status, not an optimistic terminal event.
+        if let Some((status, modality)) = locked(&self.app.store)
+            .ok()
+            .and_then(|s| s.get(id).ok())
+            .map(|r| {
+                let modality = crate::services::preview_events::classify_modality(
+                    r.value["mode"].as_str().unwrap_or(""),
+                    r.value["operation"].as_str().unwrap_or(""),
+                );
+                (r.status().to_owned(), modality)
+            })
+        {
+            self.app.previews.publish(
+                id,
+                modality,
+                &status,
+                None,
+                None,
+                "Cancellation requested; provider billing and outcome are independent.",
+                false,
+                None,
+            );
+        }
+        Ok(result)
     }
 
     /// Bounded read-only SSE/JSON event snapshot for a single job.
@@ -123,33 +138,12 @@ impl Studio {
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
         if !wants_sse {
-            let mut events = self.app.previews.events_after(id, after);
+            let events = self.app.previews.events_after(id, after);
             let job_status = locked(&self.app.store)
                 .ok()
                 .and_then(|s| s.get(id).ok())
                 .map(|r| r.status().to_owned());
-            if events.is_empty()
-                && let Some(ref st) = job_status
-            {
-                let phase = match st.as_str() {
-                    "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
-                    | "running" | "queued" | "submitting" | "finalizing" => st.as_str(),
-                    _ => "running",
-                };
-                events.push(crate::services::preview_events::PreviewEvent {
-                    seq: after.saturating_add(1),
-                    request_id: id.to_owned(),
-                    modality: "generic".to_owned(),
-                    phase: phase.to_owned(),
-                    progress: None,
-                    preview_asset_id: None,
-                    preview_mime: None,
-                    label: "Job state loaded from local store.".to_owned(),
-                    is_real_preview: false,
-                    timestamp: jiff::Timestamp::now().to_string(),
-                    terminal_reason: None,
-                });
-            }
+            // Keep the durable status separate from the real event sequence.
             let payload = serde_json::to_vec(&json!({
                 "request_id": id,
                 "status": job_status,
