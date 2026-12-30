@@ -147,6 +147,10 @@ impl Studio {
             .ok()
             .and_then(|v| typed(&v).ok())
             .unwrap_or_else(|| json!({"connections": []}));
+        let mut connections = conns["connections"].as_array().cloned().unwrap_or_default();
+        for c in &mut connections {
+            super::api_providers::enrich_connection(c);
+        }
         let mut out_clean = json!(outputs);
         clean_paths_in_json(&mut out_clean);
         Ok(json!({
@@ -158,7 +162,7 @@ impl Studio {
             "base": self.prefix,
             "provider_count": cat.providers.len(),
             "route_count": cat.all().count(),
-            "connections": conns["connections"].as_array().cloned().unwrap_or_default(),
+            "connections": connections,
             "recent_jobs": jobs,
             "recent_outputs": out_clean,
             "usage_summary": summary,

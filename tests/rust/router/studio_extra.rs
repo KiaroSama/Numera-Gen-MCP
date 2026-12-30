@@ -231,7 +231,7 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .unwrap();
     let ticket_id = plan["ticket_id"].as_str().unwrap();
     assert_eq!(plan["modality"], "image");
-    assert_eq!(plan["operation"], "generate_image");
+    assert_eq!(plan["operation"], "generate_media");
 
     let submit_res = http
         .post(format!("{origin}{prefix}api/create/submit"))

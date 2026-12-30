@@ -174,6 +174,22 @@ impl Studio {
         fast
     }
 
+    pub(super) async fn local_or_cached_gflow_status(
+        &self,
+        root: &std::path::Path,
+    ) -> crate::services::gflow::Status {
+        let now = std::time::Instant::now();
+        if let Ok(guard) = self.gflow_cache.lock()
+            && let Some((ts, ref st)) = *guard
+            && now.duration_since(ts) < GFLOW_CACHE_TTL
+        {
+            return st.clone();
+        }
+        let st = crate::services::gflow::status(root, false).await;
+        self.store_gflow_status(st.clone());
+        st
+    }
+
     fn host_matches(&self, value: &str) -> bool {
         value == self.host || value == self.localhost
     }

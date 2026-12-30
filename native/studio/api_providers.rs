@@ -10,6 +10,26 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(super) fn enrich_connection(c: &mut Value) {
+    let explicit = c["provider"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let pid = match explicit {
+        Some(p) => p.to_owned(),
+        None => match c["adapter"].as_str().map(str::trim).unwrap_or("") {
+            "fal-queue" => "fal".to_owned(),
+            "comfyui" => "comfyui".to_owned(),
+            "openai-images" | "openai-responses" => "openai".to_owned(),
+            "google-gemini" => "google".to_owned(),
+            other if !other.is_empty() => other.to_owned(),
+            _ => "generic".to_owned(),
+        },
+    };
+    c["provider"] = json!(pid);
+    c["icon"] = icons::icon_meta(&pid);
+}
+
 fn category_for_provider(p: &catalog::Provider) -> &'static str {
     if p.id == "flow" {
         "CLI / Browser"
@@ -166,7 +186,7 @@ impl Studio {
             .collect();
         let gflow_status = if id == "flow" {
             let snap = self.app.current()?;
-            Some(self.cached_or_fast_gflow_status(&snap.runtime.root))
+            Some(self.local_or_cached_gflow_status(&snap.runtime.root).await)
         } else {
             None
         };
@@ -240,12 +260,7 @@ impl Studio {
         let mut v = typed(&res)?;
         if let Some(arr) = v["connections"].as_array_mut() {
             for c in arr {
-                let pid = c["provider"]
-                    .as_str()
-                    .or_else(|| c["adapter"].as_str())
-                    .unwrap_or("generic")
-                    .to_owned();
-                c["icon"] = icons::icon_meta(&pid);
+                enrich_connection(c);
             }
         }
         Ok(v)
@@ -396,6 +411,29 @@ mod tests {
         if let Some(s) = cat.summary("openai") {
             let j = summary_json(s);
             assert!(j["total"].as_u64().unwrap() > 0);
+        }
+    }
+
+    #[test]
+    fn enrich_connection_normalizes_missing_provider_by_adapter() {
+        for (adapter, provider, expected) in [
+            ("fal-queue", None, "fal"),
+            ("comfyui", None, "comfyui"),
+            ("openai-images", None, "openai"),
+            ("openai-responses", None, "openai"),
+            ("google-gemini", None, "google"),
+            ("custom-adapter", None, "custom-adapter"),
+            ("", None, "generic"),
+            ("fal-queue", Some("fal"), "fal"),
+            ("generator", Some("google"), "google"),
+        ] {
+            let mut c = json!({ "adapter": adapter });
+            if let Some(p) = provider {
+                c["provider"] = json!(p);
+            }
+            enrich_connection(&mut c);
+            assert_eq!(c["provider"], expected);
+            assert!(c["icon"].is_object());
         }
     }
 }

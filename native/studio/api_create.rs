@@ -20,12 +20,8 @@ pub(super) struct PlanTicket {
     pub modality: &'static str,
 }
 
-fn operation_for_mode(mode: &str, has_refs: bool) -> &'static str {
-    if mode == "text-to-image" && !has_refs {
-        "generate_image"
-    } else {
-        "generate_media"
-    }
+fn operation_for_mode(_mode: &str, _has_refs: bool) -> &'static str {
+    "generate_media"
 }
 
 fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str, Value)> {
@@ -290,13 +286,34 @@ mod tests {
 
     #[test]
     fn operation_selection_and_build_args_cover_all_modalities_and_roles() {
-        assert_eq!(operation_for_mode("text-to-image", false), "generate_image");
+        assert_eq!(operation_for_mode("text-to-image", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-image", true), "generate_media");
         assert_eq!(
             operation_for_mode("image-to-image", false),
             "generate_media"
         );
         assert_eq!(operation_for_mode("text-to-audio", false), "generate_media");
+
+        let (op_t2i, args_t2i, mod_t2i, _) = build_args_from_item(&json!({
+            "connection": "fal",
+            "provider": "fal",
+            "model": "fal-ai/flux/schnell",
+            "mode": "text-to-image",
+            "prompt": "minimal blue circle on white background"
+        }))
+        .unwrap();
+        assert_eq!(op_t2i, "generate_media");
+        assert_eq!(mod_t2i, "image");
+        let parsed_t2i_true = crate::services::media_request::Request::parse_with_limits(
+            Compat::from_serde(&args_t2i).unwrap(),
+            true,
+        );
+        assert!(parsed_t2i_true.is_ok(), "{:?}", parsed_t2i_true.err());
+        let parsed_t2i_false = crate::services::media_request::Request::parse_with_limits(
+            Compat::from_serde(&args_t2i).unwrap(),
+            false,
+        );
+        assert!(parsed_t2i_false.is_ok(), "{:?}", parsed_t2i_false.err());
 
         assert!(build_args_from_item(&json!({})).is_err());
         assert!(build_args_from_item(&json!({"connection": "art"})).is_err());
