@@ -84,13 +84,14 @@ export function LibraryView() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           <input
             type="search"
             value={query}
             onChange={(ev) => setQuery(ev.target.value)}
+            aria-label="Filter by model or prompt"
             placeholder="Filter by model or prompt…"
-            className="studio-input !w-56 !py-1.5 !text-xs"
+            className="studio-input min-w-0 !w-56 !py-1.5 !text-xs"
           />
           <button type="button" className="btn !py-1.5 !text-xs" onClick={() => void load()}>
             Filter

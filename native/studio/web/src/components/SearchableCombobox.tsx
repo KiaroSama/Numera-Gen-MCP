@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { nextOption } from "@/lib/modelSelection";
 import type { IconMeta } from "@/lib/types";
 import { ProviderIcon } from "./ProviderIcon";
 
@@ -35,7 +36,8 @@ export function SearchableCombobox({
 }: SearchableComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeIdx, setActiveIdx] = useState(0);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxId = useId();
@@ -59,62 +61,102 @@ export function SearchableCombobox({
     );
   }, [options, query]);
 
+  const close = (restoreFocus = false) => {
+    setOpen(false);
+    setQuery("");
+    setActiveIdx(-1);
+    if (restoreFocus) {
+      triggerRef.current?.focus();
+    }
+  };
+
+  const show = (index = -1) => {
+    setActiveIdx(index);
+    setOpen(true);
+  };
+
+  const activeId = open && filtered[activeIdx] ? `${listboxId}-${activeIdx}` : undefined;
   useEffect(() => {
     if (!open) {
       return;
     }
-    const focusTimer = window.setTimeout(() => {
-      setActiveIdx(0);
-      inputRef.current?.focus();
-    }, 0);
-    const onDocClick = (ev: MouseEvent) => {
+    inputRef.current?.focus();
+    const dismiss = (ev: PointerEvent) => {
       if (rootRef.current && !ev.composedPath().includes(rootRef.current)) {
-        setOpen(false);
-        setQuery("");
+        close();
       }
     };
-    document.addEventListener("mousedown", onDocClick);
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener("mousedown", onDocClick);
-    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
+
+  useEffect(() => {
+    if (activeId) {
+      document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeId]);
 
   const commit = (val: string) => {
     onChange(val);
-    setOpen(false);
-    setQuery("");
+    close(true);
   };
 
   const handleKeyDown = (ev: React.KeyboardEvent) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      setOpen(false);
-      setQuery("");
+    if (ev.nativeEvent.isComposing) {
       return;
     }
-    if (ev.key === "ArrowDown") {
+    if (ev.key === "Escape") {
       ev.preventDefault();
-      setActiveIdx((i) => Math.min(filtered.length - 1, i + 1));
-    } else if (ev.key === "ArrowUp") {
-      ev.preventDefault();
-      setActiveIdx((i) => Math.max(0, i - 1));
-    } else if (ev.key === "Enter" && filtered[activeIdx]) {
-      ev.preventDefault();
-      commit(filtered[activeIdx].value);
+      ev.stopPropagation();
+      close(true);
+    } else if (ev.target === inputRef.current) {
+      const n = filtered.length;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        setActiveIdx(nextOption(activeIdx, n, ev.key === "ArrowDown"));
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        const target =
+          filtered[activeIdx] ?? filtered.find((item) => item.value === value) ?? filtered[0];
+        if (target) {
+          commit(target.value);
+        }
+      }
     }
   };
 
   return (
-    <div ref={rootRef} className="relative min-w-0">
-      <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">{label}</label>
+    <div
+      ref={rootRef}
+      className="relative min-w-0"
+      onBlur={(ev) => {
+        if (open && ev.relatedTarget && !ev.currentTarget.contains(ev.relatedTarget)) {
+          close();
+        }
+      }}
+    >
+      <label
+        htmlFor={`${listboxId}-trigger`}
+        className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]"
+      >
+        {label}
+      </label>
       <button
         type="button"
+        ref={triggerRef}
+        id={`${listboxId}-trigger`}
+        aria-label={`${label}, ${selected?.label ?? placeholder}`}
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
-        onClick={() => setOpen((prev) => !prev)}
+        aria-controls={open ? listboxId : undefined}
+        onKeyDown={(ev) => {
+          if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            show(ev.key === "ArrowUp" ? options.length - 1 : 0);
+          }
+        }}
+        onClick={() => (open ? close() : show())}
         className="flex w-full items-center justify-between gap-2.5 rounded-[0.625rem] border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-left text-sm text-[var(--fg)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
       >
         <span className="flex min-w-0 items-center gap-2.5">
@@ -140,13 +182,18 @@ export function SearchableCombobox({
 
       {open && (
         <div
-          className="absolute left-0 right-0 z-50 mt-1.5 min-w-[260px] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elev)] shadow-[var(--shadow)]"
+          className="absolute left-0 right-0 z-50 mt-1.5 min-w-0 overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elev)] shadow-[var(--shadow)]"
           onKeyDown={handleKeyDown}
         >
           <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
             <Search size={14} className="shrink-0 text-[var(--fg-soft)]" />
             <input
               ref={inputRef}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listboxId}
+              aria-autocomplete="list"
+              aria-activedescendant={activeId}
               type="text"
               value={query}
               onChange={(ev) => {
@@ -155,13 +202,17 @@ export function SearchableCombobox({
               }}
               placeholder={searchPlaceholder}
               aria-label={`Search ${label}`}
-              className="w-full bg-transparent text-sm text-[var(--fg)] outline-none placeholder:text-[var(--fg-soft)]"
+              className="min-w-0 w-full bg-transparent text-sm text-[var(--fg)] outline-none placeholder:text-[var(--fg-soft)]"
             />
             {query && (
               <button
                 type="button"
                 aria-label="Clear search"
-                onClick={() => setQuery("")}
+                onClick={() => {
+                  setQuery("");
+                  setActiveIdx(-1);
+                  inputRef.current?.focus();
+                }}
                 className="rounded p-0.5 text-[var(--fg-soft)] hover:text-[var(--fg)]"
               >
                 <X size={13} />
@@ -169,9 +220,17 @@ export function SearchableCombobox({
             )}
           </div>
 
-          <ul id={listboxId} role="listbox" className="max-h-72 overflow-y-auto p-1.5">
+          <ul
+            id={listboxId}
+            role="listbox"
+            aria-label={label}
+            className="max-h-72 overflow-y-auto p-1.5"
+          >
             {filtered.length === 0 ? (
-              <li className="px-3 py-6 text-center text-xs text-[var(--fg-soft)]">
+              <li
+                role="presentation"
+                className="break-all px-3 py-6 text-center text-xs text-[var(--fg-soft)]"
+              >
                 No matches for “{query}”.
               </li>
             ) : (
@@ -179,10 +238,18 @@ export function SearchableCombobox({
                 const isSelected = opt.value === value;
                 const isActive = idx === activeIdx;
                 return (
-                  <li key={opt.value} role="option" aria-selected={isSelected}>
+                  <li key={opt.value} role="presentation">
                     <button
                       type="button"
-                      onMouseEnter={() => setActiveIdx(idx)}
+                      role="option"
+                      aria-selected={isSelected}
+                      id={`${listboxId}-${idx}`}
+                      tabIndex={-1}
+                      onPointerMove={() => {
+                        if (!isActive) {
+                          setActiveIdx(idx);
+                        }
+                      }}
                       onClick={() => commit(opt.value)}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
                         isActive
@@ -192,15 +259,17 @@ export function SearchableCombobox({
                     >
                       <ProviderIcon icon={opt.icon} providerId={opt.providerId} size={22} alt="" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{opt.label}</span>
+                        <span className="block [overflow-wrap:anywhere] text-sm font-medium">
+                          {opt.label}
+                        </span>
                         {opt.subtitle && (
-                          <span className="block truncate text-xs text-[var(--fg-soft)]">
+                          <span className="block [overflow-wrap:anywhere] text-xs text-[var(--fg-soft)]">
                             {opt.subtitle}
                           </span>
                         )}
                       </span>
                       {opt.badge && (
-                        <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                        <span className="max-w-[40%] [overflow-wrap:anywhere] rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                           {opt.badge}
                         </span>
                       )}

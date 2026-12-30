@@ -8,6 +8,7 @@ import { CreatePlanModal } from "@/components/CreatePlanModal";
 import { GenerationStage } from "@/components/GenerationStage";
 import { SearchableCombobox } from "@/components/SearchableCombobox";
 import type { ComboOption } from "@/components/SearchableCombobox";
+import { loadModels, negativePromptKey } from "@/lib/modelSelection";
 import { apiGet, apiPost, apiUrl, subscribeJobEvents } from "@/lib/api";
 import type { BootstrapData, ModelItem, PlanTicket, PreviewEvent } from "@/lib/types";
 
@@ -50,13 +51,23 @@ function cancelJobRequest(requestId: string): void {
 export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewProps) {
   const initialTab = parseTab(initialQuery.get("tab"));
   const [tab, setTab] = useState<CreateTab>(initialTab);
-  const [mode, setMode] = useState<string>(MODE_OPTIONS[initialTab][0].value);
+  const [mode, setMode] = useState<string>(
+    () =>
+      MODE_OPTIONS[initialTab].find((item) => item.value === initialQuery.get("mode"))?.value ??
+      MODE_OPTIONS[initialTab][0].value,
+  );
   const [batchMode, setBatchMode] = useState(false);
+  const enabled = useMemo(
+    () => bootstrap.connections.filter((c) => c.enabled !== false),
+    [bootstrap.connections],
+  );
   const [connection, setConnection] = useState(
-    initialQuery.get("connection") || bootstrap.connections[0]?.name || "",
+    initialQuery.get("connection") || enabled[0]?.name || "",
   );
   const [models, setModels] = useState<Array<ModelItem>>([]);
   const [modelId, setModelId] = useState(initialQuery.get("model") || "");
+  const [modelError, setModelError] = useState("");
+  const [negative, setNegative] = useState("");
   const [prompt, setPrompt] = useState("");
   const [batchPrompts, setBatchPrompts] = useState("");
   const [resolution, setResolution] = useState("");
@@ -76,51 +87,66 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const [activeJobs, setActiveJobs] = useState<Array<ActiveJob>>([]);
 
   const selectedConn = useMemo(
-    () => bootstrap.connections.find((c) => c.name === connection) ?? null,
-    [bootstrap.connections, connection],
+    () => enabled.find((c) => c.name === connection) ?? null,
+    [enabled, connection],
   );
 
   useEffect(() => {
-    const prov = selectedConn?.provider || "";
-    const qs = new URLSearchParams({
-      limit: "200",
-      available_only: "true",
-      mode,
-    });
-    if (prov) {
-      qs.set("provider", prov);
+    const provider = selectedConn?.provider;
+    if (!provider) {
+      return;
     }
     let cancelled = false;
-    apiGet<{ models: Array<ModelItem> }>(`api/models?${qs.toString()}`)
-      .then((res) => {
-        if (cancelled) {
-          return;
-        }
-        setModels(res.models);
-        if (res.models.length > 0 && !res.models.some((m) => m.id === modelId)) {
-          setModelId(res.models[0].id);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setModels([]);
-        }
+    const load = async () => {
+      const qs = new URLSearchParams({
+        limit: "100",
+        available_only: "true",
+        mode: mode === "text-to-music" ? "text-to-audio" : mode,
+        provider,
       });
+      const all = await loadModels(
+        (offset) => {
+          qs.set("offset", String(offset));
+          return apiGet(`api/models?${qs.toString()}`);
+        },
+        () => cancelled,
+      );
+      if (cancelled) {
+        return;
+      }
+      setModels(all);
+      setModelId((prev) => prev || all[0]?.id || "");
+      if (!all.length) {
+        setModelError("No available models for this connection and mode.");
+      }
+    };
+    void load().catch(() => {
+      if (!cancelled) {
+        setModelError("Could not load models. Check the connection or switch modes.");
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [selectedConn?.provider, mode, modelId]);
+  }, [selectedConn, mode]);
+
+  const resetModels = () => {
+    setModels([]);
+    setModelId("");
+    setModelError("");
+    setNegative("");
+  };
 
   const connOptions: Array<ComboOption> = useMemo(
     () =>
-      bootstrap.connections.map((c) => ({
+      enabled.map((c) => ({
         value: c.name,
         label: c.name,
         subtitle: c.provider || c.adapter || "connection",
         providerId: c.provider || c.adapter,
         icon: c.icon,
       })),
-    [bootstrap.connections],
+    [enabled],
   );
 
   const modelOptions: Array<ComboOption> = useMemo(
@@ -141,8 +167,10 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
     [models, modelId],
   );
 
+  const negativeKey = negativePromptKey(selectedModel);
   const buildParameters = () => {
     const params: {
+      [key: string]: string | number | Array<SpeakerRow> | undefined;
       resolution?: string;
       aspect_ratio?: string;
       duration?: number;
@@ -185,6 +213,9 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         params.speakers = activeSpeakers;
       }
     }
+    if (negativeKey && negative.trim()) {
+      params[negativeKey] = negative;
+    }
     return params;
   };
 
@@ -200,11 +231,11 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const handlePlan = async (ev: React.FormEvent) => {
     ev.preventDefault();
     setError(null);
-    if (!connection) {
+    if (!selectedConn?.provider) {
       setError("Connect a provider before generating.");
       return;
     }
-    if (!modelId) {
+    if (!selectedModel) {
       setError("Select a model for this modality.");
       return;
     }
@@ -216,8 +247,11 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         const lines = batchPrompts
           .split(/\r?\n/)
           .map((s) => s.trim())
-          .filter(Boolean)
-          .slice(0, 20);
+          .filter(Boolean);
+        if (lines.length > 20) {
+          setError("Batch mode accepts up to 20 prompt lines. Split the batch to continue.");
+          return;
+        }
         if (lines.length === 0) {
           setError("Enter at least one prompt line for batch generation.");
           return;
@@ -352,11 +386,11 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           void handlePlan(ev);
         }}
         noValidate
-        className="studio-card space-y-5 p-5"
+        className="studio-card min-w-0 space-y-5 p-3 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-1"
+            className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-1"
             role="tablist"
             aria-label="Output modality"
           >
@@ -370,13 +404,16 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
                   role="tab"
                   aria-selected={active}
                   onClick={() => {
+                    if (tab === t.id) {
+                      return;
+                    }
                     setTab(t.id);
                     setMode(MODE_OPTIONS[t.id][0].value);
-                    setModelId("");
+                    resetModels();
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? "bg-[var(--accent)] text-[#06131f]"
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                       : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
                   }`}
                 >
@@ -397,7 +434,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           </button>
         </div>
 
-        {bootstrap.connections.length === 0 ? (
+        {enabled.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--border-strong)] p-5 text-center">
             <p className="text-sm text-[var(--fg-muted)]">
               No provider connections configured yet.
@@ -419,8 +456,10 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               placeholder="Select connection"
               searchPlaceholder="Search connections…"
               onChange={(val) => {
-                setConnection(val);
-                setModelId("");
+                if (connection !== val) {
+                  setConnection(val);
+                  resetModels();
+                }
               }}
             />
             <SearchableCombobox
@@ -429,13 +468,31 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               options={modelOptions}
               placeholder="Select model"
               searchPlaceholder="Search models…"
-              onChange={setModelId}
+              onChange={(id) => {
+                if (id !== modelId) {
+                  setModelId(id);
+                  setNegative("");
+                }
+              }}
             />
           </div>
         )}
 
+        {enabled.length > 0 &&
+          (!selectedConn?.provider ||
+            modelError ||
+            (modelId && models.length > 0 && !selectedModel)) && (
+            <p className="text-sm text-[var(--warn)]" role="status">
+              {!selectedConn?.provider
+                ? "Select a connection with a provider."
+                : modelError || "The requested model is unavailable. Choose a model explicitly."}
+            </p>
+          )}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
+          <label
+            htmlFor="create-prompt"
+            className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]"
+          >
             {batchMode
               ? "Prompts (one per line, up to 20)"
               : tab === "audio"
@@ -444,6 +501,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           </label>
           {batchMode ? (
             <textarea
+              id="create-prompt"
+              dir="auto"
               rows={5}
               value={batchPrompts}
               onChange={(ev) => setBatchPrompts(ev.target.value)}
@@ -452,6 +511,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
             />
           ) : (
             <textarea
+              id="create-prompt"
+              dir="auto"
               rows={4}
               value={prompt}
               onChange={(ev) => setPrompt(ev.target.value)}
@@ -465,12 +526,25 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           )}
         </div>
 
+        {negativeKey && (
+          <label className="block text-sm font-medium" htmlFor="negative-prompt">
+            Negative prompt
+            <textarea
+              id="negative-prompt"
+              dir="auto"
+              className="studio-input mt-1.5 resize-y"
+              rows={3}
+              value={negative}
+              onChange={(ev) => setNegative(ev.target.value)}
+            />
+          </label>
+        )}
         <CreateControls
           tab={tab}
           mode={mode}
           onModeChange={(nextMode) => {
             setMode(nextMode);
-            setModelId("");
+            resetModels();
           }}
           refs={refs}
           onAddRef={(r) => setRefs((prev) => [...prev, r])}
@@ -502,14 +576,18 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         )}
 
         <div className="flex items-center justify-end gap-2.5 pt-1">
-          <button type="submit" className="btn btn-primary" disabled={planning}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={planning || !selectedModel || !selectedConn?.provider}
+          >
             <Sparkles size={15} />
             {planning ? "Preparing…" : batchMode ? "Review batch" : "Generate"}
           </button>
         </div>
       </form>
 
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         <h2 className="text-sm font-semibold text-[var(--fg-muted)]">
           Live generation stage {activeJobs.length > 0 ? `(${activeJobs.length})` : ""}
         </h2>

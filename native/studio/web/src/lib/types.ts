@@ -65,6 +65,10 @@ export interface ModelItem {
   unit_usd?: number | null;
   note?: string | null;
   prompt_rule?: string;
+  limits?: {
+    unit_usd?: number | null;
+    parameters?: Record<string, { type?: string }>;
+  };
   icon?: IconMeta;
 }
 

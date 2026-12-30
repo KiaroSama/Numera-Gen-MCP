@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPost, getStudioBase, setCsrfToken } from "@/lib/api";
-import type { BootstrapData } from "@/lib/types";
+import type { BootstrapData, ConnectionItem } from "@/lib/types";
 import { ConnectionsView } from "@/views/ConnectionsView";
 import { CreateView } from "@/views/CreateView";
 import { HelpView } from "@/views/HelpView";
@@ -37,6 +37,9 @@ export function StudioApp() {
   const [connected, setConnected] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const updateConnections = useCallback((connections: Array<ConnectionItem>) => {
+    setBootstrap((prev) => (prev ? { ...prev, connections } : prev));
+  }, []);
   const navigate = useCallback((target: string) => {
     const base = getStudioBase();
     const [rawPath, rawSearch] = target.split("?");
@@ -139,7 +142,9 @@ export function StudioApp() {
       {root === "models" && (
         <ModelsView connections={bootstrap.connections} onNavigate={navigate} />
       )}
-      {root === "connections" && <ConnectionsView onNavigate={navigate} />}
+      {root === "connections" && (
+        <ConnectionsView onConnections={updateConnections} onNavigate={navigate} />
+      )}
       {root === "relay" && <RelayView />}
       {root === "usage" && <UsageView />}
       {root === "jobs" && <JobsView />}

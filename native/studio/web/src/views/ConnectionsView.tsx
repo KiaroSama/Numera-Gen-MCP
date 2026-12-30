@@ -9,10 +9,11 @@ import { apiGet, apiPost } from "@/lib/api";
 import type { ConnectionItem, ProviderItem } from "@/lib/types";
 
 interface ConnectionsViewProps {
+  onConnections: (connections: Array<ConnectionItem>) => void;
   onNavigate: (route: string) => void;
 }
 
-export function ConnectionsView({ onNavigate }: ConnectionsViewProps) {
+export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewProps) {
   const [connections, setConnections] = useState<Array<ConnectionItem>>([]);
   const [providers, setProviders] = useState<Array<ProviderItem>>([]);
   const [name, setName] = useState("");
@@ -28,6 +29,7 @@ export function ConnectionsView({ onNavigate }: ConnectionsViewProps) {
       apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
     ]);
     setConnections(c.connections);
+    onConnections(c.connections);
     setProviders(p.providers);
   };
 
@@ -42,13 +44,14 @@ export function ConnectionsView({ onNavigate }: ConnectionsViewProps) {
           return;
         }
         setConnections(c.connections);
+        onConnections(c.connections);
         setProviders(p.providers);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [onConnections]);
 
   const providerOptions: Array<ComboOption> = useMemo(
     () =>
