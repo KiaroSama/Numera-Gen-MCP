@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Film, Image as ImageIcon, Layers, Music, Sparkles } from "lucide-react";
 import { CreateControls, MODE_OPTIONS } from "@/components/CreateControls";
 import type { CreateTab, RefAttachment, SpeakerRow } from "@/components/CreateControls";
@@ -16,8 +16,7 @@ interface ActiveJob {
   modality: string;
   event: PreviewEvent | null;
   stale: boolean;
-  finalMediaUrl?: string;
-  finalMime?: string;
+  outputs?: Array<{ output_id: string; mime_type?: string; mime?: string }>;
 }
 
 interface CreateViewProps {
@@ -74,6 +73,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const [sending, setSending] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [activeJobs, setActiveJobs] = useState<Array<ActiveJob>>([]);
+  const subscriptions = useRef(new Map<string, () => void>());
 
   const selectedConn = useMemo(
     () => bootstrap.connections.find((c) => c.name === connection) ?? null,
@@ -262,40 +262,61 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
     }
   };
 
-  const attachStream = (requestId: string, modality: string) => {
-    subscribeJobEvents(
-      requestId,
-      (ev) => {
-        setActiveJobs((prev) =>
-          prev.map((j) => (j.requestId === requestId ? { ...j, event: ev } : j)),
-        );
-        if (ev.phase === "completed") {
-          void apiGet<{ job: { outputs?: Array<{ output_id?: string; mime?: string }> } }>(
-            `api/jobs/${encodeURIComponent(requestId)}`,
-          ).then((detail) => {
-            const first = detail.job.outputs?.[0];
-            const firstId = first?.output_id;
-            if (firstId) {
-              setActiveJobs((prev) =>
-                prev.map((j) =>
-                  j.requestId === requestId
-                    ? {
-                        ...j,
-                        finalMediaUrl: apiUrl(`original?id=${encodeURIComponent(firstId)}`),
-                        finalMime: first.mime,
-                      }
-                    : j,
-                ),
-              );
-            }
-          });
-        }
-      },
-      (stale) => {
-        setActiveJobs((prev) => prev.map((j) => (j.requestId === requestId ? { ...j, stale } : j)));
-      },
-    );
-  };
+  useEffect(() => {
+    const streams = subscriptions.current;
+    return () => {
+      for (const stop of streams.values()) {
+        stop();
+      }
+      streams.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const streams = subscriptions.current;
+    const ids = new Set(activeJobs.map((job) => job.requestId));
+    for (const [id, stop] of streams) {
+      if (!ids.has(id)) {
+        stop();
+        streams.delete(id);
+      }
+    }
+    for (const { requestId } of activeJobs) {
+      if (streams.has(requestId)) {
+        continue;
+      }
+      const stop = subscribeJobEvents(
+        requestId,
+        (ev) => {
+          setActiveJobs((prev) =>
+            prev.map((j) => (j.requestId === requestId ? { ...j, event: ev } : j)),
+          );
+          if (ev.phase === "completed" || ev.phase === "partial") {
+            void apiGet<{ job: { outputs?: ActiveJob["outputs"] } }>(
+              `api/jobs/${encodeURIComponent(requestId)}`,
+            ).then((detail) => {
+              const outputs = (detail.job.outputs ?? []).filter((item) => item.output_id);
+              if (streams.has(requestId)) {
+                setActiveJobs((prev) =>
+                  prev.map((j) => (j.requestId === requestId ? { ...j, outputs } : j)),
+                );
+              }
+            }).catch(() => {
+              if (streams.has(requestId)) {
+                setActiveJobs((prev) =>
+                  prev.map((j) => (j.requestId === requestId ? { ...j, stale: true } : j)),
+                );
+              }
+            });
+          }
+        },
+        (stale) => {
+          setActiveJobs((prev) => prev.map((j) => (j.requestId === requestId ? { ...j, stale } : j)));
+        },
+      );
+      streams.set(requestId, stop);
+    }
+  }, [activeJobs]);
 
   const handleConfirmSend = async () => {
     if (!plans || plans.length === 0) {
@@ -317,9 +338,6 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           stale: false,
         }));
         setActiveJobs((prev) => [...created, ...prev].slice(0, 20));
-        for (const j of res.jobs) {
-          attachStream(j.request_id, j.modality);
-        }
       } else {
         const res = await apiPost<{ request_id: string; modality: string }>("api/create/submit", {
           ticket_id: plans[0].ticket_id,
@@ -335,7 +353,6 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
             ...prev,
           ].slice(0, 20),
         );
-        attachStream(res.request_id, res.modality);
       }
       setPlans(null);
     } catch (error_) {
@@ -520,15 +537,27 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           </div>
         ) : (
           activeJobs.map((job) => (
-            <GenerationStage
-              key={job.requestId}
-              modality={job.modality}
-              event={job.event}
-              stale={job.stale}
-              finalMediaUrl={job.finalMediaUrl}
-              finalMime={job.finalMime}
-              onCancel={() => cancelJobRequest(job.requestId)}
-            />
+            <div key={job.requestId} className="space-y-3">
+              {(job.outputs ?? []).length > 0 ? (
+                (job.outputs ?? []).map((output) => (
+                  <GenerationStage
+                    key={output.output_id}
+                    modality={job.modality}
+                    event={job.event}
+                    stale={job.stale}
+                    finalMediaUrl={apiUrl(`original?id=${encodeURIComponent(output.output_id)}`)}
+                    finalMime={output.mime_type ?? output.mime}
+                  />
+                ))
+              ) : (
+                <GenerationStage
+                  modality={job.modality}
+                  event={job.event}
+                  stale={job.stale}
+                  onCancel={() => cancelJobRequest(job.requestId)}
+                />
+              )}
+            </div>
           ))
         )}
       </aside>
