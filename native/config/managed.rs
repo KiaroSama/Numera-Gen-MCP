@@ -255,10 +255,6 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     } else if previous.is_null() {
         connection["enabled"] = json!(true);
     }
-    let models = change["models"]
-        .as_array()
-        .filter(|list| !list.is_empty() && list.len() <= 1000)
-        .ok_or_else(|| invalid("Select at least 1 model (up to 1,000) for this connection."))?;
     if let Some(edit) = change.get("edit") {
         if !custom || adapter != "openai-images" {
             return Err(invalid(
@@ -274,7 +270,19 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
             connection["edit"] = edit.clone();
         }
     }
-    bind_models(&mut connection, provider, models)?;
+    // A credential or display change must not replace the reviewed model policy.
+    if change.get("models").is_some()
+        || change.get("edit").is_some()
+        || previous["configuredModels"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        let models = change["models"]
+            .as_array()
+            .filter(|list| !list.is_empty() && list.len() <= 1000)
+            .ok_or_else(|| invalid("Select at least 1 model (up to 1,000) for this connection."))?;
+        bind_models(&mut connection, provider, models)?;
+    }
     if local {
         if let Some(graph) = change.get("workflow") {
             connection["workflow"] = graph.clone();
@@ -628,6 +636,24 @@ pub fn validate_provider(connection: &Compat) -> Result<()> {
 #[cfg(test)]
 mod branch_tests {
     use super::*;
+
+    #[test]
+    fn settings_only_changes_preserve_routes_and_overrides() {
+        let mut old = preset(
+            &json!({"provider":"openai","models":["gpt-image-2"]}),
+            &Value::Null,
+        )
+        .unwrap();
+        old["deniedModels"] = json!(["example"]);
+        old["modelOverrides"]["gpt-image-2"]["modes"] = json!(["text-to-image"]);
+        let mut expected = old.clone();
+        expected["enabled"] = json!(false);
+        assert_eq!(
+            preset(&json!({"provider":"openai","enabled":false}), &old).unwrap(),
+            expected
+        );
+        assert!(preset(&json!({"provider":"openai","models":[]}), &old).is_err());
+    }
 
     #[test]
     fn id_custom_auth_and_bind_models_cover_every_clause() {

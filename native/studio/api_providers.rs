@@ -59,9 +59,7 @@ pub(super) fn configured_models(
                 "required":row.and_then(|r|r.limits.get("required")),
                 "bindings":row.and_then(|r|r.limits.get("bindings")),
                 "public_urls":row.is_some_and(|r|r.limits["public_urls"]==true),
-                "parameters":row.map(|r|if r.engine=="gemini-music"&&r.provider=="google"{
-                    json!({"output_format":{"type":"string","values":r.limits["formats"]}})
-                }else{r.limits["parameters"].clone()}),
+                "parameters":row.map(wire::control_specs),
                 "icon":icons::icon_meta(provider),
             }))
         })
@@ -389,6 +387,9 @@ impl Studio {
         }
         if action == "save"
             && payload.get("models").is_none()
+            && snap.config.value["connections"]
+                .get(name.as_str())
+                .is_none()
             && let Some(pid) = payload["provider"].as_str()
             && let Ok(cat) = catalog::get()
         {

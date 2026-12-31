@@ -63,78 +63,7 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
     let prompt = input.prompt()?;
     let obj = input.parameters;
     match engine {
-        "gemini-speech" => {
-            let mut speech_cfg = if let Some(speakers) = obj.get("speakers") {
-                let arr = speakers.as_array().ok_or_else(|| {
-                    invalid("speakers must be an array of { speaker, voice } entries.")
-                })?;
-                if arr.len() != 2 || obj.get("voice").is_some() {
-                    return Err(invalid(
-                        "Multi-speaker Gemini TTS requires exactly two speakers and no single voice.",
-                    ));
-                }
-                let mut configs = Vec::with_capacity(arr.len());
-                let mut seen = std::collections::BTreeSet::new();
-                for entry in arr {
-                    if !entry.as_object().is_some_and(|o| o.len() == 2) {
-                        return Err(invalid("Each entry must contain only speaker and voice."));
-                    }
-                    let name = entry["speaker"]
-                        .as_str()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty() && s.len() <= 64)
-                        .ok_or_else(|| {
-                            invalid("Each speaker requires a non-empty name (max 64 chars).")
-                        })?;
-                    let voice = entry["voice"]
-                        .as_str()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty() && s.len() <= 64)
-                        .ok_or_else(|| invalid("Each speaker requires a valid voice ID."))?;
-                    if !seen.insert(name.to_ascii_lowercase()) {
-                        return Err(invalid("Duplicate speaker names are not allowed."));
-                    }
-                    configs.push(json!({
-                        "speaker": name,
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {
-                                "voiceName": voice
-                            }
-                        }
-                    }));
-                }
-                json!({
-                    "multiSpeakerVoiceConfig": {
-                        "speakerVoiceConfigs": configs
-                    }
-                })
-            } else {
-                let voice = obj["voice"].as_str().unwrap_or("Kore");
-                json!({
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {
-                            "voiceName": voice
-                        }
-                    }
-                })
-            };
-            if let Some(lang) = obj.get("language_code") {
-                speech_cfg["languageCode"] = lang.clone();
-            }
-            let body = json!({
-                "contents": [{ "parts": [{ "text": prompt }] }],
-                "generationConfig": {
-                    "responseModalities": ["AUDIO"],
-                    "speechConfig": speech_cfg
-                }
-            });
-            let path = if input.model.provider == "vertex" {
-                format!("{}:generateContent", image::vertex(input)?)
-            } else {
-                format!("models/{model}:generateContent")
-            };
-            Ok(Operation::new(path, body))
-        }
+        "gemini-speech" => super::gemini_speech::prepare(input, prompt),
         "gemini-music" => {
             if input.model.provider == "vertex" {
                 let mut instance = json!({ "prompt": prompt });

@@ -271,6 +271,12 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
     assert_eq!(plan["operation"], "generate_media");
 
     assert_eq!(plan["provider"], "openai");
+    let duplicate=http.post(format!("{origin}{prefix}api/create/plan"))
+            .header(header::COOKIE,&cookie).header(header::ORIGIN,&origin)
+            .header("X-Numera-CSRF",&csrf)
+            .json(&json!({"connection":"art","model":"gpt-image-2","prompt":"Duplicate","request_id":plan["request_id"]}))
+            .send().await.unwrap();
+    assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
     for bad in [ticket_id, "invalid", "00000000-0000-0000-0000-000000000000"] {
         let response = http
             .post(format!("{origin}{prefix}api/create/batch/submit"))

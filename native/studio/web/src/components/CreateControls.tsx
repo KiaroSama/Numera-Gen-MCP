@@ -231,6 +231,12 @@ export function CreateControls({ model, mode }: { model: ModelItem; mode: string
           <label>
             <input type="checkbox" checked={duet} onChange={(ev) => setDuet(ev.target.checked)} />{" "}
             Two speakers · match the names in your script
+            {model.id.startsWith("gemini-3.8-") && duet && (
+              <span className="block mt-2">
+                Use one turn per line, for example “Alex: Hello” then “Sam: Hi”. Separate batch
+                scripts with a blank line.
+              </span>
+            )}
           </label>
           {duet &&
             [1, 2].map((i) => (
@@ -253,7 +259,12 @@ export function CreateControls({ model, mode }: { model: ModelItem; mode: string
       )}
       <div className="grid gap-3 md:grid-cols-2">
         {controls
-          .filter((k) => k !== "speakers" && (!duet || k !== "voice"))
+          .filter(
+            (k) =>
+              k !== "speakers" &&
+              (!duet || k !== "voice") &&
+              !(model.engine === "kling" && mode === "image-to-video" && k === "aspect_ratio"),
+          )
           .map((key) => {
             const spec = model.parameters?.[key];
             const type = fieldType(model, key);
@@ -262,7 +273,9 @@ export function CreateControls({ model, mode }: { model: ModelItem; mode: string
             return (
               <label key={key} className="grid gap-1 break-all">
                 {key}
-                {model.required?.includes(key) ? " (required)" : ""}
+                {model.required?.includes(key) || (model.engine === "kling" && key === "duration")
+                  ? " (required)"
+                  : ""}
                 {values ? (
                   <select className="studio-select" name={name}>
                     <option value="">Default</option>

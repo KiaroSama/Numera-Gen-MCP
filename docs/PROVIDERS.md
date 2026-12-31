@@ -54,8 +54,11 @@ provider contract before submission. Closing the review discards the pending tic
 Changing the configuration invalidates earlier reviews. The HTTP request limit is
 4 MiB including base64 overhead and repeated batch inputs.
 
-- [Gemini speech](https://ai.google.dev/gemini-api/docs/speech-generation) accepts a single
-  voice or two distinct speaker names with their own voices. Match the names in the script.
+- [Gemini speech](https://aistudio.google.com/docs/speech-generation?generate-content=true) accepts a single
+  voice or two distinct speaker names with their own voices. On Gemini 3.8, use one turn per line, such as
+  `Alex: Hello` followed on the next line by `Sam: Hi`. The adapter sends each turn
+  separately with speaker metadata. Optional `speech_style` applies to all turns.
+  Use blank lines between two-speaker scripts in a Studio batch.
 - [Google Lyria](https://aistudio.google.com/docs/music-generation?generate-content=true#image-to-music)
   supports a prompt and 1–10 images in `image-to-audio` on `lyria-3.5` and
   `lyria-3-clip-preview`. Clip returns MP3. Use `audio-to-audio` on `lyria-4` for

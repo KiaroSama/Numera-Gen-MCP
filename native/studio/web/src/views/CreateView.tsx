@@ -171,12 +171,12 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
       const parameters = readParameters(form, selectedModel);
       const lines = batch
         ? batchPrompts
-            .split(/\r?\n/)
+            .split(Array.isArray(parameters.speakers) ? /\r?\n[ \t]*\r?\n/ : /\r?\n/)
             .map((s) => s.trim())
             .filter(Boolean)
         : [prompt];
       if (lines.length < 1 || lines.length > 20) {
-        throw new Error("Enter between 1 and 20 prompt lines.");
+        throw new Error("Enter between 1 and 20 prompts.");
       }
       const references = await readReferences(form, lines.length);
       if (batch) {
@@ -415,7 +415,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
               {batch
-                ? "Prompts (one per line, up to 20)"
+                ? "Up to 20 prompts · one per line or a blank line between dialogues"
                 : tab === "audio"
                   ? "Spoken script or music direction"
                   : "Prompt"}

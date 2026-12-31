@@ -1,5 +1,6 @@
 //! Build a single provider operation. Bind all user inputs before a billable request.
 mod audio_ext;
+mod gemini_speech;
 mod image;
 mod media;
 mod novel;
@@ -165,6 +166,9 @@ fn allowed(model: &Model) -> &'static str {
         "runway" => "ratio duration seed",
         "openai-speech" | "relay-speech" => "voice response_format speed instructions",
         "openai-audio" => "voice response_format format instructions",
+        "gemini-speech" if model.id.starts_with("gemini-3.8-") => {
+            "voice language_code speakers speech_style"
+        }
         "gemini-speech" => "voice language_code speakers",
         "gemini-music" => {
             if model.provider == "vertex" {
@@ -188,9 +192,7 @@ fn allowed(model: &Model) -> &'static str {
         "stable-audio" => "duration seed output_format negative_prompt",
         "meshy" => "ai_model should_texture enable_pbr topology target_polycount",
         "tripo" => "texture pbr face_limit geometry_preset texture_quality",
-        "novel-tool" => {
-            "model req_type width height defry seed effort declared_blur_sigma human_confirmed"
-        }
+        "novel-tool" => novel::tool_fields(&model.id).unwrap_or(""),
         "novel-image" => novel::FIELDS,
         "gflow" if model.modes.iter().any(|m| m.ends_with("-video")) => {
             "aspect_ratio duration resolution"
@@ -216,6 +218,13 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
     if m.engine == "replicate" {
         return replicate::prompt_rule(m);
     }
+    if m.engine == "novel-tool" {
+        return if m.id == "augment-image" {
+            PromptRule::Optional
+        } else {
+            PromptRule::Forbidden
+        };
+    }
     if m.engine == "venice-upscale" {
         return PromptRule::Forbidden;
     }
@@ -240,6 +249,25 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
         return 4;
     }
     m.limits["max_outputs"].as_u64().unwrap_or(10)
+}
+
+pub fn control_specs(model: &Model) -> Value {
+    match model.engine.as_str() {
+        "novel-image" => novel::control_specs(),
+        "kling" => json!({
+            "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
+            "resolution":{"type":"string","values":model.limits["resolutions"]},
+            "aspect_ratio":{"type":"string","values":model.limits["aspect_ratios"]},
+            "prompt_mode":{"type":"string","values":model.limits["prompt_modes"]},
+        }),
+        "gemini-music" if model.provider == "google" => {
+            json!({"output_format":{"type":"string","values":model.limits["formats"]}})
+        }
+        "novel-tool" if model.id == "augment-image" => {
+            json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
+        }
+        _ => model.limits["parameters"].clone(),
+    }
 }
 
 pub fn controls(model: &Model) -> Vec<String> {

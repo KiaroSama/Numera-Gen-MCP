@@ -98,6 +98,12 @@ export async function apiGet<T>(relPath: string): Promise<T> {
 }
 
 export async function apiPost<T>(relPath: string, body: unknown): Promise<T> {
+  const encoded = JSON.stringify(body);
+  if (new TextEncoder().encode(encoded).length > 4 * 1024 * 1024) {
+    throw new Error(
+      "The complete Studio request exceeds 4 MiB. Reduce the attachment size or batch length.",
+    );
+  }
   const resp = await fetch(apiUrl(relPath), {
     method: "POST",
     credentials: "same-origin",
@@ -106,7 +112,7 @@ export async function apiPost<T>(relPath: string, body: unknown): Promise<T> {
       Accept: "application/json",
       "X-Numera-CSRF": csrfToken,
     },
-    body: JSON.stringify(body),
+    body: encoded,
   });
   const text = await resp.text();
   if (!resp.ok) {

@@ -17,11 +17,13 @@ use uuid::Uuid;
 
 const TICKET_LIFETIME: Duration = Duration::from_secs(900);
 const MAX_BATCH_ITEMS: usize = 20;
+const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
 
 pub(super) struct PlanTicket {
     pub created: Instant,
     pub operation: String,
     args: Compat,
+    encoded_bytes: usize,
     snapshot: Weak<Generation>,
     pub modality: &'static str,
 }
@@ -46,6 +48,12 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("text-to-image");
+    // Older Studio tabs used a separate display name for music.
+    let mode = if mode == "text-to-music" {
+        "text-to-audio"
+    } else {
+        mode
+    };
     let prompt = item["prompt"].as_str().map(str::to_owned);
     if item.get("parameters").is_some_and(|v| !v.is_object())
         || item.get("references").is_some_and(|v| !v.is_array())
@@ -169,11 +177,20 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
             created: Instant::now(),
             operation,
             args: raw,
+            encoded_bytes: serde_json::to_vec(&args)
+                .map_err(|_| NumeraError::runtime())?
+                .len(),
             modality,
             snapshot: Arc::downgrade(snapshot),
         },
         summary,
     ))
+}
+
+fn fits_review_limit(mut sizes: impl Iterator<Item = usize>) -> bool {
+    sizes
+        .try_fold(MAX_RETAINED_BYTES, usize::checked_sub)
+        .is_some()
 }
 
 fn ticket_ids(body: &Value) -> Result<Vec<Uuid>> {
@@ -200,7 +217,12 @@ impl Studio {
         let mut summaries = Vec::new();
         for item in items {
             let (id, ticket, summary) = validated_plan(&snapshot, item)?;
-            if !seen.insert(summary["request_id"].clone()) {
+            if !seen.insert(
+                summary["request_id"]
+                    .as_str()
+                    .ok_or_else(NumeraError::runtime)?
+                    .to_owned(),
+            ) {
                 return Err(invalid("Duplicate request ID."));
             }
             plans.push((id, ticket));
@@ -212,9 +234,20 @@ impl Studio {
             .map_err(|_| NumeraError::runtime())?;
         tickets
             .retain(|_, t| t.created.elapsed() < TICKET_LIFETIME && t.snapshot.strong_count() > 0);
-        if tickets.len() + plans.len() > 64 {
+        if tickets.values().any(|t| {
+            t.args["request_id"]
+                .as_str()
+                .is_some_and(|id| seen.contains(id))
+        }) {
+            return Err(invalid("This request ID already has a pending review."));
+        }
+        let sizes = tickets
+            .values()
+            .map(|t| t.encoded_bytes)
+            .chain(plans.iter().map(|(_, t)| t.encoded_bytes));
+        if tickets.len() + plans.len() > 64 || !fits_review_limit(sizes) {
             return Err(invalid(
-                "Too many open plans. Submit or cancel an earlier plan.",
+                "Review limit reached. Submit or cancel an earlier plan.",
             ));
         }
         tickets.extend(plans);
@@ -320,7 +353,15 @@ impl Studio {
                     let status = parsed["status"].as_str().unwrap_or("outcome_unknown");
                     let phase = if matches!(
                         status,
-                        "completed" | "partial" | "failed" | "cancelled" | "outcome_unknown"
+                        "completed"
+                            | "partial"
+                            | "failed"
+                            | "cancelled"
+                            | "outcome_unknown"
+                            | "running"
+                            | "queued"
+                            | "submitting"
+                            | "finalizing"
                     ) {
                         status
                     } else {
@@ -332,7 +373,7 @@ impl Studio {
                         phase,
                         None,
                         None,
-                        "Generation finished.",
+                        "Generation status updated.",
                         false,
                         parsed["error"]["message"].as_str(),
                     );
@@ -393,6 +434,27 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_limit_and_legacy_attachment_metadata() {
+        assert!(fits_review_limit([1, MAX_RETAINED_BYTES - 1].into_iter()));
+        assert!(!fits_review_limit([1, MAX_RETAINED_BYTES].into_iter()));
+        assert!(!fits_review_limit([1, usize::MAX].into_iter()));
+        let (_, args, modality) = build_args_from_item(&json!({
+            "connection":"fixture","model":"music","mode":"text-to-music"
+        }))
+        .unwrap();
+        assert_eq!(modality, "audio");
+        assert_eq!(args["mode"], "text-to-audio");
+        let (_,args,_)=build_args_from_item(&json!({
+            "connection":"fixture","model":"edit","mode":"image-to-image",
+            "references":[{"kind":"image","role":"reference","mime":"image/png","name":"source.png","data_url":"data:image/png;base64,AA=="}]
+        })).unwrap();
+        assert_eq!(
+            args["references"][0],
+            json!({"kind":"image","role":"reference","data_url":"data:image/png;base64,AA=="})
+        );
+    }
 
     #[test]
     fn operation_selection_and_build_args_cover_all_modalities_and_roles() {

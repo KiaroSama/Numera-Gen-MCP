@@ -128,7 +128,39 @@ function externalizeInlineScripts(html: string, extraAssets: Map<string, Buffer>
   });
 }
 
+function log(level: "DEBUG" | "INFO" | "WARNING" | "ERROR", message: string): void {
+  if (level === "DEBUG" && !process.env.NUMERA_DEBUG) {
+    return;
+  }
+  const stream = level === "ERROR" || level === "WARNING" ? process.stderr : process.stdout;
+  stream.write(`${new Date().toISOString()} ${level} ${message}\n`);
+}
+
+// Next may serialize page and layout metadata in either order.
+function normalizeHead(html: string, missing: boolean): string {
+  const end = html.indexOf("</head>");
+  if (end < 0) {
+    return html;
+  }
+  const metadata: string[] = [];
+  const head = html
+    .slice(0, end)
+    .replaceAll(
+      /<title>[^<]*<\/title>|<meta name="description"[^>]*>|<link rel="icon"[^>]*>/gu,
+      (tag) => {
+        metadata.push(tag);
+        return "";
+      },
+    );
+  const hasMissingTitle = missing && metadata.some((tag) => tag.startsWith("<title>404"));
+  const tags = metadata.filter(
+    (tag) => !hasMissingTitle || !tag.startsWith("<title>") || tag.startsWith("<title>404"),
+  );
+  return head + tags.sort().join("") + html.slice(end);
+}
+
 function main(): void {
+  log("DEBUG", "Reading Studio export");
   const files = new Map<string, Buffer>();
   const all = walkFiles(OUT_DIR);
   for (const abs of all) {
@@ -140,7 +172,10 @@ function main(): void {
       html = html.replaceAll('"/favicon.ico"', `"${BASE_PREFIX}/logo.png"`);
       html = html.replaceAll('href="/_next/', `href="${BASE_PREFIX}/_next/`);
       html = html.replaceAll('src="/_next/', `src="${BASE_PREFIX}/_next/`);
-      html = externalizeInlineScripts(html, files);
+      html = normalizeHead(
+        externalizeInlineScripts(html, files),
+        rel === "404.html" || rel === "_not-found.html",
+      );
       // Assert zero inline executable scripts remain.
       const checkRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
       let m: RegExpExecArray | null;
@@ -167,11 +202,16 @@ function main(): void {
         `web_bundle.zip hash mismatch (committed=${sha256(committed).slice(0, 12)} built=${sha256(zip).slice(0, 12)})`,
       );
     }
-    process.stdout.write(`Verified web_bundle.zip (${zip.length} bytes, ${files.size} entries)\n`);
+    log("INFO", `Verified web_bundle.zip (${zip.length} bytes, ${files.size} entries)`);
     return;
   }
   writeFileSync(BUNDLE_PATH, zip);
-  process.stdout.write(`Packed web_bundle.zip (${zip.length} bytes, ${files.size} entries)\n`);
+  log("INFO", `Packed web_bundle.zip (${zip.length} bytes, ${files.size} entries)`);
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  log("ERROR", "Studio bundle packaging or verification failed.");
+  throw error;
+}
