@@ -68,10 +68,10 @@ function environment(
 ): typeof MockEventSource {
   MockEventSource.instances = [];
   const previous = {
-    window: globalThis.window,
-    document: globalThis.document,
+    window: Object.getOwnPropertyDescriptor(globalThis, "window"),
+    document: Object.getOwnPropertyDescriptor(globalThis, "document"),
     fetch: globalThis.fetch,
-    EventSource: globalThis.EventSource,
+    EventSource: Object.getOwnPropertyDescriptor(globalThis, "EventSource"),
   };
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -92,7 +92,17 @@ function environment(
     configurable: true,
     value: MockEventSource,
   });
-  t.after(() => Object.assign(globalThis, previous));
+  t.after(() => {
+    for (const key of ["window", "document", "EventSource"] as const) {
+      const desc = previous[key];
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
+    globalThis.fetch = previous.fetch;
+  });
   return MockEventSource;
 }
 
@@ -178,11 +188,11 @@ void test("GLB validation rejects URI resources, compressed decoders, hostile co
   for (const uri of ["https://remote.example/private.png", "data:image/png;base64,AAAA"]) {
     assert.throws(
       () => validateGlb(glb({ asset: { version: "2.0" }, buffers: [{ uri }] })),
-      /external/,
+      /external/i,
     );
     assert.throws(
       () => validateGlb(glb({ asset: { version: "2.0" }, images: [{ uri }] })),
-      /external/,
+      /external/i,
     );
   }
   assert.throws(
