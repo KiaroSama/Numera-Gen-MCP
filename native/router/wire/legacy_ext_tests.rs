@@ -356,6 +356,22 @@ fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     assert!(parse_sync("unknown", Kind::Image, &json!({})).is_err());
 }
 
+fn req_with_urls(mode: &str, prompt: &str, urls: &[&str]) -> Request {
+    let mut r = req(mode, prompt);
+    r.references = urls
+        .iter()
+        .map(|u| crate::services::media_request::Reference {
+            kind: Kind::Image,
+            role: "image".into(),
+            output_id: None,
+            path: None,
+            url: Some((*u).to_owned()),
+            data_url: None,
+        })
+        .collect();
+    r
+}
+
 #[test]
 fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     let conn = ConfigValue::from_serde(&json!({})).unwrap();
@@ -373,7 +389,11 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     assert!(
         prepare(&Input {
             model: &luma_img,
-            request: &req("image-to-image", "edit"),
+            request: &req_with_urls(
+                "image-to-image",
+                "edit",
+                &["https://example.invalid/ref.png"]
+            ),
             refs: std::slice::from_ref(&pub_ref),
             parameters: &json!({"aspect_ratio": "1:1"}),
             connection: &conn,
@@ -385,7 +405,14 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     let luma_vid = model("luma", "ray-2", "luma-video", &["image-to-video"]);
     let op = prepare(&Input {
         model: &luma_vid,
-        request: &req("image-to-video", "pan"),
+        request: &req_with_urls(
+            "image-to-video",
+            "pan",
+            &[
+                "https://example.invalid/ref.png",
+                "https://example.invalid/ref2.png",
+            ],
+        ),
         refs: &[pub_ref.clone(), pub_ref2],
         parameters: &json!({"duration": 5}),
         connection: &conn,
@@ -402,7 +429,11 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
         assert!(
             prepare(&Input {
                 model: &m,
-                request: &req("image-to-video", "animate"),
+                request: &req_with_urls(
+                    "image-to-video",
+                    "animate",
+                    &["https://example.invalid/ref.png"],
+                ),
                 refs: std::slice::from_ref(&pub_ref),
                 parameters: &json!({}),
                 connection: &conn,
