@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test scripts/modelSelection.test.ts",
     "dev": "next dev",
     "build": "next build && node scripts/pack-bundle.ts",
     "pack:verify": "node scripts/pack-bundle.ts --verify",

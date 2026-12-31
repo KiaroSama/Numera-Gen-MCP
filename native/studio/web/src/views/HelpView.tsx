@@ -7,6 +7,7 @@ import type { HelpData } from "@/lib/types";
 
 export function HelpView() {
   const [data, setData] = useState<HelpData | null>(null);
+  const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -16,7 +17,14 @@ export function HelpView() {
   }, []);
 
   const copyText = async (value: string) => {
-    await navigator.clipboard.writeText(value);
+    setCopyError(false);
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      setCopied(null);
+      setCopyError(true);
+      return;
+    }
     setCopied(value);
     window.setTimeout(() => setCopied(null), 1800);
   };
@@ -29,6 +37,11 @@ export function HelpView() {
 
   return (
     <div className="space-y-5">
+      {copyError && (
+        <p role="alert" className="sticky top-16 z-10 studio-card p-3 text-sm text-[var(--warn)]">
+          Clipboard unavailable. Select and copy the text manually.
+        </p>
+      )}
       <section className="studio-card flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <h2 className="text-lg font-semibold">{data.product}</h2>
@@ -111,10 +124,10 @@ export function HelpView() {
           {data.diagnostics.map((d) => (
             <div
               key={d.command}
-              className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2"
             >
               <span className="text-xs text-[var(--fg-muted)]">{d.label}</span>
-              <code className="mono text-xs">{d.command}</code>
+              <code className="mono min-w-0 [overflow-wrap:anywhere] text-xs">{d.command}</code>
               <button
                 type="button"
                 className="btn !px-2 !py-1 !text-[11px]"
@@ -127,7 +140,7 @@ export function HelpView() {
           {data.log_dir && (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2">
               <span className="text-xs text-[var(--fg-muted)]">Log folder</span>
-              <code className="mono min-w-0 flex-1 truncate text-xs">{data.log_dir}</code>
+              <code className="mono min-w-0 flex-1 break-all text-xs">{data.log_dir}</code>
               <button
                 type="button"
                 className="btn !px-2 !py-1 !text-[11px]"

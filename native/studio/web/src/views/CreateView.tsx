@@ -13,6 +13,7 @@ import { CreatePlanModal } from "@/components/CreatePlanModal";
 import { GenerationStage } from "@/components/GenerationStage";
 import { SearchableCombobox } from "@/components/SearchableCombobox";
 import type { ComboOption } from "@/components/SearchableCombobox";
+import { loadModels, negativePromptKey } from "@/lib/modelSelection";
 import { apiGet, apiPost, apiUrl, subscribeJobEvents } from "@/lib/api";
 import type { BootstrapData, ModelItem, PlanTicket, PreviewEvent } from "@/lib/types";
 
@@ -61,10 +62,15 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   );
   const [tab, setTab] = useState<CreateTab>(initialTab);
   const [mode, setMode] = useState<string>(
-    MODE_OPTIONS[initialTab].find((o) => o.value === initialMode)?.value ??
+    () =>
+      MODE_OPTIONS[initialTab].find((o) => o.value === initialMode)?.value ??
       MODE_OPTIONS[initialTab][0].value,
   );
   const [batchMode, setBatchMode] = useState(false);
+  const enabled = useMemo(
+    () => bootstrap.connections.filter((c) => c.enabled !== false),
+    [bootstrap.connections],
+  );
   const [connection, setConnection] = useState(
     initialQuery.get("connection") || enabled[0]?.name || "",
   );
@@ -83,8 +89,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const [activeJobs, setActiveJobs] = useState<Array<ActiveJob>>([]);
 
   const selectedConn = useMemo(
-    () => bootstrap.connections.find((c) => c.name === connection) ?? null,
-    [bootstrap.connections, connection],
+    () => enabled.find((c) => c.name === connection) ?? null,
+    [enabled, connection],
   );
 
   useEffect(() => {
@@ -157,7 +163,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
     if (planning || plans) {
       return;
     }
-    if (!connection) {
+    if (!connection || !selectedConn?.provider) {
       setError("Connect a provider before generating.");
       return;
     }
@@ -176,7 +182,11 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
             .filter(Boolean)
         : [prompt];
       if (lines.length < 1 || lines.length > 20) {
-        throw new Error("Enter between 1 and 20 prompts.");
+        throw new Error(
+          batch
+            ? "Batch mode accepts between 1 and 20 prompt items. Split the batch to continue."
+            : "Enter a prompt before generating.",
+        );
       }
       const references = await readReferences(form, lines.length);
       if (batch) {
@@ -310,11 +320,11 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           void handlePlan(ev);
         }}
         noValidate
-        className="studio-card space-y-5 p-5"
+        className="studio-card min-w-0 space-y-5 p-3 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-1"
+            className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-1"
             role="tablist"
             aria-label="Output modality"
           >
@@ -328,13 +338,16 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
                   role="tab"
                   aria-selected={active}
                   onClick={() => {
+                    if (tab === t.id) {
+                      return;
+                    }
                     setTab(t.id);
                     setMode(MODE_OPTIONS[t.id][0].value);
-                    setModelId("");
+                    resetModels();
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? "bg-[var(--accent)] text-[#06131f]"
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                       : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
                   }`}
                 >
@@ -378,8 +391,10 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               placeholder="Select connection"
               searchPlaceholder="Search connections…"
               onChange={(val) => {
-                setConnection(val);
-                setModelId("");
+                if (connection !== val) {
+                  setConnection(val);
+                  resetModels();
+                }
               }}
             />
             <SearchableCombobox
@@ -388,15 +403,21 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               options={modelOptions}
               placeholder={modelOptions.length ? "Select model" : "No model for this mode"}
               searchPlaceholder="Search models…"
-              onChange={setModelId}
+              onChange={(id) => {
+                if (id !== modelId) {
+                  setModelId(id);
+                  setNegative("");
+                }
+              }}
             />
           </div>
         )}
 
-        <label className="block text-xs">
+        <label className="block text-sm font-medium text-[var(--fg-muted)]" htmlFor="create-mode">
           Mode
           <select
-            className="studio-select w-full"
+            id="create-mode"
+            className="studio-select mt-1.5 w-full"
             value={mode}
             onChange={(ev) => {
               setMode(ev.target.value);
@@ -413,7 +434,10 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         </label>
         {!forbidden && (
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
+            <label
+              htmlFor="create-prompt"
+              className="mb-1.5 block text-sm font-medium text-[var(--fg-muted)]"
+            >
               {batch
                 ? "Up to 20 prompts · one per line or a blank line between dialogues"
                 : tab === "audio"
@@ -422,6 +446,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
             </label>
             {batch ? (
               <textarea
+                id="create-prompt"
+                dir="auto"
                 rows={5}
                 value={batchPrompts}
                 onChange={(ev) => setBatchPrompts(ev.target.value)}
@@ -430,6 +456,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               />
             ) : (
               <textarea
+                id="create-prompt"
+                dir="auto"
                 rows={4}
                 value={prompt}
                 onChange={(ev) => setPrompt(ev.target.value)}
@@ -451,7 +479,9 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           />
         ) : (
           catalog?.connection === connection && (
-            <p role="status">Select a configured model, another mode or another connection.</p>
+            <p className="text-sm text-[var(--warn)]" role="status">
+              Select a configured model, another mode, or another connection.
+            </p>
           )
         )}
 
@@ -465,14 +495,18 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         )}
 
         <div className="flex items-center justify-end gap-2.5 pt-1">
-          <button type="submit" className="btn btn-primary" disabled={planning || !selectedModel}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={planning || !selectedModel || !selectedConn?.provider}
+          >
             <Sparkles size={15} />
             {planning ? "Preparing…" : batch ? "Review batch" : "Generate"}
           </button>
         </div>
       </form>
 
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         <h2 className="text-sm font-semibold text-[var(--fg-muted)]">
           Live generation stage {activeJobs.length > 0 ? `(${activeJobs.length})` : ""}
         </h2>

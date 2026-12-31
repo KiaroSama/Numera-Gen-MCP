@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { MODE_OPTIONS } from "@/components/CreateControls";
 import { Play } from "lucide-react";
+import { MODE_OPTIONS } from "@/components/CreateControls";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { apiGet, apiPost } from "@/lib/api";
 import type { ConnectionItem, ModelItem } from "@/lib/types";
@@ -23,6 +24,7 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
   const [testMsg, setTestMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const qs = new URLSearchParams({ limit: "100", offset: String(offset), sort });
     if (query.trim()) {
       qs.set("query", query.trim());
@@ -33,23 +35,22 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
     if (availOnly) {
       qs.set("available_only", "true");
     }
-    let stale = false;
     apiGet<{ models: Array<ModelItem>; total: number }>(`api/models?${qs.toString()}`)
       .then((res) => {
-        if (stale) {
+        if (!active) {
           return;
         }
         setModels(res.models);
         setTotal(res.total);
       })
       .catch(() => {
-        if (!stale) {
+        if (active) {
           setModels([]);
           setTotal(0);
         }
       });
     return () => {
-      stale = true;
+      active = false;
     };
   }, [query, mode, sort, availOnly, offset]);
 
@@ -60,6 +61,7 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
         c.enabled !== false &&
         c.routes?.[m.id]?.some((md) => !mode || md === mode),
     );
+
   const openModel = (m: ModelItem) => {
     const conn = routeFor(m);
     const selectedMode = mode || conn?.routes?.[m.id]?.[0];
@@ -67,9 +69,19 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
       setTestMsg(`Enable ${m.id} on a ${m.provider} connection first.`);
       return;
     }
-    onNavigate(
-      `create?${new URLSearchParams({ model: m.id, connection: conn.name, mode: selectedMode }).toString()}`,
-    );
+    const tab =
+      Object.entries(MODE_OPTIONS).find(([, options]) =>
+        options.some((opt) => opt.value === selectedMode),
+      )?.[0] ?? "";
+    const params = new URLSearchParams({
+      connection: conn.name,
+      model: m.id,
+      mode: selectedMode,
+    });
+    if (tab) {
+      params.set("tab", tab);
+    }
+    onNavigate(`create?${params.toString()}`);
   };
 
   const handleTest = async (m: ModelItem) => {
@@ -178,6 +190,29 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
         </span>
       </div>
 
+      {total > 100 && (
+        <nav aria-label="Model pages" className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn"
+            disabled={!offset}
+            onClick={() => setOffset(Math.max(0, offset - 100))}
+          >
+            Previous
+          </button>
+          <span className="text-sm">
+            {offset + 1}–{Math.min(total, offset + 100)}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={offset + 100 >= total}
+            onClick={() => setOffset(offset + 100)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
       {testMsg && (
         <div
           className="rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]"
@@ -215,7 +250,9 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
                   </td>
                   <td className="px-4 py-2.5 text-[var(--fg-muted)]">{m.modes.join(", ")}</td>
                   <td className="mono px-4 py-2.5">
-                    {typeof m.unit_usd === "number" ? `$${m.unit_usd.toFixed(4)}` : "—"}
+                    {typeof (m.unit_usd ?? m.limits?.unit_usd) === "number"
+                      ? `${(m.unit_usd ?? m.limits?.unit_usd)?.toFixed(4)}`
+                      : "—"}
                   </td>
                   <td className="px-4 py-2.5">
                     <span className="rounded-full bg-[var(--bg-hover)] px-2 py-0.5 text-[11px]">
@@ -234,7 +271,11 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
                       <button
                         type="button"
                         className="btn !px-2 !py-1 !text-[11px]"
+<<<<<<< HEAD
                         onClick={() => openModel(m)}
+=======
+                        onClick={() => handleUse(m)}
+>>>>>>> origin/fix/studio-next-model-selection-and-layout-f73d067
                       >
                         Use
                       </button>

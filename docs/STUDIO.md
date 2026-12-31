@@ -47,7 +47,19 @@ system browser window.
 - **Embedded Next.js 16 + TypeScript UI:** runs straight out of `web_bundle.zip` inside the signed
   Rust binary with zero Node.js runtime dependency, `ETag` + `304 Not Modified` caching on
   `_next/static/` chunks, Dark/Light theme cookies, collapsible sidebar rail, and a pinned
-  bottom-left `Numera Gen` / `v2.9.1` footer.
+  bottom-left `Numera Gen` / `v2.9.1` footer in the expanded sidebar. Pin frequently used pages
+  above the navigation groups. The compact preference and pins use local storage when available.
+  Mobile and desktop keep independent filters and closed groups during a session. Escape closes
+  the mobile menu and returns focus to its button.
+- **Models and Create:** Use opens a matching enabled connection and carries the mode, tab and
+  model ID into Create. If that ID is unavailable, select a replacement explicitly. Search spans
+  the available catalog pages for the selected provider and mode. Use arrows and Enter to pick,
+  or Escape to cancel. An empty result cannot submit the surrounding form. Multiline negative
+  prompts appear for models advertising a supported string parameter. Split batches containing
+  more than 20 non-empty lines before review.
+- **Typography:** Studio loads Inter for the interface, Instrument Sans for headings, Vazirmatn
+  for Persian text and JetBrains Mono for code from the embedded font stylesheet. Prompt fields
+  use automatic text direction and scale with the browser's default font size.
 - **In-Create modal, batch mode, and live previews:** clicking **Generate** opens an in-Create
   summary dialog showing destination, model, inputs, and cost estimate with a single-click
   **Send request** button (no approval checkbox). Batch mode accepts up to 20 prompt lines. Live

@@ -49,13 +49,14 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
           return;
         }
         setConnections(c.connections);
+        onConnections(c.connections);
         setProviders(p.providers);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [onConnections]);
 
   useEffect(() => {
     let active = true;

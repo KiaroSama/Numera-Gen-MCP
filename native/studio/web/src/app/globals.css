@@ -11,7 +11,7 @@
   --border-strong: #364057;
   --fg: #edf0f7;
   --fg-muted: #9aa4b8;
-  --fg-soft: #6f7a90;
+  --fg-soft: #99a5ba;
   --accent: #38bdf8;
   --accent-2: #818cf8;
   --accent-fg: #06131f;
@@ -36,14 +36,14 @@
   --border-strong: #b8c2d6;
   --fg: #0f172a;
   --fg-muted: #475569;
-  --fg-soft: #64748b;
-  --accent: #0284c7;
-  --accent-2: #4f46e5;
+  --fg-soft: #53647c;
+  --accent: #03699e;
+  --accent-2: #4338ca;
   --accent-fg: #ffffff;
   --accent-soft: rgba(2, 132, 199, 0.1);
-  --ok: #059669;
+  --ok: #047857;
   --ok-soft: rgba(5, 150, 105, 0.1);
-  --warn: #d97706;
+  --warn: #98470b;
   --warn-soft: rgba(217, 119, 6, 0.1);
   --bad: #dc2626;
   --bad-soft: rgba(220, 38, 38, 0.1);
@@ -55,22 +55,30 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  font-size: 100%;
+}
 body {
   margin: 0;
   padding: 0;
   background: var(--bg);
   color: var(--fg);
-  font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
-  font-size: 14px;
+  font-family: "Inter", "Vazirmatn", system-ui, sans-serif;
+  font-size: 0.875rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2,
+h3,
+#studio-nav strong {
+  font-family: "Instrument Sans", "Inter", "Vazirmatn", system-ui, sans-serif;
+}
 code,
 pre,
 .mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-family: "JetBrains Mono", "Vazirmatn", ui-monospace, SFMono-Regular, monospace;
 }
 
 a {
@@ -100,7 +108,8 @@ textarea:focus-visible {
 }
 
 .studio-select {
-  min-width: 11.5rem;
+  min-width: min(11.5rem, 100%);
+  max-width: 100%;
   padding: 0.5rem 2.25rem 0.5rem 0.75rem;
   background: var(--bg-input);
   color: var(--fg);
@@ -120,7 +129,11 @@ textarea:focus-visible {
   font-size: 0.875rem;
 }
 
+textarea.studio-input {
+  font-size: 1rem;
+}
 .studio-card {
+  min-width: 0;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 0.875rem;
@@ -158,7 +171,7 @@ textarea:focus-visible {
 
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #ffffff;
+  color: var(--accent-fg);
   border-color: transparent;
 }
 
@@ -292,5 +305,18 @@ textarea:focus-visible {
   .gen-bar,
   .gen-film {
     animation: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  button,
+  .btn,
+  .studio-input,
+  .studio-select,
+  #studio-nav input {
+    min-height: 44px;
+  }
+  button[aria-label]:not([role="option"]) {
+    min-width: 44px;
   }
 }

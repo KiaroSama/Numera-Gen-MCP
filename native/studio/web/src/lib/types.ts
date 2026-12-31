@@ -74,6 +74,10 @@ export interface ModelItem {
     string,
     { type?: string; values?: Array<number | string | boolean>; min?: number; max?: number }
   > | null;
+  limits?: {
+    unit_usd?: number | null;
+    parameters?: Record<string, { type?: string }>;
+  };
   icon?: IconMeta;
 }
 
