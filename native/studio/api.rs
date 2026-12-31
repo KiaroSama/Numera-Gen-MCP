@@ -5,7 +5,7 @@ use crate::{
     config::managed,
     error::NumeraError,
     files::output::strip_windows_unc,
-    router::{catalog, storage, typed, usage},
+    router::{catalog, storage, typed, usage, usage_report},
     services::finalization::locked,
 };
 use serde_json::{Value, json};
@@ -72,58 +72,37 @@ fn compat_vec_to_json(items: Vec<crate::compat::value::Value>) -> Vec<Value> {
     items.into_iter().filter_map(|v| typed(&v).ok()).collect()
 }
 
-fn filter_usage_window(summary: &mut usage::UsageSummary, from: Option<&str>, to: Option<&str>) {
-    if from.is_none() && to.is_none() {
-        return;
-    }
-    summary.recent.retain(|r| {
-        let day = r.timestamp.get(..10).unwrap_or("");
-        from.is_none_or(|f| day >= f) && to.is_none_or(|t| day <= t)
-    });
-    let mut by_provider: BTreeMap<String, usage::GroupSpend> = BTreeMap::new();
-    let mut by_model: BTreeMap<String, usage::GroupSpend> = BTreeMap::new();
-    let mut total = 0.0;
-    let mut costed = 0u64;
-    let mut outputs = 0u64;
-    for r in &summary.recent {
-        outputs = outputs.saturating_add(r.outputs);
-        let cost = r.cost_usd.unwrap_or(0.0);
-        if r.cost_usd.is_some() {
-            total += cost;
-            costed = costed.saturating_add(1);
+fn usage_filter(params: &BTreeMap<String, String>) -> Result<usage_report::UsageFilter> {
+    let date = |key: &str| -> Result<Option<String>> {
+        let Some(value) = params.get(key).filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        if !usage_report::is_valid_date(value) {
+            return Err(invalid("Usage dates must be valid YYYY-MM-DD dates."));
         }
-        let p = by_provider
-            .entry(r.provider.clone())
-            .or_insert_with(|| usage::GroupSpend {
-                key: r.provider.clone(),
-                provider: r.provider.clone(),
-                requests: 0,
-                outputs: 0,
-                cost_usd: 0.0,
-            });
-        p.requests = p.requests.saturating_add(1);
-        p.outputs = p.outputs.saturating_add(r.outputs);
-        p.cost_usd += cost;
-        let mk = format!("{}::{}", r.provider, r.model);
-        let m = by_model.entry(mk).or_insert_with(|| usage::GroupSpend {
-            key: r.model.clone(),
-            provider: r.provider.clone(),
-            requests: 0,
-            outputs: 0,
-            cost_usd: 0.0,
-        });
-        m.requests = m.requests.saturating_add(1);
-        m.outputs = m.outputs.saturating_add(r.outputs);
-        m.cost_usd += cost;
+        Ok(Some(value.clone()))
+    };
+    let from_date = date("from")?;
+    let to_date = date("to")?;
+    if let (Some(from), Some(to)) = (&from_date, &to_date)
+        && from > to
+    {
+        return Err(invalid("Usage start date must not follow the end date."));
     }
-    summary.total_cost_usd = (total * 1_000_000.0).round() / 1_000_000.0;
-    summary.request_count = summary.recent.len() as u64;
-    summary.costed_requests = costed;
-    summary.output_count = outputs;
-    summary.avg_cost_per_output_usd =
-        (outputs > 0).then_some(summary.total_cost_usd / outputs as f64);
-    summary.by_provider = by_provider.into_values().collect();
-    summary.by_model = by_model.into_values().collect();
+    Ok(usage_report::UsageFilter {
+        range: "custom".into(),
+        from_date,
+        to_date,
+        ..Default::default()
+    })
+}
+
+fn escape_usage_csv_cell(s: &str) -> String {
+    // Quoting alone does not prevent spreadsheet formula execution.
+    let formula = s.trim_start().starts_with(['=', '+', '-', '@'])
+        || s.starts_with(['\t', '\r', '\n']);
+    let escaped = s.replace('"', "\"\"");
+    format!("\"{}{}\"", if formula { "'" } else { "" }, escaped)
 }
 
 impl Studio {
@@ -263,19 +242,11 @@ impl Studio {
 
     pub(super) async fn api_usage(&self, params: &BTreeMap<String, String>) -> Result<Value> {
         let snap = self.app.current()?;
-        let mut summary = {
+        let filter = usage_filter(params)?;
+        let summary = {
             let store = locked(&self.app.store)?;
-            usage::summarize_usage(&store, &snap.config.value)?
+            usage_report::summarize_filtered(&store, &snap.config.value, &filter)?
         };
-        let from = params
-            .get("from")
-            .map(String::as_str)
-            .filter(|s| !s.is_empty());
-        let to = params
-            .get("to")
-            .map(String::as_str)
-            .filter(|s| !s.is_empty());
-        filter_usage_window(&mut summary, from, to);
         let balances = if params.get("balances").map(String::as_str) == Some("1") {
             usage::fetch_provider_balances(&snap.config, &snap.env, &snap.runtime).await
         } else {
@@ -283,6 +254,8 @@ impl Studio {
         };
         let mut out = serde_json::to_value(&summary).map_err(|_| NumeraError::runtime())?;
         if let Some(obj) = out.as_object_mut() {
+            obj.insert("total_cost_usd".to_owned(), json!(summary.period_cost_usd));
+            obj.insert("history_limit".to_owned(), json!(5000));
             obj.insert("balances".to_owned(), json!(balances));
         }
         Ok(out)
@@ -298,26 +271,15 @@ impl Studio {
 
     pub(super) async fn api_usage_csv(&self, params: &BTreeMap<String, String>) -> Result<String> {
         let snap = self.app.current()?;
-        let mut summary = {
+        let filter = usage_filter(params)?;
+        let summary = {
             let store = locked(&self.app.store)?;
-            usage::summarize_usage(&store, &snap.config.value)?
+            usage_report::summarize_filtered_for_export(&store, &snap.config.value, &filter)?
         };
-        let from = params
-            .get("from")
-            .map(String::as_str)
-            .filter(|s| !s.is_empty());
-        let to = params
-            .get("to")
-            .map(String::as_str)
-            .filter(|s| !s.is_empty());
-        filter_usage_window(&mut summary, from, to);
         let mut csv = String::from(
             "timestamp,provider,connection,model,outputs,cost_usd,cost_source,status\n",
         );
-        let esc = |s: &str| {
-            let safe = s.replace('"', "\"\"");
-            format!("\"{safe}\"")
-        };
+        let esc = escape_usage_csv_cell;
         for r in summary.recent {
             let cost = r.cost_usd.map(|c| format!("{c:.6}")).unwrap_or_default();
             csv.push_str(&format!(
@@ -473,61 +435,6 @@ impl Studio {
 mod tests {
     use super::*;
 
-    fn sample_summary() -> usage::UsageSummary {
-        usage::UsageSummary {
-            utc_date: "2026-12-29".into(),
-            utc_month: "2026-12".into(),
-            total_cost_usd: 0.05,
-            daily_cost_usd: 0.05,
-            monthly_cost_usd: 0.05,
-            request_count: 2,
-            costed_requests: 1,
-            output_count: 1,
-            avg_cost_per_output_usd: Some(0.05),
-            by_provider: vec![],
-            by_model: vec![],
-            recent: vec![
-                usage::RecentSpend {
-                    request_id: "r1".into(),
-                    timestamp: "2026-12-20T10:00:00Z".into(),
-                    provider: "openai".into(),
-                    icon_url: None,
-                    connection: "oa".into(),
-                    model: "gpt-image-2".into(),
-                    outputs: 1,
-                    cost_usd: Some(0.05),
-                    cost_source: "provider".into(),
-                    status: "completed".into(),
-                },
-                usage::RecentSpend {
-                    request_id: "r2".into(),
-                    timestamp: "2026-12-28T10:00:00Z".into(),
-                    provider: "fal".into(),
-                    icon_url: None,
-                    connection: "fal".into(),
-                    model: "fal-ai/flux/dev".into(),
-                    outputs: 0,
-                    cost_usd: None,
-                    cost_source: "unknown".into(),
-                    status: "failed".into(),
-                },
-            ],
-            budget: usage::BudgetStatus {
-                daily_limit_usd: None,
-                monthly_limit_usd: None,
-                enforce: false,
-                daily_spent_usd: 0.0,
-                monthly_spent_usd: 0.0,
-                daily_pct: None,
-                monthly_pct: None,
-                daily_remaining_usd: None,
-                monthly_remaining_usd: None,
-                warning: false,
-                exceeded: false,
-            },
-        }
-    }
-
     #[test]
     fn clean_paths_and_usage_window_cover_all_branches() {
         let mut v = json!({
@@ -541,21 +448,15 @@ mod tests {
         assert_eq!(v["b"][1], "plain");
         assert_eq!(v["c"]["nested"], r"D:\y.png");
 
-        let mut none = sample_summary();
-        filter_usage_window(&mut none, None, None);
-        assert_eq!(none.request_count, 2);
-
-        let mut from_only = sample_summary();
-        filter_usage_window(&mut from_only, Some("2026-12-25"), None);
-        assert_eq!(from_only.request_count, 1);
-        assert_eq!(from_only.output_count, 0);
-        assert!(from_only.avg_cost_per_output_usd.is_none());
-
-        let mut to_only = sample_summary();
-        filter_usage_window(&mut to_only, None, Some("2026-12-25"));
-        assert_eq!(to_only.request_count, 1);
-        assert_eq!(to_only.output_count, 1);
-        assert_eq!(to_only.by_provider.len(), 1);
-        assert_eq!(to_only.by_model.len(), 1);
+        let empty = BTreeMap::new();
+        assert!(usage_filter(&empty).unwrap().from_date.is_none());
+        let mut params = BTreeMap::from([("from".into(), "2026-12-25".into())]);
+        assert_eq!(usage_filter(&params).unwrap().from_date.as_deref(), Some("2026-12-25"));
+        params.insert("to".into(), "2026-12-20".into());
+        assert!(usage_filter(&params).is_err());
+        params.insert("to".into(), "2026-13-40".into());
+        assert!(usage_filter(&params).is_err());
+        assert_eq!(escape_usage_csv_cell("=1+1"), "\"'=1+1\"");
+        assert_eq!(escape_usage_csv_cell("a,b"), "\"a,b\"");
     }
 }
