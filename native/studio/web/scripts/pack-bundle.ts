@@ -1,5 +1,6 @@
 // Deterministic bundler: externalizes inline <script> blocks from Next.js static export
 // so Studio runs under strict CSP `script-src 'self'`, then packs `out/` into `../web_bundle.zip`.
+import { log } from "./log.ts";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -202,16 +203,16 @@ function main(): void {
         `web_bundle.zip hash mismatch (committed=${sha256(committed).slice(0, 12)} built=${sha256(zip).slice(0, 12)})`,
       );
     }
-    log("INFO", `Verified web_bundle.zip (${zip.length} bytes, ${files.size} entries)`);
+    log("INFO", `Verified web_bundle.zip (${zip.length} bytes, ${files.size} entries).`);
     return;
   }
   writeFileSync(BUNDLE_PATH, zip);
-  log("INFO", `Packed web_bundle.zip (${zip.length} bytes, ${files.size} entries)`);
+  log("INFO", `Packed web_bundle.zip (${zip.length} bytes, ${files.size} entries).`);
 }
 
 try {
   main();
 } catch (error) {
-  log("ERROR", "Studio bundle packaging or verification failed.");
-  throw error;
+  log("ERROR", error instanceof Error ? error.message : "Studio bundle operation failed.");
+  process.exitCode = 1;
 }

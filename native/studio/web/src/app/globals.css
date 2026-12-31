@@ -320,3 +320,10 @@ textarea.studio-input {
     min-width: 44px;
   }
 }
+
+/* Decorative animations pause when hidden or outside the viewport. */
+.generation-stage[data-paused="true"] *,
+.generation-stage[data-paused="true"] *::before,
+.generation-stage[data-paused="true"] *::after {
+  animation-play-state: paused !important;
+}

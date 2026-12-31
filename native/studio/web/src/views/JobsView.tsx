@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { JobPreview } from "@/components/JobPreview";
+import { modalityFromMode } from "@/lib/preview-contract";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { apiGet, apiPost } from "@/lib/api";
 import type { JobItem, JsonObject } from "@/lib/types";
@@ -9,12 +11,19 @@ import type { JobItem, JsonObject } from "@/lib/types";
 export function JobsView() {
   const [jobs, setJobs] = useState<Array<JobItem>>([]);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<JsonObject | null>(null);
 
   const load = async () => {
     const qs = statusFilter === "all" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-    const res = await apiGet<{ jobs: Array<JobItem> }>(`api/jobs${qs}`);
-    setJobs(res.jobs);
+    try {
+      const res = await apiGet<{ jobs: Array<JobItem> }>(`api/jobs${qs}`);
+      setJobs(res.jobs);
+      setError(null);
+    } catch {
+      setError("Could not load local jobs. Try refreshing the list.");
+    }
   };
 
   useEffect(() => {
@@ -26,7 +35,11 @@ export function JobsView() {
           setJobs(res.jobs);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setError("Could not load local jobs. Try refreshing the list.");
+        }
+      });
     return () => {
       active = false;
     };
@@ -36,24 +49,37 @@ export function JobsView() {
     const path = refresh
       ? `api/jobs/${encodeURIComponent(id)}/refresh`
       : `api/jobs/${encodeURIComponent(id)}`;
-    const data = refresh ? await apiPost<JsonObject>(path, {}) : await apiGet<JsonObject>(path);
-    setSelected(data);
+    try {
+      const data = refresh ? await apiPost<JsonObject>(path, {}) : await apiGet<JsonObject>(path);
+      setSelected(data);
+      setSelectedId(id);
+      setError(null);
+    } catch {
+      setError("Could not inspect this job. Generation has not been retried.");
+    }
   };
 
   return (
     <div className="space-y-4">
+      {error && (
+        <p role="alert" className="text-sm text-[var(--bad)]">
+          {error}
+        </p>
+      )}
       <div className="studio-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex flex-wrap gap-1.5">
-          {["all", "running", "completed", "failed", "cancelled", "outcome_unknown"].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`btn !px-3 !py-1.5 !text-xs ${statusFilter === st ? "btn-primary" : ""}`}
-            >
-              {st.replace("_", " ")}
-            </button>
-          ))}
+          {["all", "running", "completed", "partial", "failed", "cancelled", "outcome_unknown"].map(
+            (st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`btn !px-3 !py-1.5 !text-xs ${statusFilter === st ? "btn-primary" : ""}`}
+              >
+                {st.replace("_", " ")}
+              </button>
+            ),
+          )}
         </div>
         <button type="button" className="btn !py-1.5 !text-xs" onClick={() => void load()}>
           <RefreshCw size={13} /> Refresh
@@ -126,6 +152,13 @@ export function JobsView() {
         </div>
       </div>
 
+      {selectedId && (
+        <JobPreview
+          key={selectedId}
+          requestId={selectedId}
+          modality={modalityFromMode(jobs.find((job) => job.request_id === selectedId)?.mode)}
+        />
+      )}
       {selected && (
         <section className="studio-card p-4">
           <div className="mb-2 flex items-center justify-between">
@@ -133,7 +166,10 @@ export function JobsView() {
             <button
               type="button"
               className="btn !px-2.5 !py-1 !text-xs"
-              onClick={() => setSelected(null)}
+              onClick={() => {
+                setSelected(null);
+                setSelectedId(null);
+              }}
             >
               Close
             </button>

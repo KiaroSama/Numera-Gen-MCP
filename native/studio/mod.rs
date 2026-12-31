@@ -2,6 +2,7 @@
 //! and same-origin JSON/SSE APIs protected by a one-time entry link, session cookie, and CSRF token.
 mod api;
 mod api_create;
+mod api_create_jobs;
 mod api_jobs;
 mod api_providers;
 pub(crate) mod icons;

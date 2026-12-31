@@ -4,6 +4,8 @@ mod coverage_extra;
 mod flows;
 #[path = "router/studio.rs"]
 mod studio;
+#[path = "router/studio_admission.rs"]
+mod studio_admission;
 #[path = "router/studio_extra.rs"]
 mod studio_extra;
 #[path = "router/studio_populated.rs"]

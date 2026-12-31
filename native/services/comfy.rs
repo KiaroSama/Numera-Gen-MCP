@@ -135,6 +135,8 @@ pub async fn submit(
         )?;
         workflow::bind(&mut graph, &c["workflow"], "mask", json!(identity), true)?;
     }
+    let client_id = Uuid::new_v4().to_string();
+    let preview = super::comfy_preview::connect(c, headers, &client_id, cancel).await;
     let value = api::json(
         c,
         headers,
@@ -142,7 +144,7 @@ pub async fn submit(
             operation: "prompt",
             prefix: "",
             method: Method::POST,
-            body: Body::Json(json!({"prompt":graph,"client_id":Uuid::new_v4().to_string()})),
+            body: Body::Json(json!({"prompt":graph,"client_id":client_id})),
             query: None,
         },
         cancel,
@@ -181,6 +183,9 @@ pub async fn submit(
         }
         vec![JsString::from_utf16(units)]
     };
+    if let Some(preview) = preview {
+        preview.bind(String::from_utf16_lossy(id), cancel.clone());
+    }
     Ok((
         Job {
             id: JsString::from_utf16(id.to_vec()),

@@ -184,12 +184,52 @@ fn frame(text: &str, filtering: bool) -> Result<Option<Event>> {
             "Image stream ended with an error; no resubmission made.",
         ));
     }
+    if (kind.starts_with("image_generation.")
+        || kind.starts_with("image_edit.")
+        || kind.starts_with("response."))
+        && value
+            .get("type")
+            .is_some_and(|event_type| event_type != kind.as_str())
+    {
+        return Err(error(
+            "invalid_response",
+            "Streaming event type does not match its name.",
+        ));
+    }
+    // Publish genuine OpenAI partial images before discarding non-final frames.
+    // The task-local preview sink is absent for callers without a Studio subscription.
+    if filtering
+        && matches!(
+            kind.as_str(),
+            "image_generation.partial_image"
+                | "image_edit.partial_image"
+                | "response.image_generation_call.partial_image"
+        )
+    {
+        // Named SSE events may omit the duplicated JSON `type` field.
+        let mut preview = value.clone();
+        if preview.get("type").is_none() {
+            preview["type"] = json!(kind);
+        }
+        if preview["type"] == kind.as_str()
+            && let Some((_, bytes)) =
+                crate::services::preview_events::parse_openai_partial_image_sse(
+                    &preview.to_string(),
+                )
+        {
+            crate::services::preview_events::emit_active_partial_image(
+                bytes,
+                "Provider partial image.",
+            );
+        }
+    }
     if filtering
         && matches!(
             kind.as_str(),
             "progress"
                 | "partial_image"
                 | "image_generation.partial_image"
+                | "image_edit.partial_image"
                 | "response.image_generation_call.partial_image"
         )
     {
@@ -223,3 +263,7 @@ pub fn events(bytes: &[u8], limit: usize) -> Result<Vec<Event>> {
     }
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "sse_preview_tests.rs"]
+mod preview_tests;

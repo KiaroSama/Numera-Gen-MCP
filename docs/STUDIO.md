@@ -44,6 +44,19 @@ system browser window.
 
 ## `2.9.1` Next.js workspace and live generation previews
 
+The follow-up in [PR #55](https://github.com/KiaroSama/Numera-Gen-MCP/pull/55) keeps this workspace and
+adds receipt-based recovery after navigation, all partial/final output slots, per-output MIME routing,
+bounded GPU/media lifetimes, and honest provider-specific previews. Approval is acknowledged only
+after a durable job exists; cancellation remains a request until the receipt confirms its result.
+Use **Reload receipt** for a local read and **Check provider** for an explicit upstream status check.
+An interrupted submission is reconciled by its existing request ID, never automatically submitted
+again. The synchronous local GIF Maker stays in Library.
+
+Native OpenAI image and ComfyUI preview support is conditional on documented endpoints and transports.
+Other routes show clearly labeled decorative feedback unless the coverage evidence confirms a real
+preview contract. See [the implementation and verification record](STUDIO-PREVIEW-FIXES.md) and
+[pinned provider evidence](testing/PREVIEW-EVIDENCE.md). A coverage row is not a live-account test.
+
 - **Embedded Next.js 16 + TypeScript UI:** runs straight out of `web_bundle.zip` inside the signed
   Rust binary with zero Node.js runtime dependency, `ETag` + `304 Not Modified` caching on
   `_next/static/` chunks, Dark/Light theme cookies, collapsible sidebar rail, and a pinned
@@ -65,7 +78,7 @@ system browser window.
   **Send request** button (no approval checkbox). Batch mode accepts up to 20 prompt lines. Live
   generation stages subscribe to `GET /api/jobs/<id>/events` (SSE with polling fallback) and
   render ephemeral preview frames (`GET /api/previews/<uuid>`), Three.js GLB 3D previews with
-  wireframe toggle, and user-initiated Web Audio `AnalyserNode` waveforms.
+  wireframe toggle, and user-initiated bounded Web Audio decoding with actual waveforms and seek controls.
 - **Searchable comboboxes and primary Google Flow panel:** Create and Connections render provider
   icons inside searchable popovers. `GET /api/providers/flow` reads cached `gflow-cli` status and
   exposes Check status/update, Install/Update, and allowlisted browser **Sign in with gflow-cli**.

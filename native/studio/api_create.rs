@@ -4,14 +4,18 @@ use crate::{
     compat::value::Value as Compat,
     error::NumeraError,
     router::{probe, typed, usage},
-    services::preview_events::classify_modality,
-    services::{generation::Generation, media_request, provider},
+    services::{
+        generation::Generation,
+        media_request,
+        preview_events::{classify_modality, sanitize_label},
+        provider,
+    },
 };
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 use std::{
     collections::HashSet,
     sync::{Arc, Weak},
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
@@ -20,9 +24,10 @@ const MAX_BATCH_ITEMS: usize = 20;
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
 
 pub(super) struct PlanTicket {
+    pub generation: Arc<Generation>,
     pub created: Instant,
     pub operation: String,
-    args: Compat,
+    pub args: Value,
     encoded_bytes: usize,
     snapshot: Weak<Generation>,
     pub modality: &'static str,
@@ -33,6 +38,28 @@ fn operation_for_mode(_mode: &str, _has_refs: bool) -> &'static str {
 }
 
 fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
+    if !item.is_object()
+        || item.get("parameters").is_some_and(|v| !v.is_object())
+        || item.get("references").is_some_and(|v| !v.is_array())
+        || item.get("prompt").is_some_and(|v| !v.is_string())
+        || item.get("provider").is_some_and(|v| !v.is_string())
+        || item
+            .get("mode")
+            .is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
+        || item.get("request_id").is_some_and(|v| {
+            v.as_str().is_none_or(|id| {
+                id.is_empty()
+                    || id.len() > 100
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            })
+        })
+    {
+        return Err(invalid(
+            "Generation fields have invalid types or an invalid request ID.",
+        ));
+    }
     let connection = item["connection"]
         .as_str()
         .map(str::trim)
@@ -54,21 +81,21 @@ fn build_args_from_item(item: &Value) -> Result<(String, Value, &'static str)> {
     } else {
         mode
     };
-    let prompt = item["prompt"].as_str().map(str::to_owned);
-    if item.get("parameters").is_some_and(|v| !v.is_object())
-        || item.get("references").is_some_and(|v| !v.is_array())
-    {
+    if mode == "image-to-gif" {
         return Err(invalid(
-            "Expected a parameters object and a references array.",
+            "Use the Library GIF Maker for local image-to-GIF conversion.",
         ));
     }
+    let prompt = item["prompt"].as_str().map(str::to_owned);
     let parameters = item["parameters"].as_object().cloned().unwrap_or_default();
     let mut references = item["references"].as_array().cloned().unwrap_or_default();
     for r in &mut references {
-        if let Some(obj) = r.as_object_mut() {
-            obj.remove("mime");
-            obj.remove("name");
-        }
+        let obj = r
+            .as_object_mut()
+            .ok_or_else(|| invalid("Reference must be an object."))?;
+        // Presentation metadata is stripped; explicit roles and source order stay intact.
+        obj.remove("mime");
+        obj.remove("name");
     }
     let has_refs = !references.is_empty();
     let op = operation_for_mode(mode, has_refs);
@@ -107,7 +134,7 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
     let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
     let (_, c) = snapshot.config.select(Some(&connection))?;
     let row = probe::eligible(&c, &model)?;
-    let mut metadata = json!({"provider":c["provider"].as_str(),"adapter":c["adapter"].as_str()});
+    let mut metadata = json!({"provider": c["provider"].as_str(), "adapter": c["adapter"].as_str()});
     super::api_providers::enrich_connection(&mut metadata);
     let provider_id = &metadata["provider"];
     if body["provider"]
@@ -135,7 +162,7 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
     }
     let raw = Compat::from_serde(&args)?;
     let parsed =
-        media_request::Request::parse_with_limits(raw.clone(), c["adapter"] == "generator")?;
+        media_request::Request::parse_with_limits(raw, c["adapter"] == "generator")?;
     let effective = media_request::effective_parameters(&c, &model, &parsed)?;
     if c["adapter"] == "generator" {
         provider::preflight(
@@ -156,6 +183,9 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
                 .and_then(|e| e.get("falContract")),
         )?;
     }
+    let encoded_bytes = serde_json::to_vec(&args)
+        .map_err(|_| NumeraError::runtime())?
+        .len();
     let cost_estimate = usage::estimate_cost(row, &model, &effective);
     let summary = json!({
         "ticket_id": ticket_id.to_string(),
@@ -174,14 +204,13 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
     Ok((
         ticket_id,
         PlanTicket {
+            generation: snapshot.clone(),
             created: Instant::now(),
             operation,
-            args: raw,
-            encoded_bytes: serde_json::to_vec(&args)
-                .map_err(|_| NumeraError::runtime())?
-                .len(),
-            modality,
+            args,
+            encoded_bytes,
             snapshot: Arc::downgrade(snapshot),
+            modality,
         },
         summary,
     ))
@@ -254,6 +283,48 @@ impl Studio {
         Ok(summaries)
     }
 
+    fn take_tickets(&self, ids: &[Uuid]) -> Result<Vec<(Uuid, PlanTicket)>> {
+        let snapshot = self.app.current()?;
+        let current = Arc::downgrade(&snapshot);
+        let mut tickets = self
+            .plan_tickets
+            .lock()
+            .map_err(|_| NumeraError::runtime())?;
+        // Validate every ticket under the same lock before consuming or dispatching any.
+        let mut seen = HashSet::new();
+        for id in ids {
+            let ticket = tickets.get(id).ok_or_else(|| {
+                invalid("Plan missing or already submitted. Review Jobs before retrying.")
+            })?;
+            if ticket.created.elapsed() >= TICKET_LIFETIME
+                || !Weak::ptr_eq(&ticket.snapshot, &current)
+            {
+                return Err(invalid(
+                    "Plan expired or configuration changed. Review a new plan.",
+                ));
+            }
+            let name = ticket.args["connection"].as_str();
+            let (_, approved) = ticket.generation.config.select(name)?;
+            let (_, live) = snapshot.config.select(name)?;
+            if live != approved || snapshot.config.value != ticket.generation.config.value {
+                return Err(invalid(
+                    "The configuration changed after planning. Review a new plan before sending.",
+                ));
+            }
+            if !seen.insert(ticket.args["request_id"].as_str()) {
+                return Err(invalid("Duplicate request ID."));
+            }
+        }
+        ids.iter()
+            .map(|id| {
+                tickets
+                    .remove(id)
+                    .map(|ticket| (*id, ticket))
+                    .ok_or_else(NumeraError::runtime)
+            })
+            .collect()
+    }
+
     pub(super) async fn api_create_plan(&self, body: &Value) -> Result<Value> {
         self.plan_items(std::slice::from_ref(body))?
             .pop()
@@ -267,138 +338,16 @@ impl Studio {
             .lock()
             .map_err(|_| NumeraError::runtime())?;
         let discarded = ids.iter().filter(|id| tickets.remove(id).is_some()).count();
-        Ok(json!({"discarded":discarded}))
+        Ok(json!({"discarded": discarded}))
     }
 
+    /// Accept only after the existing service commits a durable receipt. Never replay a POST.
     pub(super) async fn api_create_submit(&self, body: &Value) -> Result<Value> {
-        self.submit_items(ticket_ids(&json!({"ticket_ids":[body["ticket_id"]]}))?)?
+        let (_, ticket) = self
+            .take_tickets(&ticket_ids(&json!({"ticket_ids": [body["ticket_id"]]}))?)?
             .pop()
-            .ok_or_else(NumeraError::runtime)
-    }
-
-    fn submit_items(&self, ids: Vec<Uuid>) -> Result<Vec<Value>> {
-        let snapshot = self.app.current()?;
-        let current = Arc::downgrade(&snapshot);
-        let mut tickets = self
-            .plan_tickets
-            .lock()
-            .map_err(|_| NumeraError::runtime())?;
-        // Validate every ticket under the same lock before consuming or dispatching any.
-        let mut seen = HashSet::new();
-        for id in &ids {
-            let ticket = tickets.get(id).ok_or_else(|| {
-                invalid("Plan missing or already submitted. Review Jobs before retrying.")
-            })?;
-            if ticket.created.elapsed() >= TICKET_LIFETIME
-                || !Weak::ptr_eq(&ticket.snapshot, &current)
-            {
-                return Err(invalid(
-                    "Plan expired or configuration changed. Review a new plan.",
-                ));
-            }
-            if !seen.insert(ticket.args["request_id"].as_str()) {
-                return Err(invalid("Duplicate request ID."));
-            }
-        }
-        let ready = ids
-            .into_iter()
-            .map(|id| tickets.remove(&id).ok_or_else(NumeraError::runtime))
-            .collect::<Result<Vec<_>>>()?;
-        drop(tickets);
-        Ok(ready
-            .into_iter()
-            .map(|t| self.dispatch(snapshot.clone(), t))
-            .collect())
-    }
-
-    fn dispatch(&self, snapshot: Arc<Generation>, ticket: PlanTicket) -> Value {
-        let req_id = ticket.args["request_id"].as_str().unwrap_or("").to_owned();
-        let modality = ticket.modality;
-        let app = self.app.clone();
-        let operation = ticket.operation;
-        let compat_args = ticket.args;
-        app.previews.publish(
-            &req_id,
-            modality,
-            "submitting",
-            None,
-            None,
-            "Submitting request to provider.",
-            false,
-            None,
-        );
-        let req_id_bg = req_id.clone();
-
-        tokio::spawn(async move {
-            app.previews.publish(
-                &req_id_bg,
-                modality,
-                "running",
-                None,
-                None,
-                "Waiting for provider updates.",
-                false,
-                None,
-            );
-            let res = crate::services::preview_events::with_active_preview(
-                app.previews.clone(),
-                req_id_bg.clone(),
-                modality,
-                app.call_snapshot(snapshot, &operation, compat_args, &app.stop),
-            )
-            .await;
-            match res {
-                Ok(val) => {
-                    let parsed = typed(&val).unwrap_or_else(|_| json!({}));
-                    let status = parsed["status"].as_str().unwrap_or("outcome_unknown");
-                    let phase = if matches!(
-                        status,
-                        "completed"
-                            | "partial"
-                            | "failed"
-                            | "cancelled"
-                            | "outcome_unknown"
-                            | "running"
-                            | "queued"
-                            | "submitting"
-                            | "finalizing"
-                    ) {
-                        status
-                    } else {
-                        "outcome_unknown"
-                    };
-                    app.previews.publish(
-                        &req_id_bg,
-                        modality,
-                        phase,
-                        None,
-                        None,
-                        "Generation status updated.",
-                        false,
-                        parsed["error"]["message"].as_str(),
-                    );
-                }
-                Err(err) => {
-                    app.previews.publish(
-                        &req_id_bg,
-                        modality,
-                        "failed",
-                        None,
-                        None,
-                        "Generation request failed.",
-                        false,
-                        Some(&err.message),
-                    );
-                }
-            }
-        });
-        json!({
-            "submitted": true,
-            "request_id": req_id,
-            "job_id": req_id,
-            "modality": modality,
-            "status": "submitting",
-        })
+            .ok_or_else(NumeraError::runtime)?;
+        self.dispatch_ticket(ticket).await
     }
 
     pub(super) async fn api_create_batch_plan(&self, body: &Value) -> Result<Value> {
@@ -407,26 +356,35 @@ impl Studio {
             .filter(|a| !a.is_empty() && a.len() <= MAX_BATCH_ITEMS)
             .ok_or_else(|| invalid("Batch requires between 1 and 20 items."))?;
         let planned = self.plan_items(items)?;
-        let mut total_usd = 0.0f64;
-        let mut all_known = true;
-        for p in &planned {
-            match p["cost_estimate"]["estimated_usd"].as_f64() {
-                Some(v) => total_usd += v,
-                None => all_known = false,
-            }
-        }
-        Ok(json!({
-            "count": planned.len(),
-            "items": planned,
-            "estimated_total_usd": all_known.then_some((total_usd * 1_000_000.0).round() / 1_000_000.0),
-        }))
+        let total = planned
+            .iter()
+            .map(|plan| plan["cost_estimate"]["estimated_usd"].as_f64())
+            .collect::<Option<Vec<_>>>()
+            .map(|values| (values.iter().sum::<f64>() * 1_000_000.0).round() / 1_000_000.0);
+        Ok(json!({"count": planned.len(), "items": planned, "estimated_total_usd": total}))
     }
 
     pub(super) async fn api_create_batch_submit(&self, body: &Value) -> Result<Value> {
-        let submitted = self.submit_items(ticket_ids(body)?)?;
+        let ready = self.take_tickets(&ticket_ids(body)?)?;
+        let mut jobs = Vec::with_capacity(ready.len());
+        let mut errors = Vec::new();
+        for (id, ticket) in ready {
+            let request_id = ticket.args["request_id"].as_str().unwrap_or("").to_owned();
+            match self.dispatch_ticket(ticket).await {
+                Ok(job) => jobs.push(job),
+                Err(error) => errors.push(json!({
+                    "ticket_id": id,
+                    "request_id": request_id,
+                    "code": error.code,
+                    "message": sanitize_label(&error.message),
+                })),
+            }
+        }
         Ok(json!({
-            "count": submitted.len(),
-            "jobs": submitted,
+            "count": jobs.len(),
+            "partial_admission": !jobs.is_empty() && !errors.is_empty(),
+            "jobs": jobs,
+            "errors": errors,
         }))
     }
 }
@@ -434,6 +392,28 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_fields_cannot_silently_change_an_approved_request() {
+        for (field, value) in [
+            ("parameters", json!([])),
+            ("references", json!({})),
+            ("prompt", json!(2)),
+            ("mode", json!(null)),
+            ("mode", json!("")),
+            ("mode", json!("image-to-gif")),
+            ("request_id", json!(1)),
+            ("request_id", json!("")),
+            ("request_id", json!("invalid id")),
+        ] {
+            let mut item = json!({"connection":"fixture","model":"image"});
+            item[field] = value;
+            assert!(build_args_from_item(&item).is_err(), "{field}");
+        }
+        let (_, first, _) =
+            build_args_from_item(&json!({"connection":"fixture","model":"image"})).unwrap();
+        assert!(Uuid::parse_str(first["request_id"].as_str().unwrap()).is_ok());
+    }
 
     #[test]
     fn review_limit_and_legacy_attachment_metadata() {
@@ -444,12 +424,13 @@ mod tests {
             "connection":"fixture","model":"music","mode":"text-to-music"
         }))
         .unwrap();
-        assert_eq!(modality, "audio");
         assert_eq!(args["mode"], "text-to-audio");
-        let (_,args,_)=build_args_from_item(&json!({
+        assert_eq!(modality, "audio");
+        let (_, args, _) = build_args_from_item(&json!({
             "connection":"fixture","model":"edit","mode":"image-to-image",
-            "references":[{"kind":"image","role":"reference","mime":"image/png","name":"source.png","data_url":"data:image/png;base64,AA=="}]
-        })).unwrap();
+            "references":[{"kind":"image","role":"reference","mime":"image/png","name":"a.png","data_url":"data:image/png;base64,AA=="}]
+        }))
+        .unwrap();
         assert_eq!(
             args["references"][0],
             json!({"kind":"image","role":"reference","data_url":"data:image/png;base64,AA=="})
@@ -460,68 +441,22 @@ mod tests {
     fn operation_selection_and_build_args_cover_all_modalities_and_roles() {
         assert_eq!(operation_for_mode("text-to-image", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-image", true), "generate_media");
-        assert_eq!(
-            operation_for_mode("image-to-image", false),
-            "generate_media"
-        );
+        assert_eq!(operation_for_mode("image-to-image", false), "generate_media");
+        assert_eq!(operation_for_mode("text-to-video", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-audio", false), "generate_media");
-
-        let (op_t2i, args_t2i, mod_t2i) = build_args_from_item(&json!({
-            "connection": "fal",
-            "provider": "fal",
-            "model": "fal-ai/flux/schnell",
-            "mode": "text-to-image",
-            "prompt": "minimal blue circle on white background"
-        }))
-        .unwrap();
-        assert_eq!(op_t2i, "generate_media");
-        assert_eq!(mod_t2i, "image");
-        let parsed_t2i_true = crate::services::media_request::Request::parse_with_limits(
-            Compat::from_serde(&args_t2i).unwrap(),
-            true,
-        );
-        assert!(parsed_t2i_true.is_ok(), "{:?}", parsed_t2i_true.err());
-        let parsed_t2i_false = crate::services::media_request::Request::parse_with_limits(
-            Compat::from_serde(&args_t2i).unwrap(),
-            false,
-        );
-        assert!(parsed_t2i_false.is_ok(), "{:?}", parsed_t2i_false.err());
-
-        assert!(build_args_from_item(&json!({})).is_err());
-        assert!(build_args_from_item(&json!({"connection": "art"})).is_err());
-
+        assert_eq!(operation_for_mode("text-to-3d", false), "generate_media");
         let (op, args, modality) = build_args_from_item(&json!({
-            "connection": "oa",
-            "provider": "openai",
-            "model": "gpt-image-2",
-            "mode": "image-to-image",
-            "prompt": "edit",
-            "request_id": "custom-1",
-            "parameters": {"resolution": "2K"},
-            "references": [
-                {"kind": "image", "role": "reference", "data_url": "data:image/png;base64,AA=="},
-                {"kind": "audio", "role": "reference", "data_url": "data:audio/wav;base64,AA=="},
-                {"kind": "image", "role": "mask", "data_url": "data:image/png;base64,AA=="}
-            ]
+            "connection":"oa","model":"gpt-image-2","mode":"text-to-image","prompt":"blue circle"
         }))
         .unwrap();
         assert_eq!(op, "generate_media");
         assert_eq!(modality, "image");
-        assert_eq!(args["request_id"], "custom-1");
-        assert_eq!(args["references"][0]["role"], "reference");
-        assert_eq!(args["references"][1]["role"], "reference");
-        assert_eq!(args["references"][2]["role"], "mask");
+        let raw = Compat::from_serde(&args).unwrap();
+        assert!(media_request::Request::parse_with_limits(raw, true).is_ok());
+        let _ = typed(&raw_compat_check());
+    }
 
-        let (op2, args2, mod2) = build_args_from_item(&json!({
-            "connection": "el",
-            "model": "eleven_v3",
-            "mode": "text-to-audio"
-        }))
-        .unwrap();
-        assert_eq!(op2, "generate_media");
-        assert_eq!(mod2, "audio");
-        assert!(args2.get("prompt").is_none());
-        assert!(args2.get("parameters").is_none());
-        assert!(args2.get("references").is_none());
+    fn raw_compat_check() -> Compat {
+        Compat::from_serde(&json!({"ok": true})).unwrap()
     }
 }

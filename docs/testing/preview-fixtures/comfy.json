@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "provenance": "Synthetic 1x1 PNG and documented native ComfyUI events. No model execution.",
+  "source_url": "https://github.com/Comfy-Org/ComfyUI/blob/3e5ff5a1de4ba9e0718c35464f28e4093ae1f0c7/server.py",
+  "revision": "3e5ff5a1de4ba9e0718c35464f28e4093ae1f0c7",
+  "client_id": "fixture-client",
+  "prompt_id": "fixture-prompt",
+  "events": [
+    {
+      "type": "status",
+      "data": {
+        "sid": "fixture-client",
+        "status": {
+          "exec_info": {
+            "queue_remaining": 1
+          }
+        }
+      }
+    },
+    {
+      "type": "execution_start",
+      "data": {
+        "prompt_id": "fixture-prompt"
+      }
+    },
+    {
+      "type": "progress",
+      "data": {
+        "prompt_id": "fixture-prompt",
+        "node": "3",
+        "value": 2,
+        "max": 8
+      }
+    },
+    {
+      "type": "execution_success",
+      "data": {
+        "prompt_id": "fixture-prompt"
+      }
+    }
+  ],
+  "binary_base64": "AAAAAQAAAAKJUE5HDQoaCgAAAA1JSERSAAAAAQAAAAEIBgAAAB8VxIkAAAANSURBVHicY/jPwPAfAAUAAf+JmT0dAAAAAElFTkSuQmCC"
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Film, Image as ImageIcon, Layers, Music, Sparkles } from "lucide-react";
 import {
   CreateControls,
@@ -10,20 +10,16 @@ import {
 } from "@/components/CreateControls";
 import type { CreateTab } from "@/components/CreateControls";
 import { CreatePlanModal } from "@/components/CreatePlanModal";
-import { GenerationStage } from "@/components/GenerationStage";
+import { JobPreview } from "@/components/JobPreview";
 import { SearchableCombobox } from "@/components/SearchableCombobox";
 import type { ComboOption } from "@/components/SearchableCombobox";
-import { loadModels, negativePromptKey } from "@/lib/modelSelection";
-import { apiGet, apiPost, apiUrl, subscribeJobEvents } from "@/lib/api";
-import type { BootstrapData, ModelItem, PlanTicket, PreviewEvent } from "@/lib/types";
+import { apiGet, apiPost } from "@/lib/api";
+import { modalityFromMode, TERMINAL_PHASES } from "@/lib/preview-contract";
+import type { BootstrapData, JobItem, ModelItem, PlanTicket } from "@/lib/types";
 
 interface ActiveJob {
   requestId: string;
   modality: string;
-  event: PreviewEvent | null;
-  stale: boolean;
-  finalMediaUrl?: string;
-  finalMime?: string;
 }
 
 interface CreateViewProps {
@@ -45,12 +41,6 @@ function parseTab(raw: string | null): CreateTab {
     return raw;
   }
   return "image";
-}
-
-function cancelJobRequest(requestId: string): void {
-  apiPost(`api/jobs/${encodeURIComponent(requestId)}/cancel`, {}).catch(() => {
-    // Status stream will reflect actual job state.
-  });
 }
 
 export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewProps) {
@@ -87,6 +77,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const [sending, setSending] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [activeJobs, setActiveJobs] = useState<Array<ActiveJob>>([]);
+  const submissionLock = useRef(false);
+  const planningLock = useRef(false);
 
   const selectedConn = useMemo(
     () => enabled.find((c) => c.name === connection) ?? null,
@@ -159,6 +151,9 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   const batch = batchMode && !forbidden;
   const handlePlan = async (ev: React.FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
+    if (planningLock.current) {
+      return;
+    }
     setError(null);
     if (planning || plans) {
       return;
@@ -172,6 +167,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
       return;
     }
     const form = new FormData(ev.currentTarget);
+    planningLock.current = true;
     setPlanning(true);
     try {
       const parameters = readParameters(form, selectedModel);
@@ -226,89 +222,84 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
     } catch (error_) {
       setError(error_ instanceof Error ? error_.message : "Could not prepare request.");
     } finally {
+      planningLock.current = false;
       setPlanning(false);
     }
   };
 
-  const attachStream = (requestId: string, modality: string) => {
-    subscribeJobEvents(
-      requestId,
-      (ev) => {
-        setActiveJobs((prev) =>
-          prev.map((j) => (j.requestId === requestId ? { ...j, event: ev } : j)),
-        );
-        if (ev.phase === "completed" || ev.phase === "partial") {
-          void apiGet<{ job: { outputs?: Array<{ output_id?: string; mime?: string }> } }>(
-            `api/jobs/${encodeURIComponent(requestId)}`,
-          ).then((detail) => {
-            const first = detail.job.outputs?.[0];
-            const firstId = first?.output_id;
-            if (firstId) {
-              setActiveJobs((prev) =>
-                prev.map((j) =>
-                  j.requestId === requestId
-                    ? {
-                        ...j,
-                        finalMediaUrl: apiUrl(`original?id=${encodeURIComponent(firstId)}`),
-                        finalMime: first.mime,
-                      }
-                    : j,
-                ),
-              );
-            }
-          });
+  useEffect(() => {
+    const controller = new AbortController();
+    apiGet<{ jobs: Array<JobItem> }>("api/jobs?limit=40", controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) {
+          return;
         }
-      },
-      (stale) => {
-        setActiveJobs((prev) => prev.map((j) => (j.requestId === requestId ? { ...j, stale } : j)));
-      },
-    );
+        const recovered = data.jobs
+          .filter((job) => !TERMINAL_PHASES.has(job.status))
+          .map((job) => ({ requestId: job.request_id, modality: modalityFromMode(job.mode) }));
+        setActiveJobs((previous) => {
+          const known = new Set(previous.map((job) => job.requestId));
+          return [...previous, ...recovered.filter((job) => !known.has(job.requestId))].slice(
+            0,
+            20,
+          );
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setError("Could not restore active jobs. Open Jobs to reload the local receipts.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const addJobs = (jobs: Array<{ request_id: string; modality: string }>) => {
+    setActiveJobs((previous) => {
+      const created = jobs.map((job) => ({ requestId: job.request_id, modality: job.modality }));
+      const ids = new Set(created.map((job) => job.requestId));
+      return [...created, ...previous.filter((job) => !ids.has(job.requestId))].slice(0, 20);
+    });
   };
 
   const handleConfirmSend = async () => {
-    if (!plans || plans.length === 0) {
+    if (!plans?.length || submissionLock.current) {
       return;
     }
+    submissionLock.current = true;
     setSending(true);
     setModalError(null);
+    const approved = plans;
     try {
-      if (plans.length > 1) {
-        const res = await apiPost<{
+      if (approved.length > 1) {
+        const response = await apiPost<{
           jobs: Array<{ request_id: string; modality: string }>;
-        }>("api/create/batch/submit", {
-          ticket_ids: plans.map((p) => p.ticket_id),
-        });
-        const created: Array<ActiveJob> = res.jobs.map((j) => ({
-          requestId: j.request_id,
-          modality: j.modality,
-          event: null,
-          stale: false,
-        }));
-        setActiveJobs((prev) => [...created, ...prev].slice(0, 20));
-        for (const j of res.jobs) {
-          attachStream(j.request_id, j.modality);
+          errors?: Array<{ message?: string }>;
+          partial_admission?: boolean;
+        }>("api/create/batch/submit", { ticket_ids: approved.map((plan) => plan.ticket_id) });
+        addJobs(response.jobs);
+        if (response.partial_admission || response.errors?.length) {
+          setError(
+            `${response.jobs.length} batch requests were accepted. Other requests were not confirmed. Check the local receipts before creating another batch.`,
+          );
         }
       } else {
-        const res = await apiPost<{ request_id: string; modality: string }>("api/create/submit", {
-          ticket_id: plans[0].ticket_id,
-        });
-        setActiveJobs((prev) =>
-          [
-            {
-              requestId: res.request_id,
-              modality: res.modality,
-              event: null,
-              stale: false,
-            },
-            ...prev,
-          ].slice(0, 20),
+        const response = await apiPost<{ request_id: string; modality: string }>(
+          "api/create/submit",
+          {
+            ticket_id: approved[0].ticket_id,
+          },
         );
-        attachStream(res.request_id, res.modality);
+        addJobs([response]);
       }
-      setPlans(null);
-    } catch (error_) {
-      setModalError(error_ instanceof Error ? error_.message : "Could not send request.");
+    } catch {
+      // A lost acknowledgement is ambiguous: never replay a paid submission.
+      addJobs(approved.map((plan) => ({ request_id: plan.request_id, modality: plan.modality })));
+      setError(
+        "Submission could not be confirmed. The approved request IDs are shown below for read-only recovery. Check Jobs or the provider before submitting again; this request has not been retried.",
+      );
     } finally {
+      setPlans(null);
+      submissionLock.current = false;
       setSending(false);
     }
   };
@@ -517,15 +508,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           </div>
         ) : (
           activeJobs.map((job) => (
-            <GenerationStage
-              key={job.requestId}
-              modality={job.modality}
-              event={job.event}
-              stale={job.stale}
-              finalMediaUrl={job.finalMediaUrl}
-              finalMime={job.finalMime}
-              onCancel={() => cancelJobRequest(job.requestId)}
-            />
+            <JobPreview key={job.requestId} requestId={job.requestId} modality={job.modality} />
           ))
         )}
       </aside>

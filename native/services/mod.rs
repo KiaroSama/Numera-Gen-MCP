@@ -1,4 +1,6 @@
+pub mod admission;
 pub mod comfy;
+mod comfy_preview;
 pub mod discovery;
 pub mod fal_image;
 pub mod finalization;
@@ -17,6 +19,8 @@ mod media_requirements;
 mod media_wire;
 pub mod model_policy;
 pub mod polling;
+#[cfg(test)]
+mod preview_coverage_tests;
 pub mod preview_events;
 pub mod progress;
 pub mod provider;

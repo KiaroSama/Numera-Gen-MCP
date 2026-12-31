@@ -444,6 +444,7 @@ impl Generation {
         let prepare_ms = preparing.elapsed().as_millis() as u64;
         let mut receipt = prepared.receipt;
         if !prepared.fresh {
+            super::admission::persisted(&receipt);
             return Ok(receipt);
         }
         let _active_guard = match ActiveGuard::register(&self.active, id.clone(), cancel.clone()) {
@@ -454,6 +455,10 @@ impl Generation {
             }
         };
         let lease = Lease::start(self.store.clone(), receipt.clone(), cancel.clone(), true);
+        if locked(&self.store)?.cancelled(&id)? {
+            cancel.cancel();
+        }
+        super::admission::persisted(&receipt);
         let result = tokio::time::timeout_at(
             deadline,
             self.submit(super::submission::Submission {

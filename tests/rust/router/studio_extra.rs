@@ -247,7 +247,7 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
-    // Single plan + no-checkbox submit returns job handle immediately.
+    // Missing credentials must fail before claiming an unpersisted accepted job.
     let plan: Value = http
         .post(format!("{origin}{prefix}api/create/plan"))
         .header(header::COOKIE, &cookie)
@@ -299,10 +299,11 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .send()
         .await
         .unwrap();
-    assert_eq!(submit_res.status(), StatusCode::OK);
+    assert_eq!(submit_res.status(), StatusCode::BAD_REQUEST);
     let submitted: Value = submit_res.json().await.unwrap();
-    assert_eq!(submitted["submitted"], true);
-    let req_id = submitted["request_id"].as_str().unwrap().to_owned();
+    assert!(submitted["submitted"].is_null());
+    let req_id = plan["request_id"].as_str().unwrap().to_owned();
+    assert!(app.store.lock().unwrap().get(&req_id).is_err());
 
     // Reusing consumed ticket is rejected.
     let replay = http
@@ -379,10 +380,53 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         StatusCode::BAD_REQUEST
     );
 
+    // Invalid ticket lists are rejected atomically, leaving all valid tickets untouched.
+    let first_ticket = batch["items"][0]["ticket_id"].clone();
+    let second_ticket = batch["items"][1]["ticket_id"].clone();
+    let invalid_batch = http
+        .post(format!("{origin}{prefix}api/create/batch/submit"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({"ticket_ids":[first_ticket, uuid::Uuid::new_v4().to_string()]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid_batch.status(), StatusCode::BAD_REQUEST);
+    let valid_batch: Value = http
+        .post(format!("{origin}{prefix}api/create/batch/submit"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({"ticket_ids":[first_ticket, second_ticket]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(valid_batch["count"], 0);
+    assert_eq!(valid_batch["partial_admission"], false);
+    assert_eq!(valid_batch["errors"].as_array().unwrap().len(), 2);
+    assert!(
+        valid_batch["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["request_id"].is_string())
+    );
+
     // Preview assets: opaque UUID, served with private no-store, cleared on terminal.
+    // Supply an explicit stored fixture for the read-only preview transport tests.
+    app.store.lock().unwrap().prepare(numera_gen_mcp::jobs::Receipt::new(
+        numera_gen_mcp::compat::value::json!({"request_id": req_id, "connection":"art",
+            "operation":"generate", "status":"running", "outputs":[],
+            "generation_outcome":"running", "created_at":"2026-12-30T00:00:00Z", "updated_at":"2026-12-30T00:00:00Z"})),
+        "fixture", "fixture").unwrap();
     const PNG: &[u8] = &[
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
-        0x52,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
     let (asset_id, mime) = app.previews.store_asset(&req_id, PNG.to_vec()).unwrap();
     app.previews.publish(
@@ -440,6 +484,22 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
     assert_eq!(sse.status(), StatusCode::OK);
     let sse_text = sse.text().await.unwrap();
     assert!(sse_text.contains("event: preview"));
+    assert!(sse_text.contains("event: snapshot"));
+    assert_eq!(poll["status"], "running");
+    assert_eq!(poll["snapshot"]["request_id"], req_id);
+    let reset: Value = http
+        .get(format!(
+            "{origin}{prefix}api/jobs/{req_id}/events?after=9000000"
+        ))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reset["cursor_reset"], true);
+    assert!(!reset["events"].as_array().unwrap().is_empty());
 
     app.previews.publish(
         &req_id,

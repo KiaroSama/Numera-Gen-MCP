@@ -252,6 +252,7 @@ pub(crate) async fn run_bound(
         locked(&generation.store)?.prepare_submission(initial, &hash, &identity, limits)?;
     let mut receipt = prepared.receipt;
     if !prepared.fresh {
+        super::admission::persisted(&receipt);
         return Ok(receipt);
     }
     let _active_guard = match super::generation::ActiveGuard::register(
@@ -271,6 +272,10 @@ pub(crate) async fn run_bound(
         cancel.clone(),
         true,
     );
+    if locked(&generation.store)?.cancelled(&id)? {
+        cancel.cancel();
+    }
+    super::admission::persisted(&receipt);
     let action = async {
         let mut admitted = prepared.admission?;
         while !admitted {
