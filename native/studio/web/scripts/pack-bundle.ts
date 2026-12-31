@@ -129,14 +129,6 @@ function externalizeInlineScripts(html: string, extraAssets: Map<string, Buffer>
   });
 }
 
-function log(level: "DEBUG" | "INFO" | "WARNING" | "ERROR", message: string): void {
-  if (level === "DEBUG" && !process.env.NUMERA_DEBUG) {
-    return;
-  }
-  const stream = level === "ERROR" || level === "WARNING" ? process.stderr : process.stdout;
-  stream.write(`${new Date().toISOString()} ${level} ${message}\n`);
-}
-
 // Next may serialize page and layout metadata in either order.
 function normalizeHead(html: string, missing: boolean): string {
   const end = html.indexOf("</head>");
