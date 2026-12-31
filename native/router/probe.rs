@@ -179,9 +179,13 @@ fn preview(g: &Generation, name: &str, c: &Compat, row: &Model, id: Uuid) -> Res
 }
 
 pub(crate) fn eligible(c: &Compat, model: &str) -> Result<Option<&'static Model>> {
-    if !crate::error::array(&c["configuredModels"])
-        .iter()
-        .any(|v| v["id"] == model)
+    let configured = crate::error::array(&c["configuredModels"]);
+    let in_configured = if !configured.is_empty() {
+        configured.iter().any(|v| v["id"] == model)
+    } else {
+        c["defaultModel"] == model || c["modelOverrides"].get(model).is_some()
+    };
+    if !in_configured
         || c["allowedModels"]
             .as_array()
             .is_some_and(|a| !a.iter().any(|id| id == model))

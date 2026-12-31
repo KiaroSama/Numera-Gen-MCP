@@ -273,7 +273,7 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
         .send()
         .await
         .unwrap();
-    assert_eq!(missing_stream.status(), StatusCode::NOT_FOUND);
+    assert_eq!(missing_stream.status(), StatusCode::BAD_REQUEST);
     let snapshot_stream = http
         .get(format!("{prefix}api/jobs/{req_id}/events?after=0"))
         .header(header::COOKIE, &cookie)

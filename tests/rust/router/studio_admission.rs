@@ -149,8 +149,12 @@ async fn accepted_job_is_already_durable_and_reconnect_or_reapproval_never_repos
                 .header("X-Numera-CSRF", csrf)
                 .json(body)
         };
-        let input = json!({"request_id":"durable-studio", "connection":"fixture", "model":"image",
+        let spoofed = json!({"request_id":"durable-studio", "connection":"fixture", "model":"image",
             "provider":"untrusted-client-brand", "mode":"text-to-image", "prompt":"fixture"});
+        let rejected = post("create/plan", &spoofed).send().await.unwrap();
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        let input = json!({"request_id":"durable-studio", "connection":"fixture", "model":"image",
+            "mode":"text-to-image", "prompt":"fixture"});
         let plan: Value = post("create/plan", &input)
             .send()
             .await
@@ -158,7 +162,7 @@ async fn accepted_job_is_already_durable_and_reconnect_or_reapproval_never_repos
             .json()
             .await
             .unwrap();
-        assert_ne!(plan["provider"], "untrusted-client-brand");
+        assert_eq!(plan["provider"], "openai");
         let ticket = json!({"ticket_id":plan["ticket_id"]});
         let accepted: Value = post("create/submit", &ticket)
             .send()
