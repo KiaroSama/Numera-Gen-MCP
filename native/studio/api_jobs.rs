@@ -28,15 +28,17 @@ impl Studio {
         let mut jobs: Vec<Value> = locked(&self.app.store)?
             .list_jobs(status, offset, limit)?
             .into_iter()
-            .filter_map(|v| typed(&v).ok())
-            .collect();
+            .map(|v| typed(&v))
+            .collect::<Result<Vec<_>>>()?;
+        let has_more = jobs.len() > limit as usize;
+        jobs.truncate(limit as usize);
         for job in &mut jobs {
             super::api::clean_paths_in_json(job);
             if let Some(pid) = job["provider"].as_str().map(str::to_owned) {
                 job["icon"] = super::icons::icon_meta(&pid);
             }
         }
-        Ok(json!({ "jobs": jobs, "offset": offset, "limit": limit }))
+        Ok(json!({ "jobs": jobs, "offset": offset, "limit": limit, "has_more": has_more }))
     }
 
     pub(super) async fn api_job_detail(&self, id: &str, refresh: bool) -> Result<Value> {
