@@ -565,6 +565,67 @@ mod tests {
         assert_eq!(expired().code, "permission_denied");
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn eligible_fallback_and_packed_and_sample_branches() {
+        let default_only = crate::compat::value::json!({
+            "adapter": "openai-images",
+            "defaultModel": "image",
+        });
+        assert!(eligible(&default_only, "image").is_ok());
+        assert!(eligible(&default_only, "other").is_err());
+
+        let override_only = crate::compat::value::json!({
+            "adapter": "openai-images",
+            "modelOverrides": { "custom-img": { "modes": ["text-to-image"] } },
+        });
+        assert!(eligible(&override_only, "custom-img").is_ok());
+        assert!(eligible(&override_only, "missing").is_err());
+
+        assert_eq!(packed(&json!(["m1", "m2"]), "m2"), Some(true));
+        assert_eq!(
+            packed(&json!({"data": [{"model_id": "m3"}]}), "m3"),
+            Some(true)
+        );
+        assert_eq!(
+            packed(&json!({"models": [{"name": "m4"}]}), "m4"),
+            Some(true)
+        );
+        assert_eq!(
+            packed(&json!({"data": [{"id": "m1"}]}), "nope"),
+            Some(false)
+        );
+        assert_eq!(packed(&json!({"other": []}), "m1"), None);
+
+        let cat = catalog::get().unwrap();
+        if let Ok(flux) = cat.model("fal", "fal-ai/flux/dev") {
+            let s = sample(flux).unwrap();
+            assert_eq!(s.0, "text-to-image");
+        }
+        if let Ok(gpt) = cat.model("openai", "gpt-image-2") {
+            assert!(sample(gpt).is_some());
+        }
+        let fake = Model {
+            provider: "openai".into(),
+            id: "fake-step".into(),
+            name: "Fake".into(),
+            modes: vec!["text-to-image".into()],
+            engine: "openai-image".into(),
+            limits: json!({"step": 16, "sizes": ["1024x1024"], "formats": ["png"]}),
+            note: None,
+        };
+        let _ = sample(&fake);
+        let gemini_fake = Model {
+            provider: "google".into(),
+            id: "fake-gem".into(),
+            name: "Fake".into(),
+            modes: vec!["text-to-image".into()],
+            engine: "gemini-image".into(),
+            limits: json!({"resolutions": ["1K", "2K"]}),
+            note: None,
+        };
+        assert!(sample(&gemini_fake).is_some());
+    }
 }
 
 #[cfg(test)]

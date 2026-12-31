@@ -421,3 +421,111 @@ fn provider_preview_coverage_manifest_covers_every_catalog_route() {
         );
     }
 }
+
+#[test]
+fn preview_helpers_cover_mime_modality_sanitization_and_parsers() {
+    assert_eq!(sniff_preview_mime(b"short"), None);
+    assert_eq!(
+        sniff_preview_mime(b"RIFF\0\0\0\0WAVEfmt "),
+        Some("audio/wav")
+    );
+    assert_eq!(
+        sniff_preview_mime(b"RIFF\0\0\0\0WEBPxxxx"),
+        Some("image/webp")
+    );
+    assert_eq!(sniff_preview_mime(b"GIF87a\0\0\0\0\0\0"), Some("image/gif"));
+    assert_eq!(sniff_preview_mime(b"GIF89a\0\0\0\0\0\0"), Some("image/gif"));
+    assert_eq!(
+        sniff_preview_mime(b"fLaC\0\0\0\0\0\0\0\0"),
+        Some("audio/flac")
+    );
+    assert_eq!(
+        sniff_preview_mime(b"OggS\0\0\0\0\0\0\0\0"),
+        Some("audio/ogg")
+    );
+    assert_eq!(
+        sniff_preview_mime(b"ID3\x03\0\0\0\0\0\0\0\0"),
+        Some("audio/mpeg")
+    );
+    assert_eq!(
+        sniff_preview_mime(&[0xff, 0xfb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        Some("audio/mpeg")
+    );
+    assert_eq!(sniff_preview_mime(b"\0\0\0\x18ftypisom"), Some("video/mp4"));
+    assert_eq!(
+        sniff_preview_mime(b"glTF\x02\0\0\0\0\0\0\0"),
+        Some("model/gltf-binary")
+    );
+    assert_eq!(sniff_preview_mime(b"0123456789ab"), None);
+
+    assert_eq!(classify_modality("text-to-image", ""), "image");
+    assert_eq!(classify_modality("image-to-video", ""), "video");
+    assert_eq!(classify_modality("text-to-audio", ""), "audio");
+    assert_eq!(classify_modality("text-to-3d", ""), "3d");
+    assert_eq!(classify_modality("unknown", "generate_image"), "image");
+    assert_eq!(classify_modality("unknown", "edit_image"), "image");
+    assert_eq!(classify_modality("unknown", "other"), "generic");
+
+    assert_eq!(sanitize_label("   \n\t "), "Waiting for provider updates.");
+    assert_eq!(
+        sanitize_label("Bearer secret-token"),
+        "Provider status updated."
+    );
+    assert_eq!(
+        sanitize_label("https://example.invalid/x"),
+        "Provider status updated."
+    );
+    assert_eq!(
+        sanitize_label("data:image/png;base64,AA=="),
+        "Provider status updated."
+    );
+    assert_eq!(sanitize_label("Step\x07 2 of 4"), "Step 2 of 4");
+
+    for (raw, expected) in [
+        ("prepared", "queued"),
+        ("queued", "queued"),
+        ("submitting", "submitting"),
+        ("running", "running"),
+        ("finalizing", "finalizing"),
+        ("completed", "completed"),
+        ("partial", "partial"),
+        ("failed", "failed"),
+        ("cancelled", "cancelled"),
+        ("outcome_unknown", "outcome_unknown"),
+        ("mystery", "running"),
+    ] {
+        assert_eq!(validate_phase(raw), expected);
+    }
+    assert!(is_terminal_phase("completed"));
+    assert!(is_terminal_phase("outcome_unknown"));
+    assert!(!is_terminal_phase("running"));
+
+    assert!(validate_progress(-1.0, Some(10.0), "steps", "fal").is_none());
+    assert!(validate_progress(f64::NAN, None, "steps", "fal").is_none());
+    assert!(validate_progress(11.0, Some(10.0), "steps", "fal").is_none());
+    assert!(validate_progress(1.0, Some(0.0), "steps", "fal").is_none());
+    assert_eq!(
+        validate_progress(3.0, None, "steps", "provider")
+            .unwrap()
+            .total,
+        None
+    );
+
+    assert!(parse_openai_partial_image_sse("not json").is_none());
+    assert!(parse_openai_partial_image_sse(r#"{"type":"other"}"#).is_none());
+    assert!(
+        parse_openai_partial_image_sse(
+            r#"{"type":"image_generation.partial_image","b64_json":"!!!"}"#
+        )
+        .is_none()
+    );
+    assert!(
+        parse_openai_partial_image_sse(
+            r#"{"type":"image_edit.partial_image","partial_image_b64":"MDAwMDAwMDAwMDAw"}"#
+        )
+        .is_none()
+    );
+    assert!(parse_comfy_binary_preview(&[0, 0, 0, 1]).is_none());
+    assert!(parse_comfy_binary_preview(&[0, 0, 0, 2, 0, 0, 0, 1, 1, 2]).is_none());
+    assert!(parse_comfy_binary_preview(&[0, 0, 0, 1, 0, 0, 0, 9, 1, 2]).is_none());
+}

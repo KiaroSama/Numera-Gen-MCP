@@ -50,7 +50,12 @@ test("real Rust service authenticates and hydrates the packed Next export under 
     await new Promise<void>((done) => {
       reserve.close(() => done());
     });
-    const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: "production",
+      HOME: root,
+      XDG_CONFIG_HOME: join(root, ".config"),
+      XDG_DATA_HOME: join(root, ".local", "share"),
+    };
     for (const key of ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "LANG"]) {
       if (process.env[key]) {
         env[key] = process.env[key];
@@ -63,16 +68,26 @@ test("real Rust service authenticates and hydrates the packed Next export under 
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
+    let stderr = "";
     let entry = "";
     let startFailed = false;
+    let exitedCode: number | null = null;
     child.on("error", () => {
       startFailed = true;
+    });
+    child.on("exit", (code) => {
+      exitedCode = code ?? -1;
+      if (!entry) {
+        startFailed = true;
+      }
     });
     child.stdout?.on("data", (data: Buffer) => {
       stdout = `${stdout}${data.toString("utf8")}`.slice(-8192);
       entry = stdout.match(/http:\/\/127\.0\.0\.1:\d+\/open\/[^\s<>"']+/)?.[0] ?? "";
     });
-    child.stderr?.resume();
+    child.stderr?.on("data", (data: Buffer) => {
+      stderr = `${stderr}${data.toString("utf8")}`.slice(-4096);
+    });
     await expect
       .poll(() => Boolean(entry) || startFailed, {
         timeout: 20_000,
@@ -80,7 +95,14 @@ test("real Rust service authenticates and hydrates the packed Next export under 
       })
       .toBe(true);
     if (startFailed) {
-      throw new Error("The isolated Rust Studio process could not start.");
+      const summary = stderr
+        .replaceAll(/\/open\/[^\s<>"']+/g, "/open/[REDACTED]")
+        .replaceAll(/\/desk\/[^\s<>"']+/g, "/desk/[REDACTED]")
+        .trim()
+        .slice(0, 600);
+      throw new Error(
+        `The isolated Rust Studio process could not start (exit=${exitedCode ?? "error"}): ${summary || "no stderr output"}`,
+      );
     }
     const origin = `http://127.0.0.1:${port}`;
     let outbound = 0;

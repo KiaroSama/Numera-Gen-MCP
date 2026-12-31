@@ -355,3 +355,107 @@ fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     );
     assert!(parse_sync("unknown", Kind::Image, &json!({})).is_err());
 }
+
+#[test]
+fn legacy_ext_covers_image_video_and_audio_reference_branches() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let pub_ref = Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: "https://example.invalid/ref.png".into(),
+    };
+    let pub_ref2 = Reference {
+        kind: Kind::Image,
+        role: "last_frame".into(),
+        url: "https://example.invalid/ref2.png".into(),
+    };
+    let luma_img = model("luma", "photon-1", "luma-image", &["image-to-image"]);
+    assert!(
+        prepare(&Input {
+            model: &luma_img,
+            request: &req("image-to-image", "edit"),
+            refs: std::slice::from_ref(&pub_ref),
+            parameters: &json!({"aspect_ratio": "1:1"}),
+            connection: &conn,
+        })
+        .unwrap()
+        .data()["image_ref"]
+            .is_array()
+    );
+    let luma_vid = model("luma", "ray-2", "luma-video", &["image-to-video"]);
+    let op = prepare(&Input {
+        model: &luma_vid,
+        request: &req("image-to-video", "pan"),
+        refs: &[pub_ref.clone(), pub_ref2],
+        parameters: &json!({"duration": 5}),
+        connection: &conn,
+    })
+    .unwrap();
+    assert!(op.data()["keyframes"]["frame1"].is_object());
+    for (prov, id, eng) in [
+        ("minimax", "MiniMax-Hailuo-2.3", "minimax-video"),
+        ("vidu", "viduq2", "vidu-video"),
+        ("pika", "pika-2.2", "pika-video"),
+        ("qwen", "wan2.5-i2v", "qwen-video"),
+    ] {
+        let m = model(prov, id, eng, &["image-to-video"]);
+        assert!(
+            prepare(&Input {
+                model: &m,
+                request: &req("image-to-video", "animate"),
+                refs: std::slice::from_ref(&pub_ref),
+                parameters: &json!({}),
+                connection: &conn,
+            })
+            .is_ok(),
+            "{eng}"
+        );
+    }
+    let qi = model("qwen", "qwen-image", "qwen-image", &["image-to-image"]);
+    assert!(
+        prepare(&Input {
+            model: &qi,
+            request: &req("image-to-image", "restyle"),
+            refs: &[img_ref("image")],
+            parameters: &json!({}),
+            connection: &conn,
+        })
+        .is_ok()
+    );
+    let ideo = model(
+        "ideogram",
+        "ideogram-4-6",
+        "ideogram-v2",
+        &["image-to-image"],
+    );
+    let op = prepare(&Input {
+        model: &ideo,
+        request: &req("image-to-image", "inpaint"),
+        refs: &[img_ref("image"), img_ref("mask")],
+        parameters: &json!({}),
+        connection: &conn,
+    })
+    .unwrap();
+    assert!(op.multipart);
+    let aud_ref = Reference {
+        kind: Kind::Audio,
+        role: "audio".into(),
+        url: "data:audio/wav;base64,UklGRg==".into(),
+    };
+    let ora = model(
+        "openrouter",
+        "openai/gpt-audio",
+        "openrouter-audio",
+        &["audio-to-audio"],
+    );
+    assert!(
+        prepare(&Input {
+            model: &ora,
+            request: &req("audio-to-audio", "remix"),
+            refs: &[aud_ref],
+            parameters: &json!({"format": "wav"}),
+            connection: &conn,
+        })
+        .is_ok()
+    );
+}
