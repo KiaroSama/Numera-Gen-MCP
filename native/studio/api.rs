@@ -140,17 +140,7 @@ impl Studio {
             let summary = usage::summarize_usage(&store, &snap.config.value)?;
             (jobs, outputs, summary)
         };
-        let conns = self
-            .app
-            .call("list_connections", compat_json!({}), &self.app.stop)
-            .await
-            .ok()
-            .and_then(|v| typed(&v).ok())
-            .unwrap_or_else(|| json!({"connections": []}));
-        let mut connections = conns["connections"].as_array().cloned().unwrap_or_default();
-        for c in &mut connections {
-            super::api_providers::enrich_connection(c);
-        }
+        let connections = self.api_connections().await?["connections"].take();
         let mut out_clean = json!(outputs);
         clean_paths_in_json(&mut out_clean);
         Ok(json!({

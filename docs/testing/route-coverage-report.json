@@ -10139,7 +10139,8 @@
       "provider": "google",
       "id": "lyria-3.5",
       "modes": [
-        "text-to-audio"
+        "text-to-audio",
+        "image-to-audio"
       ],
       "engine": "gemini-music",
       "disposition": "api",
@@ -10161,7 +10162,8 @@
       "provider": "google",
       "id": "lyria-3-clip-preview",
       "modes": [
-        "text-to-audio"
+        "text-to-audio",
+        "image-to-audio"
       ],
       "engine": "gemini-music",
       "disposition": "api",
@@ -13153,7 +13155,8 @@
       "provider": "replicate",
       "id": "google/lyria-3.5",
       "modes": [
-        "text-to-audio"
+        "text-to-audio",
+        "image-to-audio"
       ],
       "engine": "replicate",
       "disposition": "api",

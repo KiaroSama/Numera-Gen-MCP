@@ -144,15 +144,58 @@ fn validate(key: &str, value: &Value) -> bool {
     }
 }
 
+pub(super) fn tool_fields(model: &str) -> Option<&'static str> {
+    match model {
+        "augment-image" => Some("human_confirmed req_type width height defry"),
+        "remove-background" => Some("human_confirmed model seed effort"),
+        "upscale" => Some("human_confirmed model declared_blur_sigma"),
+        _ => None,
+    }
+}
+
+pub(super) fn control_specs() -> Value {
+    let mut specs = json!({});
+    for key in FIELDS.split_ascii_whitespace() {
+        let kind = match key {
+            "v4_prompt" | "v4_negative_prompt" | "upscale" | "img2img" => "object",
+            "characters"
+            | "director_reference_descriptions"
+            | "director_reference_strength_values"
+            | "director_reference_secondary_strength_values"
+            | "director_reference_information_extracted"
+            | "reference_image_multiple"
+            | "reference_strength_multiple"
+            | "reference_information_extracted_multiple" => "array",
+            "width" | "height" | "n_samples" | "steps" | "seed" | "extra_noise_seed"
+            | "params_version" | "ucPreset" | "tag_hint_qt" | "tag_hint_uc_preset" => "integer",
+            "scale"
+            | "noise"
+            | "strength"
+            | "cfg_rescale"
+            | "controlnet_strength"
+            | "skip_cfg_above_sigma" => "number",
+            "image_format"
+            | "effort"
+            | "director_reference_type"
+            | "sampler"
+            | "noise_schedule"
+            | "negative_prompt"
+            | "controlnet_model" => "string",
+            _ => "boolean",
+        };
+        specs[key] = json!({"type":kind});
+    }
+    specs["image_format"]["values"] = json!(["png", "webp"]);
+    specs["effort"]["values"] = json!(["medium", "high"]);
+    specs["director_reference_type"]["values"] =
+        json!(["character", "style", "character&style", "outfit"]);
+    specs
+}
+
 fn tool(input: &Input<'_>, mut params: Value) -> Result<Operation> {
     let model = &input.model.id;
     let source = input.one(Kind::Image, &["image", "base"])?;
-    let allowed = match model.as_str() {
-        "augment-image" => "req_type width height defry",
-        "remove-background" => "model seed effort",
-        "upscale" => "model declared_blur_sigma",
-        _ => return Err(invalid("Choose an image tool.")),
-    };
+    let allowed = tool_fields(model).ok_or_else(|| invalid("Choose an image tool."))?;
     if params.as_object().is_none_or(|m| {
         m.iter().any(|(k, v)| {
             !allowed.split_ascii_whitespace().any(|key| key == k)

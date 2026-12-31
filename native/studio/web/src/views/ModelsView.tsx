@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MODE_OPTIONS } from "@/components/CreateControls";
 import { Play } from "lucide-react";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { apiGet, apiPost } from "@/lib/api";
@@ -13,6 +14,7 @@ interface ModelsViewProps {
 
 export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
   const [models, setModels] = useState<Array<ModelItem>>([]);
+  const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("");
@@ -21,7 +23,7 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
   const [testMsg, setTestMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const qs = new URLSearchParams({ limit: "100", sort });
+    const qs = new URLSearchParams({ limit: "100", offset: String(offset), sort });
     if (query.trim()) {
       qs.set("query", query.trim());
     }
@@ -31,27 +33,63 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
     if (availOnly) {
       qs.set("available_only", "true");
     }
+    let stale = false;
     apiGet<{ models: Array<ModelItem>; total: number }>(`api/models?${qs.toString()}`)
       .then((res) => {
+        if (stale) {
+          return;
+        }
         setModels(res.models);
         setTotal(res.total);
       })
-      .catch(() => setModels([]));
-  }, [query, mode, sort, availOnly]);
+      .catch(() => {
+        if (!stale) {
+          setModels([]);
+          setTotal(0);
+        }
+      });
+    return () => {
+      stale = true;
+    };
+  }, [query, mode, sort, availOnly, offset]);
+
+  const routeFor = (m: ModelItem) =>
+    connections.find(
+      (c) =>
+        c.provider === m.provider &&
+        c.enabled !== false &&
+        c.routes?.[m.id]?.some((md) => !mode || md === mode),
+    );
+  const openModel = (m: ModelItem) => {
+    const conn = routeFor(m);
+    const selectedMode = mode || conn?.routes?.[m.id]?.[0];
+    if (!conn || !selectedMode) {
+      setTestMsg(`Enable ${m.id} on a ${m.provider} connection first.`);
+      return;
+    }
+    onNavigate(
+      `create?${new URLSearchParams({ model: m.id, connection: conn.name, mode: selectedMode }).toString()}`,
+    );
+  };
 
   const handleTest = async (m: ModelItem) => {
-    const conn = connections.find((c) => c.provider === m.provider) ?? connections[0];
+    const conn = routeFor(m);
     if (!conn) {
       setTestMsg(`Connect a ${m.provider} account first to test ${m.id}.`);
       return;
     }
     setTestMsg(`Checking route ${conn.name} / ${m.id}…`);
     try {
-      const res = await apiPost<{ status?: string; detail?: string }>("api/models/test", {
+      const res = await apiPost<{
+        probe?: { access: string; reason?: string; error?: string; model_listed?: boolean | null };
+      }>("api/models/test", {
         connection: conn.name,
         model: m.id,
       });
-      setTestMsg(`${m.id}: ${res.status ?? "checked"} ${res.detail ? `— ${res.detail}` : ""}`);
+      const probe = res.probe;
+      setTestMsg(
+        `${conn.name} / ${m.id} · ${probe?.access ?? "unknown"} ${probe?.reason ?? probe?.error ?? ""}${probe?.model_listed === false ? " · Model absent from list" : ""}`,
+      );
     } catch (error) {
       setTestMsg(error instanceof Error ? error.message : "Route check failed.");
     }
@@ -63,28 +101,36 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
         <input
           type="search"
           value={query}
-          onChange={(ev) => setQuery(ev.target.value)}
+          onChange={(ev) => {
+            setOffset(0);
+            setQuery(ev.target.value);
+          }}
           placeholder="Search model ID or name…"
           className="studio-input !max-w-xs !py-1.5 !text-sm"
         />
         <select
           value={mode}
-          onChange={(ev) => setMode(ev.target.value)}
+          onChange={(ev) => {
+            setOffset(0);
+            setMode(ev.target.value);
+          }}
           className="studio-select !py-1.5 !text-xs"
         >
           <option value="">All modes</option>
-          <option value="text-to-image">text-to-image</option>
-          <option value="image-to-image">image-to-image</option>
-          <option value="text-to-video">text-to-video</option>
-          <option value="image-to-video">image-to-video</option>
-          <option value="text-to-audio">text-to-audio</option>
-          <option value="audio-to-audio">audio-to-audio</option>
-          <option value="text-to-3d">text-to-3d</option>
-          <option value="image-to-3d">image-to-3d</option>
+          {Object.values(MODE_OPTIONS)
+            .flat()
+            .map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.value}
+              </option>
+            ))}
         </select>
         <select
           value={sort}
-          onChange={(ev) => setSort(ev.target.value)}
+          onChange={(ev) => {
+            setOffset(0);
+            setSort(ev.target.value);
+          }}
           className="studio-select !py-1.5 !text-xs"
         >
           <option value="provider_asc">Sort: Provider A–Z</option>
@@ -99,12 +145,36 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
           <input
             type="checkbox"
             checked={availOnly}
-            onChange={(ev) => setAvailOnly(ev.target.checked)}
+            onChange={(ev) => {
+              setOffset(0);
+              setAvailOnly(ev.target.checked);
+            }}
           />
           Available only
         </label>
         <span className="ml-auto text-xs text-[var(--fg-soft)]">
           {total.toLocaleString()} routes
+          {total > 100 && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={offset === 0}
+                onClick={() => setOffset(offset - 100)}
+              >
+                Previous
+              </button>
+              {offset + 1}–{offset + models.length}
+              <button
+                type="button"
+                className="btn"
+                disabled={offset + models.length >= total}
+                onClick={() => setOffset(offset + 100)}
+              >
+                Next
+              </button>
+            </>
+          )}
         </span>
       </div>
 
@@ -164,7 +234,7 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
                       <button
                         type="button"
                         className="btn !px-2 !py-1 !text-[11px]"
-                        onClick={() => onNavigate(`create?model=${encodeURIComponent(m.id)}`)}
+                        onClick={() => openModel(m)}
                       >
                         Use
                       </button>

@@ -1,358 +1,349 @@
 "use client";
 
-import { Plus, Trash2, Upload } from "lucide-react";
+import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { isJson } from "@/lib/types";
+import type { ModelItem, JsonValue, JsonObject } from "@/lib/types";
 
 export type CreateTab = "image" | "video" | "audio" | "3d";
-
-export interface RefAttachment {
-  id: string;
-  name: string;
-  mime: string;
-  kind: "image" | "audio";
-  role: "image" | "audio" | "mask";
-  dataUrl: string;
-}
-
-export interface SpeakerRow {
-  speaker: string;
-  voice: string;
-}
 
 export const MODE_OPTIONS: Record<CreateTab, Array<{ value: string; label: string }>> = {
   image: [
     { value: "text-to-image", label: "Text to image" },
     { value: "image-to-image", label: "Image to image / Edit" },
+    { value: "image-to-gif", label: "Image to GIF" },
   ],
   video: [
     { value: "text-to-video", label: "Text to video" },
     { value: "image-to-video", label: "Image to video" },
+    { value: "video-to-video", label: "Video to video" },
+    { value: "audio-to-video", label: "Audio to video" },
   ],
   audio: [
-    { value: "text-to-audio", label: "Text to speech / audio" },
-    { value: "text-to-music", label: "Text to music" },
+    { value: "text-to-audio", label: "Text to speech / music / audio" },
+    { value: "image-to-audio", label: "Image to music" },
     { value: "audio-to-audio", label: "Audio to audio" },
+    { value: "video-to-audio", label: "Video to audio" },
   ],
   "3d": [
     { value: "text-to-3d", label: "Text to 3D" },
     { value: "image-to-3d", label: "Image to 3D" },
+    { value: "3d-to-3d", label: "3D to 3D" },
   ],
 };
 
-const MAX_REF_BYTES = 10 * 1024 * 1024;
+const numeric = new Set(
+  "duration duration_seconds seed extra_noise_seed output_compression output_quality width height n num_outputs variants n_samples steps samplingSteps num_inference_steps num_frames stability similarity_boost style enhanceCreativity speed sample_rate bit_rate face_count lora_scale pitch volume temperature cfg_scale cfgScale guidance_scale scale upscale_factor creativity declared_blur_sigma batchSize image_width image_height num_images safety_tolerance target_polycount face_limit defry".split(
+    " ",
+  ),
+);
+const flags = new Set(
+  "keep_original_sound grounding enable_copyright_detection audio generate_audio hdr enhance should_texture enable_pbr pbr texture prompt_upsampling force_instrumental loop safe_mode hide_watermark embed_exif_metadata return_binary use_speaker_boost human_confirmed".split(
+    " ",
+  ),
+);
 
-interface CreateControlsProps {
-  tab: CreateTab;
-  mode: string;
-  onModeChange: (mode: string) => void;
-  refs: Array<RefAttachment>;
-  onAddRef: (ref: RefAttachment) => void;
-  onRemoveRef: (id: string) => void;
-  onError: (msg: string | null) => void;
-  resolution: string;
-  onResolutionChange: (v: string) => void;
-  aspectRatio: string;
-  onAspectRatioChange: (v: string) => void;
-  duration: string;
-  onDurationChange: (v: string) => void;
-  voice: string;
-  onVoiceChange: (v: string) => void;
-  audioFormat: string;
-  onAudioFormatChange: (v: string) => void;
-  speed: string;
-  onSpeedChange: (v: string) => void;
-  speakers: Array<SpeakerRow>;
-  onSpeakersChange: React.Dispatch<React.SetStateAction<Array<SpeakerRow>>>;
+function fieldType(model: ModelItem, key: string) {
+  return (
+    model.parameters?.[key]?.type ??
+    (numeric.has(key)
+      ? "number"
+      : flags.has(key)
+        ? "boolean"
+        : key === "contextImages"
+          ? "array"
+          : "string")
+  );
 }
 
-export function CreateControls({
-  tab,
-  mode,
-  onModeChange,
-  refs,
-  onAddRef,
-  onRemoveRef,
-  onError,
-  resolution,
-  onResolutionChange,
-  aspectRatio,
-  onAspectRatioChange,
-  duration,
-  onDurationChange,
-  voice,
-  onVoiceChange,
-  audioFormat,
-  onAudioFormatChange,
-  speed,
-  onSpeedChange,
-  speakers,
-  onSpeakersChange,
-}: CreateControlsProps) {
-  const handleFileAttach = (ev: React.ChangeEvent<HTMLInputElement>, forceMask: boolean) => {
-    const list = ev.target.files;
-    if (!list || list.length === 0) {
-      return;
+function parseValue(value: string, key: string): JsonValue {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!isJson(parsed)) {
+      throw new Error("Invalid value");
     }
-    onError(null);
-    for (const file of Array.from(list)) {
-      if (file.size > MAX_REF_BYTES) {
-        onError(`File "${file.name}" exceeds the 10 MB reference limit.`);
-        continue;
+    return parsed;
+  } catch {
+    throw new Error(`Enter valid JSON for ${key}.`);
+  }
+}
+
+export function readParameters(form: FormData, model: ModelItem) {
+  const parameters: JsonObject = {};
+  for (const key of model.controls ?? []) {
+    const value = form.get(`param.${key}`);
+    if (typeof value !== "string" || !value.trim()) {
+      continue;
+    }
+    const type = fieldType(model, key);
+    parameters[key] = type === "string" ? value.trim() : parseValue(value, key);
+  }
+  if (form.has("speaker")) {
+    const voices = form.getAll("speakerVoice");
+    parameters.speakers = form
+      .getAll("speaker")
+      .map((name, i) => ({ speaker: String(name).trim(), voice: String(voices[i]).trim() }));
+  }
+  const extra = String(form.get("extra") ?? "").trim();
+  if (extra) {
+    const parsed = parseValue(extra, "advanced parameters");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Advanced parameters must be a JSON object.");
+    }
+    for (const key of Object.keys(parsed)) {
+      if (Object.hasOwn(parameters, key)) {
+        throw new Error(`Set ${key} only once.`);
       }
-      const isAudio = file.type.startsWith("audio/");
-      const isImage = file.type.startsWith("image/");
-      if (!isAudio && !isImage) {
-        onError(`Unsupported reference type for "${file.name}". Use an image or audio file.`);
-        continue;
-      }
-      if (forceMask && !isImage) {
-        onError("Mask files must be images.");
-        continue;
-      }
-      const kind: "image" | "audio" = isAudio ? "audio" : "image";
-      const role: "image" | "audio" | "mask" = forceMask ? "mask" : kind;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result === "string") {
-          onAddRef({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            name: file.name,
-            mime: file.type,
-            kind,
-            role,
-            dataUrl: result,
-          });
+    }
+    return { ...parameters, ...parsed };
+  }
+  return parameters;
+}
+
+function dataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read reference file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function readReferences(form: FormData, count: number) {
+  const files = form.getAll("source");
+  const roles = form.getAll("role");
+  const kinds = form.getAll("kind");
+  let size = 0;
+  for (const file of files) {
+    if (typeof file !== "string") {
+      size += Math.ceil(file.size / 3) * 4;
+    }
+  }
+  if (size * count > 4 * 1024 * 1024) {
+    throw new Error(
+      "Attachments exceed the 4 MiB request limit. Use smaller files, HTTPS references or fewer prompts.",
+    );
+  }
+  return Promise.all(
+    files.map(async (file, i) => {
+      const role = String(roles[i]).trim();
+      const kind = String(kinds[i]);
+      if (typeof file !== "string") {
+        if (!file.size) {
+          throw new Error("Select a file or remove the empty reference.");
         }
-      };
-      reader.readAsDataURL(file);
-    }
-    ev.target.value = "";
-  };
+        return { kind, role, data_url: await dataUrl(file) };
+      }
+      if (!file.trim().startsWith("https://")) {
+        throw new Error("Provide an HTTPS reference or remove the empty row.");
+      }
+      return { kind, role, url: file.trim() };
+    }),
+  );
+}
 
+function ReferenceRow({
+  mode,
+  model,
+  remove,
+}: {
+  mode: string;
+  model: ModelItem;
+  remove: () => void;
+}) {
+  const source = mode.split("-to-")[0];
+  const initial = source === "text" ? "image" : source;
+  const [remote, setRemote] = useState(Boolean(model.public_urls));
+  const [kind, setKind] = useState(initial);
+  const [role, setRole] = useState(initial === "3d" ? "mesh" : initial);
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">Mode</label>
-          <select
-            value={mode}
-            onChange={(ev) => onModeChange(ev.target.value)}
-            className="studio-select w-full"
-          >
-            {MODE_OPTIONS[tab].map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="btn cursor-pointer !text-xs">
-            <Upload size={14} />
-            Add reference
-            <input
-              type="file"
-              accept="image/*,audio/*"
-              multiple
-              className="sr-only"
-              onChange={(ev) => handleFileAttach(ev, false)}
-            />
-          </label>
-          {tab === "image" && (
-            <label className="btn cursor-pointer !text-xs">
-              <Upload size={14} />
-              Add mask
-              <input
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                onChange={(ev) => handleFileAttach(ev, true)}
-              />
-            </label>
-          )}
-        </div>
-      </div>
-
-      {refs.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {refs.map((r) => (
-            <span
-              key={r.id}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-1 text-xs"
-            >
-              <span className="max-w-[160px] truncate">{r.name}</span>
-              <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
-                {r.role}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${r.name}`}
-                onClick={() => onRemoveRef(r.id)}
-                className="text-[var(--fg-soft)] hover:text-[var(--bad)]"
-              >
-                <Trash2 size={12} />
-              </button>
-            </span>
+    <div className="grid gap-2 rounded-xl border border-[var(--border)] p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className="studio-select"
+          name="kind"
+          aria-label="Reference kind"
+          value={kind}
+          onChange={(ev) => {
+            const next = ev.target.value;
+            setKind(next);
+            setRole(next === "3d" ? "mesh" : next);
+          }}
+        >
+          {["image", "audio", "video", "3d"].map((k) => (
+            <option key={k}>{k}</option>
           ))}
-        </div>
+        </select>
+        <label className="flex-1">
+          Role
+          <input
+            name="role"
+            className="studio-input"
+            list="reference-roles"
+            value={role}
+            onChange={(ev) => setRole(ev.target.value)}
+          />
+        </label>
+        <button type="button" className="btn" aria-label="Remove reference" onClick={remove}>
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <label>
+        <input
+          type="checkbox"
+          checked={remote}
+          disabled={model.public_urls}
+          onChange={(ev) => setRemote(ev.target.checked)}
+        />{" "}
+        Public HTTPS URL
+      </label>
+      {remote ? (
+        <input
+          key="url"
+          className="studio-input"
+          name="source"
+          type="url"
+          aria-label="Reference URL"
+          placeholder="https://…"
+        />
+      ) : (
+        <input
+          key={kind}
+          name="source"
+          aria-label="Reference file"
+          type="file"
+          accept={kind === "3d" ? ".glb,.gltf,.obj" : `${kind}/*`}
+        />
       )}
+    </div>
+  );
+}
 
-      {(tab === "image" || tab === "video") && (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-              Resolution
-            </label>
-            <select
-              value={resolution}
-              onChange={(ev) => onResolutionChange(ev.target.value)}
-              className="studio-select w-full"
-            >
-              <option value="">Provider default</option>
-              <option value="1K">1K</option>
-              <option value="2K">2K</option>
-              <option value="4K">4K</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-              Aspect ratio
-            </label>
-            <select
-              value={aspectRatio}
-              onChange={(ev) => onAspectRatioChange(ev.target.value)}
-              className="studio-select w-full"
-            >
-              <option value="">Provider default</option>
-              <option value="1:1">1:1 (Square)</option>
-              <option value="16:9">16:9 (Wide)</option>
-              <option value="9:16">9:16 (Vertical)</option>
-              <option value="4:3">4:3</option>
-              <option value="3:4">3:4</option>
-            </select>
-          </div>
-          {tab === "video" && (
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                Duration (seconds)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={duration}
-                onChange={(ev) => onDurationChange(ev.target.value)}
-                className="studio-input"
-              />
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === "audio" && (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                Voice ID
-              </label>
-              <input
-                type="text"
-                value={voice}
-                onChange={(ev) => onVoiceChange(ev.target.value)}
-                placeholder="e.g. Kore"
-                className="studio-input"
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                Output format
-              </label>
-              <select
-                value={audioFormat}
-                onChange={(ev) => onAudioFormatChange(ev.target.value)}
-                className="studio-select w-full"
-              >
-                <option value="mp3">MP3</option>
-                <option value="wav">WAV</option>
-                <option value="opus">Opus (Ogg)</option>
-                <option value="flac">FLAC</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                Speed (0.5–2.0)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                min="0.5"
-                max="2.0"
-                value={speed}
-                onChange={(ev) => onSpeedChange(ev.target.value)}
-                className="studio-input"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--fg-muted)]">
-                Multi-speaker voices (optional)
+export function CreateControls({ model, mode }: { model: ModelItem; mode: string }) {
+  const [rows, setRows] = useState<Array<string>>([]);
+  const [duet, setDuet] = useState(false);
+  const controls = model.controls ?? [];
+  const roles = Object.keys(model.bindings ?? {}).filter((k) => k !== "prompt");
+  return (
+    <div className="space-y-4 text-xs">
+      {controls.includes("speakers") && (
+        <>
+          <label>
+            <input type="checkbox" checked={duet} onChange={(ev) => setDuet(ev.target.checked)} />{" "}
+            Two speakers · match the names in your script
+            {model.id.startsWith("gemini-3.8-") && duet && (
+              <span className="block mt-2">
+                Use one turn per line, for example “Alex: Hello” then “Sam: Hi”. Separate batch
+                scripts with a blank line.
               </span>
-              <button
-                type="button"
-                className="btn !px-2.5 !py-1 !text-xs"
-                onClick={() =>
-                  onSpeakersChange((prev) => [
-                    ...prev,
-                    { speaker: `Speaker ${prev.length + 1}`, voice: "" },
-                  ])
-                }
-              >
-                <Plus size={12} />
-                Add speaker
-              </button>
-            </div>
-            {speakers.map((row, idx) => (
-              <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+            )}
+          </label>
+          {duet &&
+            [1, 2].map((i) => (
+              <div key={i} className="grid grid-cols-2 gap-2">
                 <input
-                  type="text"
-                  value={row.speaker}
-                  placeholder="Speaker label"
-                  aria-label={`Speaker ${idx + 1} label`}
-                  onChange={(ev) =>
-                    onSpeakersChange((prev) =>
-                      prev.map((s, i) => (i === idx ? { ...s, speaker: ev.target.value } : s)),
-                    )
-                  }
-                  className="studio-input !py-1.5 !text-xs"
+                  className="studio-input"
+                  name="speaker"
+                  aria-label={`Speaker ${i}`}
+                  placeholder={`Speaker ${i}`}
                 />
                 <input
-                  type="text"
-                  value={row.voice}
-                  placeholder="Voice ID (e.g. Puck)"
-                  aria-label={`Speaker ${idx + 1} voice`}
-                  onChange={(ev) =>
-                    onSpeakersChange((prev) =>
-                      prev.map((s, i) => (i === idx ? { ...s, voice: ev.target.value } : s)),
-                    )
-                  }
-                  className="studio-input !py-1.5 !text-xs"
+                  className="studio-input"
+                  name="speakerVoice"
+                  aria-label={`Voice ${i}`}
+                  placeholder={i === 1 ? "Kore" : "Puck"}
                 />
-                <button
-                  type="button"
-                  aria-label={`Remove speaker ${idx + 1}`}
-                  onClick={() => onSpeakersChange((prev) => prev.filter((_, i) => i !== idx))}
-                  className="btn !px-2 !py-1.5 !text-xs"
-                >
-                  <Trash2 size={12} />
-                </button>
               </div>
             ))}
-          </div>
-        </div>
+        </>
       )}
+      <div className="grid gap-3 md:grid-cols-2">
+        {controls
+          .filter(
+            (k) =>
+              k !== "speakers" &&
+              (!duet || k !== "voice") &&
+              !(model.engine === "kling" && mode === "image-to-video" && k === "aspect_ratio"),
+          )
+          .map((key) => {
+            const spec = model.parameters?.[key];
+            const type = fieldType(model, key);
+            const values = spec?.values ?? (type === "boolean" ? [true, false] : undefined);
+            const name = `param.${key}`;
+            return (
+              <label key={key} className="grid gap-1 break-all">
+                {key}
+                {model.required?.includes(key) || (model.engine === "kling" && key === "duration")
+                  ? " (required)"
+                  : ""}
+                {values ? (
+                  <select className="studio-select" name={name}>
+                    <option value="">Default</option>
+                    {values.map((v) => (
+                      <option key={String(v)} value={String(v)}>
+                        {String(v)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className="studio-input"
+                    name={name}
+                    type={["integer", "number"].includes(type) ? "number" : "text"}
+                    step={type === "integer" ? 1 : "any"}
+                    min={spec?.min}
+                    max={spec?.max}
+                    placeholder={
+                      type === "array" || type === "object"
+                        ? "JSON"
+                        : spec?.min !== undefined && spec.max !== undefined
+                          ? `${spec.min} – ${spec.max}`
+                          : "Default"
+                    }
+                  />
+                )}
+              </label>
+            );
+          })}
+      </div>
+      <details>
+        <summary>Advanced parameters (JSON)</summary>
+        <textarea
+          className="studio-input mono mt-2"
+          rows={3}
+          name="extra"
+          aria-label="Advanced parameters"
+          placeholder="{}"
+        />
+      </details>
+      <div className="space-y-2">
+        {roles.length > 0 && <p>Reference roles · {roles.join(", ")}</p>}
+        <datalist id="reference-roles">
+          {(roles.length > 0
+            ? roles
+            : ["image", "mask", "reference", "first_frame", "last_frame", "audio", "video", "mesh"]
+          ).map((r) => (
+            <option key={r} value={r} />
+          ))}
+        </datalist>
+        {rows.map((id) => (
+          <ReferenceRow
+            key={id}
+            mode={mode}
+            model={model}
+            remove={() => setRows((prev) => prev.filter((r) => r !== id))}
+          />
+        ))}
+        <button
+          className="btn"
+          type="button"
+          disabled={rows.length >= 50}
+          onClick={() => setRows((prev) => [...prev, crypto.randomUUID()])}
+        >
+          <Plus size={14} />
+          Add reference
+        </button>
+      </div>
     </div>
   );
 }

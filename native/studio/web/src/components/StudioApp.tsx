@@ -139,7 +139,14 @@ export function StudioApp() {
       {root === "models" && (
         <ModelsView connections={bootstrap.connections} onNavigate={navigate} />
       )}
-      {root === "connections" && <ConnectionsView onNavigate={navigate} />}
+      {root === "connections" && (
+        <ConnectionsView
+          onNavigate={navigate}
+          onConnections={(connections) =>
+            setBootstrap((prev) => (prev ? { ...prev, connections } : prev))
+          }
+        />
+      )}
       {root === "relay" && <RelayView />}
       {root === "usage" && <UsageView />}
       {root === "jobs" && <JobsView />}

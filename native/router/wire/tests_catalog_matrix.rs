@@ -533,3 +533,149 @@ fn replicate_per_model_contracts_preserve_roles_and_reject_conflicts() {
     let six = vec![img_a.clone(); 6];
     assert!(run("prunaai/p-image-edit", "image-to-image", Some("edit"), &six).is_err());
 }
+
+#[test]
+fn gemini_two_speakers_pass_through_the_catalog_wire_gate() {
+    use super::tests_prepare::{prep, req};
+    let model = catalog::get()
+        .unwrap()
+        .group("google")
+        .find(|m| m.engine == "gemini-speech")
+        .unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let pair = json!([{"speaker":"A","voice":"Kore"},{"speaker":"B","voice":"Puck"}]);
+    let prepare = |params| {
+        let request = req("text-to-audio", Some("A: Hello.\nB: Hi."), params, vec![]);
+        prep(model, &request, &[], &conn)
+    };
+    let op = prepare(json!({"speakers":pair})).unwrap();
+    let speech = &op.data["generationConfig"]["speechConfig"];
+    assert_eq!(
+        speech["multiSpeakerVoiceConfig"]["speakerVoiceConfigs"][1]["speaker"],
+        "B"
+    );
+    assert!(speech.get("voiceConfig").is_none());
+    assert!(prepare(json!({"voice":"Kore","speakers":pair})).is_err());
+    assert!(prepare(json!({"speakers":[pair[0],pair[1],{"speaker":"C","voice":"Kore"}]})).is_err());
+    assert!(prepare(json!({"speakers":[pair[0],pair[0]]})).is_err());
+}
+
+#[test]
+fn lyria_image_routing_keeps_provider_shapes_and_clip_format_limits() {
+    use super::tests_prepare::{input_ref, prep, req};
+    let cat = catalog::get().unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let run = |provider: &str, id: &str, count: usize, format: &str| {
+        let model = cat.model(provider, id).unwrap();
+        let refs = (0..count)
+            .map(|_| make_ref(Kind::Image, "image", PNG_1X1))
+            .collect::<Vec<_>>();
+        let req_refs = vec![input_ref(Kind::Image, "image", PNG_1X1); count];
+        let request = req(
+            "image-to-audio",
+            Some("Test"),
+            json!({"output_format":format}),
+            req_refs,
+        );
+        prep(model, &request, &refs, &conn)
+    };
+    let direct = run("google", "lyria-3.5", 10, "wav").unwrap();
+    let parts = direct.data["contents"][0]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 11);
+    assert_eq!(parts[1]["inlineData"]["mimeType"], "image/png");
+    assert!(run("google", "lyria-3.5", 11, "mp3").is_err());
+    assert!(run("google", "lyria-3.5", 0, "mp3").is_err());
+    assert!(run("google", "lyria-4", 1, "mp3").is_err());
+    assert!(run("google", "lyria-3-clip-preview", 1, "wav").is_err());
+    assert!(run("google", "lyria-3-clip-preview", 1, "mp3").is_ok());
+    let prediction = run("replicate", "google/lyria-3.5", 2, "mp3").unwrap();
+    assert_eq!(
+        prediction.data["input"]["images"],
+        json!([PNG_1X1, PNG_1X1])
+    );
+}
+
+#[test]
+fn novelai_studio_controls_follow_tool_and_image_contracts() {
+    use super::{PromptRule, control_specs, controls, prompt_rule};
+    let cat = catalog::get().unwrap();
+    for (id, rule, fields) in [
+        (
+            "augment-image",
+            PromptRule::Optional,
+            "human_confirmed req_type width height defry",
+        ),
+        (
+            "remove-background",
+            PromptRule::Forbidden,
+            "human_confirmed model seed effort",
+        ),
+        (
+            "upscale",
+            PromptRule::Forbidden,
+            "human_confirmed model declared_blur_sigma",
+        ),
+    ] {
+        let model = cat.model("novelai", id).unwrap();
+        assert_eq!(prompt_rule(Some(model)), rule);
+        assert_eq!(controls(model).join(" "), fields);
+    }
+    let row = cat
+        .group("novelai")
+        .find(|m| m.engine == "novel-image")
+        .unwrap();
+    let specs = control_specs(row);
+    for (key, kind) in [
+        ("human_confirmed", "boolean"),
+        ("characters", "array"),
+        ("img2img", "object"),
+        ("strength", "number"),
+        ("qualityToggle", "boolean"),
+    ] {
+        assert_eq!(specs[key]["type"], kind);
+    }
+}
+
+#[test]
+fn gemini_38_sends_verbatim_turns_and_rejects_ambiguous_speaker_labels() {
+    use super::tests_prepare::{prep, req};
+    let cat = catalog::get().unwrap();
+    let model = cat.model("google", "gemini-3.8-flash-tts").unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let pair = json!([{"speaker":"A","voice":"Kore"},{"speaker":"B","voice":"Puck"}]);
+    let run = |text: &str| {
+        let r = req(
+            "text-to-audio",
+            Some(text),
+            json!({"speakers":pair,"speech_style":"slow"}),
+            vec![],
+        );
+        prep(model, &r, &[], &conn)
+    };
+    let op = run("A: Hello!\r\nB: Time: noon.\nA: Thanks.").unwrap();
+    let parts = &op.data["contents"][0]["parts"];
+    assert_eq!(parts.as_array().unwrap().len(), 3);
+    assert_eq!(
+        parts[1],
+        json!({"text":"Time: noon.","speech_metadata":{"speaker":"B","style":"slow"}})
+    );
+    for bad in [
+        "A: Alone",
+        "A: First\nC: Next",
+        "A: First\nB: ",
+        "First\nB: Next",
+    ] {
+        assert!(run(bad).is_err());
+    }
+    let r = req(
+        "text-to-audio",
+        Some("Hello"),
+        json!({"speech_style":"slow"}),
+        vec![],
+    );
+    let single = prep(model, &r, &[], &conn).unwrap();
+    assert_eq!(
+        single.data["contents"][0]["parts"][0],
+        json!({"text":"Hello","speech_metadata":{"style":"slow"}})
+    );
+}

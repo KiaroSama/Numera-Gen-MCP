@@ -2,8 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Box, Film, Image as ImageIcon, Layers, Music, Sparkles } from "lucide-react";
-import { CreateControls, MODE_OPTIONS } from "@/components/CreateControls";
-import type { CreateTab, RefAttachment, SpeakerRow } from "@/components/CreateControls";
+import {
+  CreateControls,
+  MODE_OPTIONS,
+  readParameters,
+  readReferences,
+} from "@/components/CreateControls";
+import type { CreateTab } from "@/components/CreateControls";
 import { CreatePlanModal } from "@/components/CreatePlanModal";
 import { GenerationStage } from "@/components/GenerationStage";
 import { SearchableCombobox } from "@/components/SearchableCombobox";
@@ -48,25 +53,27 @@ function cancelJobRequest(requestId: string): void {
 }
 
 export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewProps) {
-  const initialTab = parseTab(initialQuery.get("tab"));
+  const initialMode = initialQuery.get("mode");
+  const initialTab = parseTab(initialQuery.get("tab") ?? initialMode?.split("-to-")[1] ?? null);
+  const enabled = useMemo(
+    () => bootstrap.connections.filter((c) => c.enabled !== false),
+    [bootstrap.connections],
+  );
   const [tab, setTab] = useState<CreateTab>(initialTab);
-  const [mode, setMode] = useState<string>(MODE_OPTIONS[initialTab][0].value);
+  const [mode, setMode] = useState<string>(
+    MODE_OPTIONS[initialTab].find((o) => o.value === initialMode)?.value ??
+      MODE_OPTIONS[initialTab][0].value,
+  );
   const [batchMode, setBatchMode] = useState(false);
   const [connection, setConnection] = useState(
-    initialQuery.get("connection") || bootstrap.connections[0]?.name || "",
+    initialQuery.get("connection") || enabled[0]?.name || "",
   );
-  const [models, setModels] = useState<Array<ModelItem>>([]);
-  const [modelId, setModelId] = useState(initialQuery.get("model") || "");
+  const [catalog, setCatalog] = useState<{ connection: string; models: Array<ModelItem> } | null>(
+    null,
+  );
+  const [preferred, setModelId] = useState(initialQuery.get("model") || "");
   const [prompt, setPrompt] = useState("");
   const [batchPrompts, setBatchPrompts] = useState("");
-  const [resolution, setResolution] = useState("");
-  const [aspectRatio, setAspectRatio] = useState("");
-  const [duration, setDuration] = useState("5");
-  const [voice, setVoice] = useState("");
-  const [audioFormat, setAudioFormat] = useState("mp3");
-  const [speed, setSpeed] = useState("1");
-  const [speakers, setSpeakers] = useState<Array<SpeakerRow>>([]);
-  const [refs, setRefs] = useState<Array<RefAttachment>>([]);
   const [error, setError] = useState<string | null>(null);
   const [planning, setPlanning] = useState(false);
   const [plans, setPlans] = useState<Array<PlanTicket> | null>(null);
@@ -81,46 +88,47 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
   );
 
   useEffect(() => {
-    const prov = selectedConn?.provider || "";
-    const qs = new URLSearchParams({
-      limit: "200",
-      available_only: "true",
-      mode,
-    });
-    if (prov) {
-      qs.set("provider", prov);
+    if (!connection) {
+      return;
     }
+    const qs = new URLSearchParams({ connection });
     let cancelled = false;
     apiGet<{ models: Array<ModelItem> }>(`api/models?${qs.toString()}`)
       .then((res) => {
         if (cancelled) {
           return;
         }
-        setModels(res.models);
-        if (res.models.length > 0 && !res.models.some((m) => m.id === modelId)) {
-          setModelId(res.models[0].id);
-        }
+        setCatalog({ connection, models: res.models });
       })
       .catch(() => {
         if (!cancelled) {
-          setModels([]);
+          setCatalog(null);
+          setError("Could not load models for this connection.");
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedConn?.provider, mode, modelId]);
+  }, [connection]);
+  const models = useMemo(
+    () =>
+      catalog?.connection === connection
+        ? catalog.models.filter((m) => m.modes.includes(mode))
+        : [],
+    [catalog, connection, mode],
+  );
+  const modelId = preferred || models[0]?.id || "";
 
   const connOptions: Array<ComboOption> = useMemo(
     () =>
-      bootstrap.connections.map((c) => ({
+      enabled.map((c) => ({
         value: c.name,
         label: c.name,
         subtitle: c.provider || c.adapter || "connection",
         providerId: c.provider || c.adapter,
         icon: c.icon,
       })),
-    [bootstrap.connections],
+    [enabled],
   );
 
   const modelOptions: Array<ComboOption> = useMemo(
@@ -141,90 +149,40 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
     [models, modelId],
   );
 
-  const buildParameters = () => {
-    const params: {
-      resolution?: string;
-      aspect_ratio?: string;
-      duration?: number;
-      voice?: string;
-      response_format?: string;
-      speed?: number;
-      speakers?: Array<SpeakerRow>;
-    } = {};
-    if (tab === "image") {
-      if (resolution) {
-        params.resolution = resolution;
-      }
-      if (aspectRatio) {
-        params.aspect_ratio = aspectRatio;
-      }
-    } else if (tab === "video") {
-      if (resolution) {
-        params.resolution = resolution;
-      }
-      if (aspectRatio) {
-        params.aspect_ratio = aspectRatio;
-      }
-      const d = Number(duration);
-      if (Number.isFinite(d) && d > 0) {
-        params.duration = d;
-      }
-    } else if (tab === "audio") {
-      if (voice.trim()) {
-        params.voice = voice.trim();
-      }
-      if (audioFormat) {
-        params.response_format = audioFormat;
-      }
-      const sp = Number(speed);
-      if (Number.isFinite(sp) && sp >= 0.5 && sp <= 2.0) {
-        params.speed = sp;
-      }
-      const activeSpeakers = speakers.filter((s) => s.speaker.trim() && s.voice.trim());
-      if (activeSpeakers.length > 0) {
-        params.speakers = activeSpeakers;
-      }
-    }
-    return params;
-  };
-
-  const buildReferencesPayload = () =>
-    refs.map((r) => ({
-      kind: r.kind,
-      role: r.role,
-      mime: r.mime,
-      name: r.name,
-      data_url: r.dataUrl,
-    }));
-
-  const handlePlan = async (ev: React.FormEvent) => {
+  const forbidden = selectedModel?.prompt_rule === "forbidden";
+  const batch = batchMode && !forbidden;
+  const handlePlan = async (ev: React.FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     setError(null);
+    if (planning || plans) {
+      return;
+    }
     if (!connection) {
       setError("Connect a provider before generating.");
       return;
     }
-    if (!modelId) {
+    if (!selectedModel) {
       setError("Select a model for this modality.");
       return;
     }
-    const parameters = buildParameters();
-    const references = buildReferencesPayload();
+    const form = new FormData(ev.currentTarget);
     setPlanning(true);
     try {
-      if (batchMode) {
-        const lines = batchPrompts
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .slice(0, 20);
-        if (lines.length === 0) {
-          setError("Enter at least one prompt line for batch generation.");
-          return;
-        }
+      const parameters = readParameters(form, selectedModel);
+      const lines = batch
+        ? batchPrompts
+            .split(Array.isArray(parameters.speakers) ? /\r?\n[ \t]*\r?\n/ : /\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [prompt];
+      if (lines.length < 1 || lines.length > 20) {
+        throw new Error("Enter between 1 and 20 prompts.");
+      }
+      const references = await readReferences(form, lines.length);
+      if (batch) {
         const items = lines.map((p) => ({
           connection,
-          provider: selectedConn?.provider || selectedModel?.provider || "",
+          provider: selectedModel.provider,
           model: modelId,
           mode,
           prompt: p,
@@ -238,16 +196,16 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         setPlans(res.items);
         setPlanTotalUsd(res.estimated_total_usd);
       } else {
-        if (!prompt.trim() && selectedModel?.prompt_rule !== "forbidden") {
+        if (!prompt.trim() && selectedModel.prompt_rule === "required") {
           setError("Enter a prompt before continuing.");
           return;
         }
         const res = await apiPost<PlanTicket>("api/create/plan", {
           connection,
-          provider: selectedConn?.provider || selectedModel?.provider || "",
+          provider: selectedModel.provider,
           model: modelId,
           mode,
-          prompt: prompt.trim() || undefined,
+          prompt: forbidden ? undefined : prompt.trim() || undefined,
           parameters,
           references: references.length > 0 ? references : undefined,
         });
@@ -269,7 +227,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         setActiveJobs((prev) =>
           prev.map((j) => (j.requestId === requestId ? { ...j, event: ev } : j)),
         );
-        if (ev.phase === "completed") {
+        if (ev.phase === "completed" || ev.phase === "partial") {
           void apiGet<{ job: { outputs?: Array<{ output_id?: string; mime?: string }> } }>(
             `api/jobs/${encodeURIComponent(requestId)}`,
           ).then((detail) => {
@@ -389,15 +347,16 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
 
           <button
             type="button"
+            disabled={forbidden}
             onClick={() => setBatchMode((b) => !b)}
-            className={`btn !px-3 !py-1.5 !text-xs ${batchMode ? "btn-primary" : ""}`}
+            className={`btn !px-3 !py-1.5 !text-xs ${batch ? "btn-primary" : ""}`}
           >
             <Layers size={14} />
-            {batchMode ? "Batch mode on" : "Batch mode"}
+            {batch ? "Batch mode on" : "Batch mode"}
           </button>
         </div>
 
-        {bootstrap.connections.length === 0 ? (
+        {enabled.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--border-strong)] p-5 text-center">
             <p className="text-sm text-[var(--fg-muted)]">
               No provider connections configured yet.
@@ -427,70 +386,74 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               label="Model"
               value={modelId}
               options={modelOptions}
-              placeholder="Select model"
+              placeholder={modelOptions.length ? "Select model" : "No model for this mode"}
               searchPlaceholder="Search models…"
               onChange={setModelId}
             />
           </div>
         )}
 
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-            {batchMode
-              ? "Prompts (one per line, up to 20)"
-              : tab === "audio"
-                ? "Spoken script or music direction"
-                : "Prompt"}
-          </label>
-          {batchMode ? (
-            <textarea
-              rows={5}
-              value={batchPrompts}
-              onChange={(ev) => setBatchPrompts(ev.target.value)}
-              placeholder={"A quiet harbor at sunrise\nA red lantern in rain"}
-              className="studio-input min-h-[120px] resize-y"
-            />
-          ) : (
-            <textarea
-              rows={4}
-              value={prompt}
-              onChange={(ev) => setPrompt(ev.target.value)}
-              placeholder={
-                tab === "audio"
-                  ? "Write the text to speak or describe the music."
-                  : "Describe what you want to create."
-              }
-              className="studio-input min-h-[104px] resize-y"
-            />
-          )}
-        </div>
-
-        <CreateControls
-          tab={tab}
-          mode={mode}
-          onModeChange={(nextMode) => {
-            setMode(nextMode);
-            setModelId("");
-          }}
-          refs={refs}
-          onAddRef={(r) => setRefs((prev) => [...prev, r])}
-          onRemoveRef={(id) => setRefs((prev) => prev.filter((item) => item.id !== id))}
-          onError={setError}
-          resolution={resolution}
-          onResolutionChange={setResolution}
-          aspectRatio={aspectRatio}
-          onAspectRatioChange={setAspectRatio}
-          duration={duration}
-          onDurationChange={setDuration}
-          voice={voice}
-          onVoiceChange={setVoice}
-          audioFormat={audioFormat}
-          onAudioFormatChange={setAudioFormat}
-          speed={speed}
-          onSpeedChange={setSpeed}
-          speakers={speakers}
-          onSpeakersChange={setSpeakers}
-        />
+        <label className="block text-xs">
+          Mode
+          <select
+            className="studio-select w-full"
+            value={mode}
+            onChange={(ev) => {
+              setMode(ev.target.value);
+              setModelId("");
+              setError(null);
+            }}
+          >
+            {MODE_OPTIONS[tab].map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!forbidden && (
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
+              {batch
+                ? "Up to 20 prompts · one per line or a blank line between dialogues"
+                : tab === "audio"
+                  ? "Spoken script or music direction"
+                  : "Prompt"}
+            </label>
+            {batch ? (
+              <textarea
+                rows={5}
+                value={batchPrompts}
+                onChange={(ev) => setBatchPrompts(ev.target.value)}
+                placeholder={"A quiet harbor at sunrise\nA red lantern in rain"}
+                className="studio-input min-h-[120px] resize-y"
+              />
+            ) : (
+              <textarea
+                rows={4}
+                value={prompt}
+                onChange={(ev) => setPrompt(ev.target.value)}
+                placeholder={
+                  tab === "audio"
+                    ? "Write the text to speak or describe the music."
+                    : "Describe what you want to create."
+                }
+                className="studio-input min-h-[104px] resize-y"
+              />
+            )}
+          </div>
+        )}
+        {selectedModel ? (
+          <CreateControls
+            key={JSON.stringify([connection, modelId, mode])}
+            mode={mode}
+            model={selectedModel}
+          />
+        ) : (
+          catalog?.connection === connection && (
+            <p role="status">Select a configured model, another mode or another connection.</p>
+          )
+        )}
 
         {error && (
           <p
@@ -502,9 +465,9 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
         )}
 
         <div className="flex items-center justify-end gap-2.5 pt-1">
-          <button type="submit" className="btn btn-primary" disabled={planning}>
+          <button type="submit" className="btn btn-primary" disabled={planning || !selectedModel}>
             <Sparkles size={15} />
-            {planning ? "Preparing…" : batchMode ? "Review batch" : "Generate"}
+            {planning ? "Preparing…" : batch ? "Review batch" : "Generate"}
           </button>
         </div>
       </form>
@@ -541,7 +504,15 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
           sending={sending}
           error={modalError}
           onSend={() => void handleConfirmSend()}
-          onCancel={() => setPlans(null)}
+          onCancel={() => {
+            if (sending) {
+              return;
+            }
+            void apiPost("api/create/discard", { ticket_ids: plans.map((p) => p.ticket_id) }).catch(
+              () => setError("Could not discard this plan. It will expire automatically."),
+            );
+            setPlans(null);
+          }}
         />
       )}
     </div>

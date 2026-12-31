@@ -29,6 +29,7 @@ export interface ConnectionItem {
   configured?: boolean;
   enabled?: boolean;
   models?: Array<string>;
+  routes?: Record<string, Array<string>>;
   icon?: IconMeta;
 }
 
@@ -65,6 +66,14 @@ export interface ModelItem {
   unit_usd?: number | null;
   note?: string | null;
   prompt_rule?: string;
+  controls?: Array<string>;
+  required?: Array<string> | null;
+  bindings?: Record<string, string> | null;
+  public_urls?: boolean;
+  parameters?: Record<
+    string,
+    { type?: string; values?: Array<number | string | boolean>; min?: number; max?: number }
+  > | null;
   icon?: IconMeta;
 }
 
@@ -126,6 +135,16 @@ export interface LibraryItem {
     cost_usd?: number | null;
     status?: string;
   };
+}
+
+export function isJson(value: unknown): value is JsonValue {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return true;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+  return typeof value === "object" && Object.values(value).every(isJson);
 }
 
 export type JsonValue = string | number | boolean | null | JsonObject | Array<JsonValue>;
