@@ -1,12 +1,12 @@
 {
   "schema_version": 2,
-  "version": "2.9.1",
+  "version": "3.0.0",
   "route_count": 1669,
   "summary": {
-    "status_only": 21,
-    "unknown": 1638,
     "real_media": 10,
-    "real_progress": 0
+    "real_progress": 0,
+    "status_only": 21,
+    "unknown": 1638
   },
   "routes": [
     {
@@ -18877,8 +18877,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "pinned_revision": null,
@@ -18904,8 +18904,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "pinned_revision": null,
@@ -18931,8 +18931,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "pinned_revision": null,
@@ -18958,8 +18958,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "pinned_revision": null,
@@ -18985,8 +18985,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "pinned_revision": null,
@@ -22453,8 +22453,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "luma",
-      "disposition": "needs_contract",
+      "engine": "luma-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.lumalabs.ai/docs/welcome",
       "pinned_revision": null,
@@ -22488,8 +22488,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "luma",
-      "disposition": "needs_contract",
+      "engine": "luma-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.lumalabs.ai/docs/welcome",
       "pinned_revision": null,
@@ -22523,8 +22523,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -22557,8 +22557,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -22584,8 +22584,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -22692,8 +22692,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "topaz",
-      "disposition": "needs_contract",
+      "engine": "topaz-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://developer.topazlabs.com/",
       "pinned_revision": null,
@@ -22719,8 +22719,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "topaz",
-      "disposition": "needs_contract",
+      "engine": "topaz-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://developer.topazlabs.com/",
       "pinned_revision": null,
@@ -22908,8 +22908,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "pollinations",
-      "disposition": "needs_contract",
+      "engine": "pollinations-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
       "pinned_revision": null,
@@ -22935,8 +22935,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "pollinations",
-      "disposition": "needs_contract",
+      "engine": "pollinations-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
       "pinned_revision": null,
@@ -22963,8 +22963,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "qwen",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -22997,8 +22997,8 @@
       "modes": [
         "text-to-video"
       ],
-      "engine": "qwen",
-      "disposition": "needs_contract",
+      "engine": "qwen-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -23025,8 +23025,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "pika",
-      "disposition": "needs_contract",
+      "engine": "pika-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.pika.art/",
       "pinned_revision": null,
@@ -23060,8 +23060,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "vidu",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -23095,8 +23095,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "vidu",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -28794,8 +28794,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -28848,8 +28848,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29010,8 +29010,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29307,8 +29307,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29334,8 +29334,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29361,8 +29361,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29388,8 +29388,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29415,8 +29415,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29442,8 +29442,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29469,8 +29469,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -29496,8 +29496,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -30630,8 +30630,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-music",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
       "pinned_revision": null,
@@ -35121,8 +35121,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35156,8 +35156,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35191,8 +35191,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35226,8 +35226,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35261,8 +35261,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35296,8 +35296,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35331,8 +35331,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35366,8 +35366,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35401,8 +35401,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35436,8 +35436,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35471,8 +35471,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35506,8 +35506,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35541,8 +35541,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35576,8 +35576,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35611,8 +35611,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35646,8 +35646,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35681,8 +35681,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35716,8 +35716,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -35751,8 +35751,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
       "pinned_revision": null,
@@ -37260,8 +37260,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37295,8 +37295,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37330,8 +37330,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37365,8 +37365,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37400,8 +37400,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37435,8 +37435,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37470,8 +37470,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37505,8 +37505,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37540,8 +37540,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37575,8 +37575,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37610,8 +37610,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37645,8 +37645,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37679,8 +37679,8 @@
       "modes": [
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.vidu.com/docs/introduction",
       "pinned_revision": null,
@@ -37760,8 +37760,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -37927,8 +37927,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -37954,8 +37954,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -37981,8 +37981,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -38008,8 +38008,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -38035,8 +38035,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "pinned_revision": null,
@@ -38098,8 +38098,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "luma-video",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.lumalabs.ai/docs/welcome",
       "pinned_revision": null,
@@ -38133,8 +38133,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "luma-image",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.lumalabs.ai/docs/welcome",
       "pinned_revision": null,
@@ -38195,8 +38195,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "ideogram-v2",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6",
       "pinned_revision": null,
@@ -38372,8 +38372,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "eleven-voice-design",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
       "pinned_revision": null,
@@ -38399,8 +38399,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "eleven-voice-design",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
       "pinned_revision": null,
@@ -39289,8 +39289,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vertex-imagen-edit",
+      "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/generate-videos-from-text",
       "pinned_revision": null,

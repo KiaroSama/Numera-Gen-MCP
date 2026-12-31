@@ -121,15 +121,21 @@ fn export_includes_more_than_recent_preview_limit() {
     let cfg = cjson!({});
     for i in 0..45 {
         let id = format!("export-{i}");
-        store.prepare(crate::jobs::Receipt::new(cjson!({
-            "request_id": id,
-            "status": "completed",
-            "provider": if i % 2 == 0 { "openai" } else { "fal" },
-            "requested_model": "shared-model",
-            "updated_at": "2026-12-20T12:00:00Z",
-            "cost_usd": 0.1,
-            "outputs": []
-        })), &id, &id).unwrap();
+        store
+            .prepare(
+                crate::jobs::Receipt::new(cjson!({
+                    "request_id": id,
+                    "status": "completed",
+                    "provider": if i % 2 == 0 { "openai" } else { "fal" },
+                    "requested_model": "shared-model",
+                    "updated_at": "2026-12-20T12:00:00Z",
+                    "cost_usd": 0.1,
+                    "outputs": []
+                })),
+                &id,
+                &id,
+            )
+            .unwrap();
     }
     let filter = UsageFilter {
         range: "custom".into(),

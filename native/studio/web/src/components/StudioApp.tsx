@@ -96,10 +96,32 @@ export function StudioApp() {
   }, []);
 
   const toggleTheme = () => {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    document.documentElement.setAttribute("data-theme", next);
-    void apiPost("api/theme", { theme: next }).catch(() => {});
+    const next: "dark" | "light" = theme === "dark" ? "light" : "dark";
+    const dir = theme === "dark" && next === "light" ? "rtl" : "ltr";
+    const apply = () => {
+      setTheme(next);
+      document.documentElement.setAttribute("data-theme", next);
+      void apiPost("api/theme", { theme: next }).catch(() => {});
+    };
+    const doc = document as Document & {
+      startViewTransition?: (callback: () => void) => { finished: Promise<void> };
+    };
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      typeof doc.startViewTransition !== "function"
+    ) {
+      apply();
+      return;
+    }
+    document.documentElement.dataset.themeSweep = dir;
+    const crest = document.createElement("div");
+    crest.className = "theme-sweep-crest";
+    crest.dataset.dir = dir;
+    document.body.append(crest);
+    void doc.startViewTransition(apply).finished.finally(() => {
+      delete document.documentElement.dataset.themeSweep;
+      crest.remove();
+    });
   };
 
   if (loadError) {

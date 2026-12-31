@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "numera-gen-mcp"
-version = "2.9.1"
+version = "3.0.0"
 dependencies = [
  "base64",
  "futures-util",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "numera-task"
-version = "2.9.1"
+version = "3.0.0"
 dependencies = [
  "base64",
  "flate2",

@@ -3,7 +3,7 @@ use super::{Result, Studio, invalid};
 use crate::{
     compat::value::Value as Compat,
     error::NumeraError,
-    router::{probe, typed, usage},
+    router::{probe, usage},
     services::{
         generation::Generation,
         media_request,
@@ -134,7 +134,8 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
     let request_id = args["request_id"].as_str().unwrap_or("").to_owned();
     let (_, c) = snapshot.config.select(Some(&connection))?;
     let row = probe::eligible(&c, &model)?;
-    let mut metadata = json!({"provider": c["provider"].as_str(), "adapter": c["adapter"].as_str()});
+    let mut metadata =
+        json!({"provider": c["provider"].as_str(), "adapter": c["adapter"].as_str()});
     super::api_providers::enrich_connection(&mut metadata);
     let provider_id = &metadata["provider"];
     if body["provider"]
@@ -161,8 +162,7 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
         }
     }
     let raw = Compat::from_serde(&args)?;
-    let parsed =
-        media_request::Request::parse_with_limits(raw, c["adapter"] == "generator")?;
+    let parsed = media_request::Request::parse_with_limits(raw, c["adapter"] == "generator")?;
     let effective = media_request::effective_parameters(&c, &model, &parsed)?;
     if c["adapter"] == "generator" {
         provider::preflight(
@@ -441,7 +441,10 @@ mod tests {
     fn operation_selection_and_build_args_cover_all_modalities_and_roles() {
         assert_eq!(operation_for_mode("text-to-image", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-image", true), "generate_media");
-        assert_eq!(operation_for_mode("image-to-image", false), "generate_media");
+        assert_eq!(
+            operation_for_mode("image-to-image", false),
+            "generate_media"
+        );
         assert_eq!(operation_for_mode("text-to-video", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-audio", false), "generate_media");
         assert_eq!(operation_for_mode("text-to-3d", false), "generate_media");
@@ -453,10 +456,5 @@ mod tests {
         assert_eq!(modality, "image");
         let raw = Compat::from_serde(&args).unwrap();
         assert!(media_request::Request::parse_with_limits(raw, true).is_ok());
-        let _ = typed(&raw_compat_check());
-    }
-
-    fn raw_compat_check() -> Compat {
-        Compat::from_serde(&json!({"ok": true})).unwrap()
     }
 }

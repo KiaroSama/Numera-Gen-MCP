@@ -57,10 +57,6 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
       MODE_OPTIONS[initialTab][0].value,
   );
   const [batchMode, setBatchMode] = useState(false);
-  const enabled = useMemo(
-    () => bootstrap.connections.filter((c) => c.enabled !== false),
-    [bootstrap.connections],
-  );
   const [connection, setConnection] = useState(
     initialQuery.get("connection") || enabled[0]?.name || "",
   );
@@ -334,7 +330,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
                     }
                     setTab(t.id);
                     setMode(MODE_OPTIONS[t.id][0].value);
-                    resetModels();
+                    setModelId("");
+                    setError(null);
                   }}
                   className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
@@ -384,7 +381,8 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               onChange={(val) => {
                 if (connection !== val) {
                   setConnection(val);
-                  resetModels();
+                  setModelId("");
+                  setError(null);
                 }
               }}
             />
@@ -397,7 +395,7 @@ export function CreateView({ bootstrap, initialQuery, onNavigate }: CreateViewPr
               onChange={(id) => {
                 if (id !== modelId) {
                   setModelId(id);
-                  setNegative("");
+                  setError(null);
                 }
               }}
             />

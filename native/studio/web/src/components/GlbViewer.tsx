@@ -5,6 +5,10 @@ import { Box, Grid } from "lucide-react";
 import { MAX_GLB_BYTES, readLocalMedia, validateGlb } from "@/lib/media-bounds";
 import type { BufferGeometry, Material, Mesh, Object3D, SkinnedMesh, Texture } from "three";
 
+function preventContextLoss(ev: Event): void {
+  ev.preventDefault();
+}
+
 function isMesh(object: Object3D): object is Mesh<BufferGeometry, Material | Array<Material>> {
   return "isMesh" in object && object.isMesh === true;
 }
@@ -59,11 +63,23 @@ export function GlbViewer({ src, height = 340 }: GlbViewerProps) {
           return;
         }
         validateGlb(bytes);
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        const renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          alpha: true,
+          powerPreference: "high-performance",
+        });
+        const canvas = renderer.domElement;
+        const onContextRestored = () => {
+          renderRef.current?.();
+        };
+        canvas.addEventListener("webglcontextlost", preventContextLoss);
+        canvas.addEventListener("webglcontextrestored", onContextRestored);
         cleanups.push(() => {
+          canvas.removeEventListener("webglcontextlost", preventContextLoss);
+          canvas.removeEventListener("webglcontextrestored", onContextRestored);
           renderer.dispose();
           renderer.forceContextLoss();
-          renderer.domElement.remove();
+          canvas.remove();
         });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(container.clientWidth || 480, height);

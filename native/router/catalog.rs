@@ -162,6 +162,9 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "meshy" | "tripo" => is_3d,
         "gflow" => is_img || matches!(mode, "text-to-video" | "image-to-video"),
         "comfy" | "cookie" => true,
+        eng if super::wire::legacy_ext::handles(eng) => {
+            super::wire::legacy_ext::supports_mode(eng, mode)
+        }
         _ => false,
     }
 }

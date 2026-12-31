@@ -16,6 +16,15 @@ on:
       - "native/studio/*.rs"
       - ".github/workflows/studio-client.yml"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run verification checks or pack deterministic web_bundle.zip artifact"
+        required: false
+        default: check
+        type: choice
+        options:
+          - check
+          - pack-artifact
 
 permissions:
   contents: read
@@ -27,6 +36,7 @@ concurrency:
 jobs:
   check:
     name: Next.js Typecheck, Oxlint, Oxfmt, Build, and Deterministic Bundle
+    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'pack-artifact'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -54,3 +64,39 @@ jobs:
           pnpm run test
           pnpm run build:verify
           pnpm run test:e2e
+
+  pack-artifact:
+    name: Pack Deterministic Studio Web Bundle
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pack-artifact'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/studio/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install pnpm and web dependencies
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+      - name: Build and verify deterministic web_bundle.zip
+        run: |
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run fmt:check
+          pnpm run test
+          pnpm run build
+          pnpm run build:verify
+      - name: Upload deterministic web_bundle.zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-bundle
+          path: native/studio/web_bundle.zip
+          if-no-files-found: error
+          retention-days: 7

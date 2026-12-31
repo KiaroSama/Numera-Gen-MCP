@@ -119,3 +119,26 @@ fn receipt_meta_resolves_nested_model_and_fallback_cost() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn usage_receipt_scan_reads_all_rows_past_5000() {
+    let dir = std::env::temp_dir().join(format!("numera-usage-5k-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Store::open(&dir).unwrap();
+    let tx = store.db.unchecked_transaction().unwrap();
+    for i in 0..5_050 {
+        let id = format!("r-{i:05}");
+        let receipt = format!(r#"{{"request_id":"{id}","status":"completed"}}"#);
+        tx.execute(
+            "INSERT INTO requests (id, receipt) VALUES (?1, ?2)",
+            params![id, receipt],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    let all = store.list_receipts_for_usage().unwrap();
+    assert_eq!(all.len(), 5_050);
+    assert_eq!(all[0]["request_id"], "r-05049");
+    assert_eq!(all[5_049]["request_id"], "r-00000");
+    let _ = std::fs::remove_dir_all(&dir);
+}

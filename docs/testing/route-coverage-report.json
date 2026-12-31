@@ -1,512 +1,467 @@
 {
   "schema_version": 1,
-  "version": "2.9.1",
+  "version": "3.0.0",
   "provider_count": 45,
   "route_count": 1669,
   "summary": {
-    "api": 850,
-    "needs_contract": 788,
+    "api": 925,
+    "needs_contract": 713,
     "offline": 19,
-    "local_workflow": 2,
     "cookie": 3,
     "gflow": 6,
-    "website": 1
+    "website": 1,
+    "local_workflow": 2
   },
   "providers": {
     "adobe": {
-      "docs": "https://developer.adobe.com/firefly-services/docs/firefly-api/guides/",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "bfl": {
-      "docs": "https://docs.bfl.ml/quick_start/get_started",
       "total": 13,
       "api": 13,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "civitai": {
-      "docs": "https://developer.civitai.com/orchestration/guide/",
       "total": 1,
       "api": 1,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "civitai-red": {
-      "docs": "https://developer.civitai.com/orchestration/guide/",
       "total": 5,
       "api": 5,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "comfyui": {
-      "docs": "https://docs.comfy.org/development/comfyui-server/comms_routes",
       "total": 2,
       "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 2,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 2
     },
     "deepinfra": {
-      "docs": "https://docs.deepinfra.com/apis/image-generation",
       "total": 78,
-      "api": 60,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 72,
+      "needs_contract": 6,
       "offline": 0,
-      "needs_contract": 18
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "elevenlabs": {
-      "docs": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
       "total": 11,
-      "api": 9,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 11,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 2
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "fal": {
-      "docs": "https://fal.ai/models",
       "total": 549,
       "api": 21,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 528,
       "offline": 0,
-      "needs_contract": 528
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "fireworks": {
-      "docs": "https://docs.fireworks.ai/api-reference/list-models",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "flow": {
-      "docs": "https://github.com/ffroliva/gflow-cli",
       "total": 9,
       "api": 0,
-      "gflow": 6,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 2,
       "offline": 1,
-      "needs_contract": 2
+      "cookie": 0,
+      "gflow": 6,
+      "website": 0,
+      "local_workflow": 0
     },
     "google": {
-      "docs": "https://ai.google.dev/gemini-api/docs/image-generation",
       "total": 34,
       "api": 15,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 8,
       "offline": 11,
-      "needs_contract": 8
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "higgsfield": {
-      "docs": "https://docs.higgsfield.ai/docs/models/cinema-studio-4/generate",
       "total": 1,
       "api": 1,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "huggingface": {
-      "docs": "https://huggingface.co/docs/inference-providers/tasks/text-to-image",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "ideogram": {
-      "docs": "https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6",
       "total": 4,
-      "api": 3,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 4,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 1
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "kling": {
-      "docs": "https://kling.ai/document-api/api/video/4-5-preview/text-to-video/create-text-to-video",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "lovart": {
-      "docs": "https://www.lovart.ai/docs/export-your-assets/export-formats",
       "total": 1,
       "api": 0,
-      "gflow": 0,
-      "cookie": 1,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 1,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "luma": {
-      "docs": "https://docs.lumalabs.ai/docs/welcome",
       "total": 4,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 4,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 4
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "meshy": {
-      "docs": "https://docs.meshy.ai/api/v2/quick-start",
       "total": 1,
       "api": 1,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "meta": {
-      "docs": "https://dev.meta.ai/docs/media-generation",
       "total": 4,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 1,
+      "needs_contract": 1,
       "offline": 0,
-      "needs_contract": 1
+      "cookie": 0,
+      "gflow": 0,
+      "website": 1,
+      "local_workflow": 0
     },
     "midjourney": {
-      "docs": "https://www.midjourney.com/",
       "total": 1,
       "api": 0,
-      "gflow": 0,
-      "cookie": 1,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 1,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "minimax": {
-      "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
       "total": 15,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 9,
+      "needs_contract": 6,
       "offline": 0,
-      "needs_contract": 15
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "nebius": {
-      "docs": "https://docs.nebius.com/studio/inference/images",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "novelai": {
-      "docs": "https://image.novelai.net/docs/",
       "total": 18,
       "api": 18,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "openai": {
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/",
       "total": 23,
       "api": 17,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 4,
       "offline": 2,
-      "needs_contract": 4
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "openrouter": {
-      "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation",
       "total": 112,
-      "api": 107,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 112,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 5
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "pika": {
-      "docs": "https://docs.pika.art/",
       "total": 1,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 1,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 1
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "pixai": {
-      "docs": "https://platform.pixai.art/en/docs/api-v2/image/createImage",
       "total": 6,
       "api": 6,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "pollinations": {
-      "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
-      "total": 2,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
-      "offline": 0,
-      "needs_contract": 2
-    },
-    "qwen": {
-      "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api",
-      "total": 42,
-      "api": 10,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
-      "offline": 0,
-      "needs_contract": 32
-    },
-    "recraft": {
-      "docs": "https://www.recraft.ai/docs",
       "total": 2,
       "api": 2,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
+    },
+    "qwen": {
+      "total": 42,
+      "api": 31,
+      "needs_contract": 11,
+      "offline": 0,
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
+    },
+    "recraft": {
+      "total": 2,
+      "api": 2,
+      "needs_contract": 0,
+      "offline": 0,
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "relay-fast": {
-      "docs": "https://relay.fast/docs",
       "total": 45,
       "api": 45,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "replicate": {
-      "docs": "https://replicate.com/docs/reference/http",
       "total": 147,
       "api": 137,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 10,
       "offline": 0,
-      "needs_contract": 10
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "runway": {
-      "docs": "https://docs.dev.runwayml.com/",
       "total": 91,
       "api": 1,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 90,
       "offline": 0,
-      "needs_contract": 90
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "stability": {
-      "docs": "https://docs.stability.ai/api-reference/stable-audio-2/text-to-audio",
       "total": 1,
       "api": 1,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "suno": {
-      "docs": "https://docs.sunoapi.org/",
       "total": 7,
       "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 7,
       "offline": 0,
-      "needs_contract": 7
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "surplus": {
-      "docs": "https://www.surplusintelligence.ai/docs",
       "total": 15,
       "api": 15,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "together": {
-      "docs": "https://docs.together.ai/docs/images-overview",
       "total": 6,
       "api": 4,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 2,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "topaz": {
-      "docs": "https://developer.topazlabs.com/",
       "total": 2,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 2,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 2
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "tripo": {
-      "docs": "https://developers.tripo3d.ai/en/docs/generation-text-to-model/standard",
       "total": 12,
       "api": 4,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 8,
       "offline": 0,
-      "needs_contract": 8
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "udio": {
-      "docs": "https://www.udio.com/",
       "total": 1,
       "api": 0,
-      "gflow": 0,
-      "cookie": 1,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 1,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "uncensored": {
-      "docs": "https://docs.uncensored.com/images/generation",
       "total": 25,
       "api": 25,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "venice": {
-      "docs": "https://docs.venice.ai/api-reference/endpoint/models/list",
       "total": 331,
       "api": 299,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 32,
       "offline": 0,
-      "needs_contract": 32
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "vertex": {
-      "docs": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/generate-videos-from-text",
       "total": 17,
-      "api": 13,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 14,
+      "needs_contract": 0,
       "offline": 3,
-      "needs_contract": 1
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "vidu": {
-      "docs": "https://platform.vidu.com/docs/introduction",
       "total": 15,
-      "api": 0,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "api": 15,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 15
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     },
     "xai": {
-      "docs": "https://docs.grok.com/developers/model-capabilities/images/generation",
       "total": 5,
       "api": 5,
-      "gflow": 0,
-      "cookie": 0,
-      "local_workflow": 0,
-      "website": 0,
+      "needs_contract": 0,
       "offline": 0,
-      "needs_contract": 0
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
     }
   },
   "routes": [
@@ -7860,8 +7815,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "note": "OpenRouter audio-output catalog entry.",
       "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation"
     },
@@ -7871,8 +7826,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "note": "OpenRouter audio-output catalog entry.",
       "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation"
     },
@@ -7882,8 +7837,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "note": "OpenRouter audio-output catalog entry.",
       "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation"
     },
@@ -7893,8 +7848,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "note": "OpenRouter audio-output catalog entry.",
       "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation"
     },
@@ -7904,8 +7859,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "openrouter-audio",
+      "disposition": "api",
       "note": "OpenRouter audio-output catalog entry.",
       "docs": "https://openrouter.ai/docs/guides/overview/multimodal/image-generation"
     },
@@ -9141,8 +9096,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "luma",
-      "disposition": "needs_contract",
+      "engine": "luma-video",
+      "disposition": "api",
       "note": "Async Dream Machine video generation.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
     },
@@ -9153,8 +9108,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "luma",
-      "disposition": "needs_contract",
+      "engine": "luma-image",
+      "disposition": "api",
       "note": "High-speed creative image model from Luma.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
     },
@@ -9165,8 +9120,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-video",
+      "disposition": "api",
       "note": "Flagship Hailuo video model with smooth camera motion.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -9176,8 +9131,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-image",
+      "disposition": "api",
       "note": "Fast text-to-image via MiniMax API.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -9187,8 +9142,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "minimax",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "Expressive neural TTS via MiniMax API.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -9231,8 +9186,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "topaz",
-      "disposition": "needs_contract",
+      "engine": "topaz-image",
+      "disposition": "api",
       "note": "AI image upscaling and restoration.",
       "docs": "https://developer.topazlabs.com/"
     },
@@ -9242,8 +9197,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "topaz",
-      "disposition": "needs_contract",
+      "engine": "topaz-image",
+      "disposition": "api",
       "note": "Detail-preserving high-resolution upscale.",
       "docs": "https://developer.topazlabs.com/"
     },
@@ -9319,8 +9274,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "pollinations",
-      "disposition": "needs_contract",
+      "engine": "pollinations-image",
+      "disposition": "api",
       "note": "Free keyless image generation via Pollinations.",
       "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md"
     },
@@ -9330,8 +9285,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "pollinations",
-      "disposition": "needs_contract",
+      "engine": "pollinations-image",
+      "disposition": "api",
       "note": "Ultra-fast keyless image generation via Pollinations.",
       "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md"
     },
@@ -9342,8 +9297,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "qwen",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba DashScope flagship image generation model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -9353,8 +9308,8 @@
       "modes": [
         "text-to-video"
       ],
-      "engine": "qwen",
-      "disposition": "needs_contract",
+      "engine": "qwen-video",
+      "disposition": "api",
       "note": "Fast Alibaba Wan 2.1 text-to-video model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -9365,8 +9320,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "pika",
-      "disposition": "needs_contract",
+      "engine": "pika-video",
+      "disposition": "api",
       "note": "Async Pika video generation and effects.",
       "docs": "https://docs.pika.art/"
     },
@@ -9377,8 +9332,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "vidu",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Character-consistent video and start/end frame interpolation.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -9389,8 +9344,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "vidu",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Fast general-purpose Vidu video generation.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -11429,8 +11384,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11451,8 +11406,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11517,8 +11472,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11638,8 +11593,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11649,8 +11604,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11660,8 +11615,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11671,8 +11626,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11682,8 +11637,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11693,8 +11648,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11704,8 +11659,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -11715,8 +11670,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-bria-image",
+      "disposition": "api",
       "note": "Image editing/removal endpoint; requires source image and specialized edit parameters.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -12177,8 +12132,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "deep-music",
+      "disposition": "api",
       "note": "DeepInfra music generation model (verify schema before calling).",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
@@ -13861,8 +13816,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13873,8 +13828,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13885,8 +13840,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13897,8 +13852,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13909,8 +13864,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13921,8 +13876,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13933,8 +13888,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13945,8 +13900,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13957,8 +13912,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13969,8 +13924,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13981,8 +13936,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -13993,8 +13948,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14005,8 +13960,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14017,8 +13972,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14029,8 +13984,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14041,8 +13996,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14053,8 +14008,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14065,8 +14020,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14077,8 +14032,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "qwen-image",
+      "disposition": "api",
       "note": "Alibaba Model Studio image/edit model.",
       "docs": "https://www.alibabacloud.com/help/en/model-studio/developer-reference/use-qwen-by-calling-api"
     },
@@ -14685,8 +14640,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14697,8 +14652,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14709,8 +14664,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14721,8 +14676,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14733,8 +14688,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14745,8 +14700,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14757,8 +14712,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14769,8 +14724,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14781,8 +14736,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14793,8 +14748,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14805,8 +14760,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14817,8 +14772,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu documented video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14828,8 +14783,8 @@
       "modes": [
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vidu-video",
+      "disposition": "api",
       "note": "Vidu reference-to-video selector.",
       "docs": "https://platform.vidu.com/docs/introduction"
     },
@@ -14861,8 +14816,8 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-image",
+      "disposition": "api",
       "note": "MiniMax documented image model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14920,8 +14875,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "MiniMax documented speech model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14931,8 +14886,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "MiniMax documented speech model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14942,8 +14897,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "MiniMax documented speech model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14953,8 +14908,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "MiniMax documented speech model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14964,8 +14919,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "minimax-speech",
+      "disposition": "api",
       "note": "MiniMax documented speech model.",
       "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
     },
@@ -14988,8 +14943,8 @@
         "text-to-video",
         "image-to-video"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "luma-video",
+      "disposition": "api",
       "note": "Luma Dream Machine documented selector.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
     },
@@ -15000,8 +14955,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "luma-image",
+      "disposition": "api",
       "note": "Luma image model; catalog details only.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
     },
@@ -15023,8 +14978,8 @@
         "text-to-image",
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "ideogram-v2",
+      "disposition": "api",
       "note": "Alias of ideogram-4.6 (maps to POST /v2/image/generate/ideogram-4-6).",
       "docs": "https://developer.ideogram.ai/v2/api-reference/images/generate/ideogram-4-6"
     },
@@ -15090,8 +15045,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "eleven-voice-design",
+      "disposition": "api",
       "note": "ElevenLabs voice design selector (catalog discovery).",
       "docs": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert"
     },
@@ -15101,8 +15056,8 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "eleven-voice-design",
+      "disposition": "api",
       "note": "ElevenLabs voice design selector (catalog discovery).",
       "docs": "https://elevenlabs.io/docs/api-reference/text-to-speech/convert"
     },
@@ -15441,8 +15396,8 @@
       "modes": [
         "image-to-image"
       ],
-      "engine": "catalog",
-      "disposition": "needs_contract",
+      "engine": "vertex-imagen-edit",
+      "disposition": "api",
       "note": "Requires Vertex referenceImages mask edit contract.",
       "docs": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/video/generate-videos-from-text"
     },

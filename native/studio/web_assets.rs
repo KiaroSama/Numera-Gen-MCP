@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     io::{Cursor, Read},
-    sync::OnceLock,
+    sync::{OnceLock, RwLock},
 };
 
 const BUNDLE_ZIP: &[u8] = include_bytes!("web_bundle.zip");
@@ -116,8 +116,13 @@ pub fn get_asset(rel_path: &str) -> Option<&'static EmbeddedAsset> {
     bundle_map().get(key)
 }
 
+type RewriteCacheMap = HashMap<(String, String), (hyper::body::Bytes, String)>;
+type RewriteCache = RwLock<RewriteCacheMap>;
+
+const MAX_REWRITE_CACHE_ENTRIES: usize = 256;
+
 /// Render an embedded static asset, rewriting `/__NUMERA_BASE__` inside text/JS chunks
-/// that contain the export placeholder so Next.js/Turbopack hydration resolves session paths.
+/// that contain the export placeholder and caching the rewritten bytes + ETag per prefix.
 pub fn render_asset(
     asset: &'static EmbeddedAsset,
     base_prefix: &str,
@@ -135,15 +140,33 @@ pub fn render_asset(
         );
     }
     let trimmed = base_prefix.trim_end_matches('/');
+    let cache_key = (asset.etag.as_str(), trimmed);
+    static REWRITE_CACHE: OnceLock<RewriteCache> = OnceLock::new();
+    let cache = REWRITE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read()
+        && let Some((bytes, etag)) = guard.get(&(cache_key.0.to_owned(), cache_key.1.to_owned()))
+    {
+        return (
+            bytes.clone(),
+            etag.clone(),
+            "private, max-age=0, must-revalidate",
+        );
+    }
     let rewritten = String::from_utf8_lossy(&asset.bytes)
         .replace(BASE_PLACEHOLDER, trimmed)
         .into_bytes();
     let etag = hex_etag("rw", &rewritten);
-    (
-        hyper::body::Bytes::from(rewritten),
-        etag,
-        "private, max-age=0, must-revalidate",
-    )
+    let body = hyper::body::Bytes::from(rewritten);
+    if let Ok(mut guard) = cache.write() {
+        if guard.len() >= MAX_REWRITE_CACHE_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(
+            (asset.etag.clone(), trimmed.to_owned()),
+            (body.clone(), etag.clone()),
+        );
+    }
+    (body, etag, "private, max-age=0, must-revalidate")
 }
 
 /// Render the exported Next.js SPA shell with `/__NUMERA_BASE__` rewritten to the active prefix.

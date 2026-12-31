@@ -297,7 +297,10 @@ pub fn summarize_usage(
             crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
         };
 
-        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+        let (cost_opt, source) = if let Some(stored) = r["cost_usd"]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+        {
             (
                 Some(stored),
                 r["cost_source"].as_str().unwrap_or("stored").to_owned(),
@@ -338,13 +341,15 @@ pub fn summarize_usage(
             pe.outputs += outputs;
             pe.cost_usd = round6(pe.cost_usd + cost);
 
-            let me = by_model.entry((provider.clone(), model_id.clone())).or_insert(GroupSpend {
-                key: model_id.clone(),
-                provider: provider.clone(),
-                requests: 0,
-                outputs: 0,
-                cost_usd: 0.0,
-            });
+            let me = by_model
+                .entry((provider.clone(), model_id.clone()))
+                .or_insert(GroupSpend {
+                    key: model_id.clone(),
+                    provider: provider.clone(),
+                    requests: 0,
+                    outputs: 0,
+                    cost_usd: 0.0,
+                });
             me.requests += 1;
             me.outputs += outputs;
             me.cost_usd = round6(me.cost_usd + cost);

@@ -2,6 +2,7 @@
 mod audio_ext;
 mod gemini_speech;
 mod image;
+pub(super) mod legacy_ext;
 mod media;
 mod novel;
 mod replicate;
@@ -200,7 +201,8 @@ fn allowed(model: &Model) -> &'static str {
             "aspect_ratio duration resolution"
         }
         "gflow" => "aspect_ratio resolution",
-        "pollinations-image" => "width height seed",
+        "pollinations-image" => "width height seed response_format n",
+        eng if legacy_ext::handles(eng) => legacy_ext::allowed_fields(eng),
         _ => "",
     }
 }
@@ -485,6 +487,9 @@ impl Input<'_> {
         }
         if engine == "replicate" {
             return replicate::prediction(self);
+        }
+        if legacy_ext::handles(engine) {
+            return legacy_ext::prepare(self);
         }
         let fields = allowed(self.model);
         let map = self

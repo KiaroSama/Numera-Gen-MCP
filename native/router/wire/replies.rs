@@ -149,7 +149,7 @@ fn image_response(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
                 }
             }
         }
-        "vertex-imagen" => {
+        "vertex-imagen" | "vertex-imagen-edit" => {
             for pred in values(&obj["predictions"])? {
                 let raw = pred["bytesBase64Encoded"].as_str().ok_or_else(unexpected)?;
                 let mut item = encoded(image, raw)?;
@@ -259,6 +259,10 @@ pub(super) fn job(row: &Model, base: &str, obj: &Value) -> Result<Value> {
                 json!({"kind":"generator","id":id,"engine":engine,"detail":{"status":path}}),
             );
         }
+        "minimax-video" | "vidu-video" => &obj["task_id"],
+        "topaz-image" => &obj["process_id"],
+        "qwen-image" | "qwen-video" => &obj["output"]["task_id"],
+        "luma-image" | "luma-video" | "pika-video" => &obj["id"],
         _ => &obj["id"],
     };
     let id = raw.as_str().filter(|s| safe_id(s)).ok_or_else(unexpected)?;
@@ -420,10 +424,19 @@ pub(super) fn parse(
     }
     match engine {
         "openai-image" | "relay-image" | "deep-image" | "meta-image" | "grok-image"
-        | "surplus-image" | "openrouter-image" | "ideogram" | "novel-image" | "novel-tool"
-        | "venice-image" | "venice-edit" | "venice-upscale" | "gemini-image" | "vertex-imagen" => {
+        | "surplus-image" | "openrouter-image" | "ideogram" | "ideogram-v2"
+        | "pollinations-image" | "novel-image" | "novel-tool" | "venice-image" | "venice-edit"
+        | "venice-upscale" | "gemini-image" | "vertex-imagen" | "vertex-imagen-edit" => {
             Ok(Outcome::Complete(image_response(row, &obj)?))
         }
+        "minimax-image"
+        | "minimax-speech"
+        | "deep-bria-image"
+        | "deep-music"
+        | "eleven-voice-design"
+        | "openrouter-audio" => Ok(Outcome::Complete(super::legacy_ext::parse_sync(
+            engine, kind, &obj,
+        )?)),
         "gemini-speech" | "gemini-music" | "openai-audio" | "qwen-speech" => {
             Ok(Outcome::Complete(super::audio_ext::parse_audio(row, &obj)?))
         }

@@ -492,20 +492,66 @@ impl Store {
         }
         Ok(matched)
     }
-    /// Reads all stored request receipts (bounded to 5000 most recent) for local cost summaries.
-    pub fn list_receipts_for_usage(&self) -> Result<Vec<Value>> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT receipt FROM requests ORDER BY rowid DESC LIMIT 5000")
-            .map_err(|_| NumeraError::storage())?;
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|_| NumeraError::storage())?;
+    /// Reads a bounded page of stored request receipts ordered newest-first.
+    pub fn list_receipts_for_usage_page(
+        &self,
+        after_rowid: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<(i64, Value)>> {
+        let cap = i64::try_from(limit.clamp(1, 1024)).unwrap_or(512);
         let mut out = Vec::new();
-        for row in rows {
-            let text = row.map_err(|_| NumeraError::storage())?;
-            if let Ok(receipt) = Value::parse_with_limit(&text, 128 * 1024 * 1024) {
+        if let Some(cursor) = after_rowid {
+            let mut stmt = self
+                .db
+                .prepare("SELECT rowid, receipt FROM requests WHERE rowid < ?1 ORDER BY rowid DESC LIMIT ?2")
+                .map_err(|_| NumeraError::storage())?;
+            let rows = stmt
+                .query_map(params![cursor, cap], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|_| NumeraError::storage())?;
+            for row in rows {
+                let (rid, text) = row.map_err(|_| NumeraError::storage())?;
+                if let Ok(receipt) = Value::parse_with_limit(&text, 128 * 1024 * 1024) {
+                    out.push((rid, receipt));
+                }
+            }
+        } else {
+            let mut stmt = self
+                .db
+                .prepare("SELECT rowid, receipt FROM requests ORDER BY rowid DESC LIMIT ?1")
+                .map_err(|_| NumeraError::storage())?;
+            let rows = stmt
+                .query_map(params![cap], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|_| NumeraError::storage())?;
+            for row in rows {
+                let (rid, text) = row.map_err(|_| NumeraError::storage())?;
+                if let Ok(receipt) = Value::parse_with_limit(&text, 128 * 1024 * 1024) {
+                    out.push((rid, receipt));
+                }
+            }
+        }
+        Ok(out)
+    }
+    /// Reads all stored request receipts in bounded pages so usage summaries never silently truncate at 5,000 rows.
+    pub fn list_receipts_for_usage(&self) -> Result<Vec<Value>> {
+        const PAGE: usize = 512;
+        let mut cursor = None;
+        let mut out = Vec::new();
+        loop {
+            let page = self.list_receipts_for_usage_page(cursor, PAGE)?;
+            let count = page.len();
+            if count == 0 {
+                break;
+            }
+            for (rid, receipt) in page {
+                cursor = Some(rid);
                 out.push(receipt);
+            }
+            if count < PAGE {
+                break;
             }
         }
         Ok(out)

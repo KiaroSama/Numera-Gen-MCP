@@ -12,7 +12,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v2.9.1](https://img.shields.io/badge/release-v2.9.1-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.1)
+[![Release v3.0.0](https://img.shields.io/badge/release-v3.0.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.0.0)
 [![Rust 1.101.0](https://img.shields.io/badge/rust-1.101.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -33,12 +33,12 @@ MCP server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` 
 explicitly selected image, video, audio, and 3D providers without replacing your host chat model,
 retrying paid requests, uploading hidden files, or falling back to a different model.
 
-## What changed in 2.9.1
+## What changed in 3.0.0
 
-- **Embedded Next.js 16 + TypeScript Studio:** replaced the legacy server-rendered templates with a static-exported Next.js 16 / React 19 / Tailwind CSS v4 / Three.js app (`native/studio/web/`), linted with Oxlint (`@cloudflare/oxlint-config`) and formatted with Oxfmt. All scripts are externalized with `defer` into deterministic `native/studio/web_bundle.zip` (`438 KB`) inside the signed binary under strict CSP (`script-src 'self'`).
-- **Live generation previews across four modalities:** added task-local `PreviewHub` (`native/services/preview_events.rs`) serving bounded, sanitized SSE/polling events (`GET /api/jobs/<id>/events`) and magic-byte-checked ephemeral frames (`GET /api/previews/<uuid>`), wired into `fal`/Replicate polling, ComfyUI status, and OpenAI SSE partial images. Includes a WebGL Three.js GLB viewer, user-initiated Web Audio `AnalyserNode` waveform, and a `1,669`-route preview coverage manifest (`GET /api/preview-coverage`).
-- **Create, batch, lightbox, and Flow upgrades:** added an in-Create single-click send modal (no approval checkbox), batch mode (up to 20 prompts), modality-specific modes with bounded reference/mask uploads and multi-speaker TTS rows, provider icons in Create and Connections comboboxes, unclipped `"Provider default"` selects, fixed lightbox zoom/pan, and a fast cached `gflow-cli` release check with allowlisted browser sign-in.
-- **Rust 1.101.0, merged PRs #46–#54, and brand polish:** bumped toolchain to Rust `1.101.0`, updated `rmcp 3.17.1`, `reqwest 0.13.6`, `tokio 1.55.1`, `hyper-util 0.1.23`, `thiserror 2.0.27`, and `tower-http 0.7.1`, removed unused `multer`, moved `maud` to `[dev-dependencies]`, tight-cropped the circular logo (`width="280"`), fixed `api_handoff` profile mapping and `api_library_delete` disk removal, and cached static provider metadata via `OnceLock`.
+- **Unified Studio (`#55`–`#60`):** durable admission & `PreviewHub` SSE/polling with OpenAI streaming and ComfyUI WebSocket support, atomic batch validation, full Library pagination, ledger-based Usage date-range totals & CSV export (no 5,000-receipt truncation), and keyboard-accessible model search.
+- **Restored `v2.9.0` visual design:** OmniRoute Blue & Purple dark/light palette, larger readable typography (`15px` body, `16px` prompt, `26px` headings), hand cursor on clickable controls, `220ms` directional dark↔light theme sweep, and GPU-composited Lightbox mouse-wheel zoom & drag pan.
+- **Official provider contracts:** restored all 14 legacy routes, migrated Pollinations to `gen.pollinations.ai`, and wired 75 verified official REST routes across Luma, MiniMax, Topaz Labs, Vidu, Pika (`api.dev.pika.art`), Alibaba DashScope/Qwen, DeepInfra (`Bria/*`, `ACE-Step`), ElevenLabs Voice Design, Ideogram v2, Vertex Imagen Edit, and OpenRouter Audio.
+- **Faster backend & frontend:** cached rewritten static assets + ETags in memory, added client GET dedup/TTL caching with mutation invalidation, and hardened WebGL context-loss recovery with CPU fallback.
 
 Full release history lives in [CHANGELOG.md](CHANGELOG.md).
 
@@ -94,7 +94,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v2.9.1):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.0.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ requires a local Bearer token. See [docs/HTTP.md](docs/HTTP.md).
 
 ## MCP tools
 
-Version `2.9.1` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
+Version `3.0.0` exposes **20 tools** shared identically across Studio, CLI (`Numera-Gen call TOOL`),
 and MCP (`bridge`/`http`):
 
 - **Catalog & routing:** `router_catalog`, `plan_generation`, `configure_connection`, `check_route`,

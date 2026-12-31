@@ -1,6 +1,6 @@
 # Provider Profiles and Limits
 
-Numera Gen `2.9.1` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.0.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
 per-route breakdown (`850` API, `788` discovery-only `needs_contract`, `19` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).

@@ -92,21 +92,71 @@ function parseJson<T>(text: string): T {
   return val as T;
 }
 
+const readCache = new Map<string, { at: number; text: string }>();
+const inflightReads = new Map<string, Promise<string>>();
+const READ_TTL_MS = 5000;
+
+function isCacheableRead(relPath: string): boolean {
+  const path = relPath.split("?")[0] ?? "";
+  return (
+    path === "api/providers" ||
+    path === "api/models" ||
+    path === "api/preview-coverage" ||
+    path.startsWith("api/providers/")
+  );
+}
+
+/** Clear cached read responses immediately after any Studio mutation. */
+export function invalidateApiCache(): void {
+  readCache.clear();
+}
+
 export async function apiGet<T>(relPath: string, signal?: AbortSignal): Promise<T> {
-  const resp = await fetch(apiUrl(relPath), {
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-    headers: { Accept: "application/json" },
-  });
-  const text = await resp.text();
-  if (!resp.ok) {
-    throw new Error(parseErrorMessage(text, resp.status));
+  const cacheable = !signal && isCacheableRead(relPath);
+  const now = Date.now();
+  if (cacheable) {
+    const hit = readCache.get(relPath);
+    if (hit && now - hit.at < READ_TTL_MS) {
+      return parseJson<T>(hit.text);
+    }
+    const existing = inflightReads.get(relPath);
+    if (existing) {
+      return parseJson<T>(await existing);
+    }
   }
-  return parseJson<T>(text);
+  const run = (async () => {
+    const resp = await fetch(apiUrl(relPath), {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+      headers: { Accept: "application/json" },
+    });
+    const text = await resp.text();
+    if (!resp.ok) {
+      throw new Error(parseErrorMessage(text, resp.status));
+    }
+    if (cacheable) {
+      if (readCache.size >= 64) {
+        readCache.clear();
+      }
+      readCache.set(relPath, { at: Date.now(), text });
+    }
+    return text;
+  })();
+  if (cacheable) {
+    inflightReads.set(relPath, run);
+  }
+  try {
+    return parseJson<T>(await run);
+  } finally {
+    if (cacheable) {
+      inflightReads.delete(relPath);
+    }
+  }
 }
 
 export async function apiPost<T>(relPath: string, body: unknown): Promise<T> {
+  invalidateApiCache();
   const encoded = JSON.stringify(body);
   if (new TextEncoder().encode(encoded).length > 4 * 1024 * 1024) {
     throw new Error(
@@ -131,6 +181,7 @@ export async function apiPost<T>(relPath: string, body: unknown): Promise<T> {
 }
 
 export async function apiDelete<T>(relPath: string): Promise<T> {
+  invalidateApiCache();
   const resp = await fetch(apiUrl(relPath), {
     method: "DELETE",
     credentials: "same-origin",

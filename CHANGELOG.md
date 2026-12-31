@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.0 — 2026-12-31
+
+- **Merged PRs `#55`–`#60` into `main`:** combined durable live preview lifecycle (`#55`), Create plan validation & atomic batch ticket checks (`#56`, `#60`), ledger-based Usage date-range totals & CSV export (`#57`), model pagination, keyboard combobox & responsive layout (`#58`), and full Library pagination with receipt metadata (`#59`).
+- **Restored `v2.9.0` visual identity & controls:** OmniRoute Blue & Purple dark/light palette, readable font scale (`15px` body, `16px` prompt, `26px` h1), explicit `cursor: pointer` on every clickable control, `220ms` directional `startViewTransition` dark↔light theme sweep, and GPU-composited Lightbox mouse-wheel zoom & pointer drag pan.
+- **Official REST contracts (+75 promoted routes):** recovered all 14 legacy routes, migrated Pollinations to `gen.pollinations.ai`, and wired documented contracts for Luma, MiniMax, Topaz Labs, Vidu, Pika (`api.dev.pika.art`), Alibaba DashScope/Qwen, DeepInfra (`Bria/*`, `ACE-Step`), ElevenLabs Voice Design, Ideogram v2, Vertex Imagen Edit, and OpenRouter Audio with offline tests (`native/router/wire/legacy_ext.rs`).
+- **Performance & completeness:** lifted the silent 5,000-receipt Usage cap (`list_receipts_for_usage_page` + >5,000-row test), cached rewritten `/__NUMERA_BASE__` assets per session prefix in `native/studio/web_assets.rs`, added 5s TTL + in-flight dedup client read cache in `api.ts`, and hardened WebGL2/1 context-loss recovery with CPU fallback.
+- **Security & quality:** replaced `UsageView` CSV anchor with Blob download, fixed `"1 model"` singularization, converted `tests/preview.test.mjs` to strict TypeScript `tests/preview.test.ts`, and synced all plugin manifests, skills, and docs to `3.0.0`.
+
 ## 2.9.1 — 2026-12-29
 
 ### Added

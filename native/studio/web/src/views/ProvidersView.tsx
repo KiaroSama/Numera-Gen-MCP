@@ -96,7 +96,8 @@ export function ProvidersView({ selectedId, onNavigate }: ProvidersViewProps) {
             <div>
               <h2 className="text-lg font-semibold">{p.name}</h2>
               <p className="text-xs text-[var(--fg-muted)]">
-                {p.category} · {detail.models.length} models
+                {p.category} · {detail.models.length}{" "}
+                {detail.models.length === 1 ? "model" : "models"}
               </p>
             </div>
           </div>
@@ -271,7 +272,9 @@ export function ProvidersView({ selectedId, onNavigate }: ProvidersViewProps) {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--fg-muted)]">
-              <span>{p.total_models} models</span>
+              <span>
+                {p.total_models} {p.total_models === 1 ? "model" : "models"}
+              </span>
               {p.max_tier && (
                 <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
                   Up to {p.max_tier}

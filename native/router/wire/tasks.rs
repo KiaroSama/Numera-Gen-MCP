@@ -139,6 +139,21 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
             format!("videos/{id}")
         }
         "meshy" | "tripo" | "runway" => format!("tasks/{id}"),
+        "luma-image" | "luma-video" => format!("generations/{id}"),
+        "minimax-video" => {
+            return s
+                .read(
+                    Method::GET,
+                    "query/video_generation",
+                    json!({"task_id": id}),
+                    Value::Null,
+                )
+                .await;
+        }
+        "topaz-image" => format!("status/{id}"),
+        "vidu-video" => format!("tasks/{id}/creations"),
+        "pika-video" => format!("media/jobs/{id}"),
+        "qwen-image" | "qwen-video" => format!("tasks/{id}"),
         "replicate" => format!("predictions/{id}"),
         "civitai" => format!("consumer/workflows/{id}"),
         "uncensored-image" => format!("images/generation/jobs/{id}"),
@@ -153,12 +168,16 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
 fn status(response: &Value) -> Result<Option<Outcome>> {
     let status = response["status"]
         .as_str()
+        .or_else(|| response["state"].as_str())
+        .or_else(|| response["output"]["task_status"].as_str())
         .ok_or_else(unexpected)?
         .to_ascii_lowercase();
     match status.as_str() {
         "pending" | "submitted" | "waiting" | "running" | "starting" | "processing"
         | "in_progress" | "queued" | "created" | "preparing" | "executing" | "moderating"
-        | "pending_processing" | "pending_queued" => Ok(Some(Outcome::Pending(Value::Null))),
+        | "pending_processing" | "pending_queued" | "dreaming" | "queueing" => {
+            Ok(Some(Outcome::Pending(Value::Null)))
+        }
         "failed" | "failure" | "error" | "expired" | "timeout" | "banned" | "nsfw"
         | "content moderated" | "request moderated" | "content_moderated" | "rejected" => {
             Ok(Some(Outcome::Failed("failed")))
@@ -250,6 +269,43 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
             }
         }
         "higgsfield" | "grok-video" | "grok-edit" => return single(kind, &obj["video"]["url"]),
+        "luma-image" => return single(kind, &obj["assets"]["image"]),
+        "luma-video" => return single(kind, &obj["assets"]["video"]),
+        "minimax-video" => return single(kind, &obj["video_url"]),
+        "topaz-image" => {
+            return single(
+                kind,
+                obj["result"]
+                    .get("download_url")
+                    .unwrap_or(&obj["download_url"]),
+            );
+        }
+        "vidu-video" => {
+            for item in values(&obj["creations"])? {
+                items.push(artifact(
+                    kind,
+                    item["url"].as_str().ok_or_else(unexpected)?,
+                )?);
+            }
+        }
+        "pika-video" => {
+            return single(
+                kind,
+                obj["output"]
+                    .get("url")
+                    .or_else(|| obj.get("video_url"))
+                    .unwrap_or(&obj["url"]),
+            );
+        }
+        "qwen-image" => {
+            for item in values(&obj["output"]["results"])? {
+                items.push(artifact(
+                    kind,
+                    item["url"].as_str().ok_or_else(unexpected)?,
+                )?);
+            }
+        }
+        "qwen-video" => return single(kind, &obj["output"]["video_url"]),
         "bfl-image" | "bfl-video" => return single(kind, &obj["result"]["sample"]),
         "meshy" => return single(kind, &obj["output"]["model_urls"]["glb"]),
         "tripo" => return single(kind, &obj["output"]["model_url"]),

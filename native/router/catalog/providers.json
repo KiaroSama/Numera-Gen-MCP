@@ -210,7 +210,7 @@
     "id": "pika",
     "name": "Pika",
     "docs": "https://docs.pika.art/",
-    "base": "https://api.pika.art/v1",
+    "base": "https://api.dev.pika.art/v1",
     "credential": "X-API-Key",
     "note": "Uses async video jobs with X-API-Key authentication."
   },
@@ -227,9 +227,9 @@
     "id": "pollinations",
     "name": "Pollinations",
     "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
-    "base": "https://image.pollinations.ai",
-    "credential": "none",
-    "note": "Keyless free tier available. Add a Bearer token if using an authenticated tier."
+    "base": "https://gen.pollinations.ai",
+    "credential": "bearer",
+    "note": "Official gen.pollinations.ai endpoint with Bearer token authentication (sk_...)."
   },
   {
     "id": "qwen",

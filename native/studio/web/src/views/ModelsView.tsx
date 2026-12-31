@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MODE_OPTIONS } from "@/components/CreateControls";
 import { Play } from "lucide-react";
 import { MODE_OPTIONS } from "@/components/CreateControls";
 import { ProviderIcon } from "@/components/ProviderIcon";
@@ -271,11 +270,7 @@ export function ModelsView({ connections, onNavigate }: ModelsViewProps) {
                       <button
                         type="button"
                         className="btn !px-2 !py-1 !text-[11px]"
-<<<<<<< HEAD
                         onClick={() => openModel(m)}
-=======
-                        onClick={() => handleUse(m)}
->>>>>>> origin/fix/studio-next-model-selection-and-layout-f73d067
                       >
                         Use
                       </button>

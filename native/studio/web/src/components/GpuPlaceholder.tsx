@@ -21,11 +21,30 @@ export function GpuPlaceholder({ kind }: { kind: "image" | "3d" }) {
         if (disposed) {
           return;
         }
-        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false });
+        const renderer = new THREE.WebGLRenderer({
+          alpha: true,
+          antialias: false,
+          powerPreference: "high-performance",
+        });
+        const canvas = renderer.domElement;
+        const onContextLost = (ev: Event) => {
+          ev.preventDefault();
+          cancelAnimationFrame(frame);
+          frame = 0;
+        };
+        const onContextRestored = () => {
+          if (!disposed) {
+            renderer.render(scene, camera);
+          }
+        };
+        canvas.addEventListener("webglcontextlost", onContextLost);
+        canvas.addEventListener("webglcontextrestored", onContextRestored);
         cleanups.push(() => {
+          canvas.removeEventListener("webglcontextlost", onContextLost);
+          canvas.removeEventListener("webglcontextrestored", onContextRestored);
           renderer.dispose();
           renderer.forceContextLoss();
-          renderer.domElement.remove();
+          canvas.remove();
         });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         container.append(renderer.domElement);

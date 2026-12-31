@@ -152,7 +152,16 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
 
                 let use_public = matches!(
                     model.engine.as_str(),
-                    "firefly-image" | "firefly-video" | "tripo" | "higgsfield"
+                    "firefly-image"
+                        | "firefly-video"
+                        | "tripo"
+                        | "higgsfield"
+                        | "luma-image"
+                        | "luma-video"
+                        | "minimax-video"
+                        | "vidu-video"
+                        | "pika-video"
+                        | "qwen-video"
                 );
                 if mode.starts_with("image-to-") {
                     let u = if use_public {

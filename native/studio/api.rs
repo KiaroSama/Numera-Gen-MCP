@@ -142,8 +142,8 @@ fn library_page(
 
 fn escape_usage_csv_cell(s: &str) -> String {
     // Quoting alone does not prevent spreadsheet formula execution.
-    let formula = s.trim_start().starts_with(['=', '+', '-', '@'])
-        || s.starts_with(['\t', '\r', '\n']);
+    let formula =
+        s.trim_start().starts_with(['=', '+', '-', '@']) || s.starts_with(['\t', '\r', '\n']);
     let escaped = s.replace('"', "\"\"");
     format!("\"{}{}\"", if formula { "'" } else { "" }, escaped)
 }
@@ -161,7 +161,8 @@ impl Studio {
             jobs.truncate(12);
             outputs.truncate(12);
             for row in jobs.iter_mut().chain(outputs.iter_mut()) {
-                row["icon"] = super::icons::icon_meta(row["provider"].as_str().unwrap_or("generic"));
+                row["icon"] =
+                    super::icons::icon_meta(row["provider"].as_str().unwrap_or("generic"));
             }
             let summary = usage::summarize_usage(&store, &snap.config.value)?;
             (jobs, outputs, summary)
@@ -209,7 +210,11 @@ impl Studio {
             let store = locked(&self.app.store)?;
             library_page(
                 |start, size| {
-                    store.list_outputs_enriched(start, size)?.into_iter().map(|v| typed(&v)).collect()
+                    store
+                        .list_outputs_enriched(start, size)?
+                        .into_iter()
+                        .map(|v| typed(&v))
+                        .collect()
                 },
                 filter_kind.as_deref(),
                 &search,
@@ -259,8 +264,11 @@ impl Studio {
                 }
             }
             if record.get("icon_url").is_none() {
-                record["icon_url"] = json!(receipt.value["icon_url"].as_str()
-                    .or_else(|| receipt.value["iconUrl"].as_str()));
+                record["icon_url"] = json!(
+                    receipt.value["icon_url"]
+                        .as_str()
+                        .or_else(|| receipt.value["iconUrl"].as_str())
+                );
             }
         }
         if let Some(prov) = record["provider"].as_str().map(str::to_owned) {
@@ -294,7 +302,7 @@ impl Studio {
         let mut out = serde_json::to_value(&summary).map_err(|_| NumeraError::runtime())?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("total_cost_usd".to_owned(), json!(summary.period_cost_usd));
-            obj.insert("history_limit".to_owned(), json!(5000));
+            obj.insert("history_complete".to_owned(), json!(true));
             obj.insert("balances".to_owned(), json!(balances));
         }
         Ok(out)
@@ -514,7 +522,10 @@ mod tests {
         let empty = BTreeMap::new();
         assert!(usage_filter(&empty).unwrap().from_date.is_none());
         let mut params = BTreeMap::from([("from".into(), "2026-12-25".into())]);
-        assert_eq!(usage_filter(&params).unwrap().from_date.as_deref(), Some("2026-12-25"));
+        assert_eq!(
+            usage_filter(&params).unwrap().from_date.as_deref(),
+            Some("2026-12-25")
+        );
         params.insert("to".into(), "2026-12-20".into());
         assert!(usage_filter(&params).is_err());
         params.insert("to".into(), "2026-13-40".into());

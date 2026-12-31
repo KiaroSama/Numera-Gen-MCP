@@ -216,7 +216,10 @@ fn summarize_filtered_inner(
             crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
         };
 
-        let (cost_opt, source) = if let Some(stored) = r["cost_usd"].as_f64().filter(|v| v.is_finite() && *v >= 0.0) {
+        let (cost_opt, source) = if let Some(stored) = r["cost_usd"]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+        {
             (
                 Some(stored),
                 r["cost_source"].as_str().unwrap_or("stored").to_owned(),

@@ -1,6 +1,6 @@
 {
   "name": "numera-studio-web",
-  "version": "2.9.1",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "lint": "oxlint",
     "fmt": "oxfmt --write src scripts tests next.config.ts postcss.config.mjs oxlint.config.ts playwright.config.ts playwright.native.config.ts",
     "fmt:check": "oxfmt --check src scripts tests next.config.ts postcss.config.mjs oxlint.config.ts playwright.config.ts playwright.native.config.ts",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test scripts/modelSelection.test.ts tests/preview.test.ts",
     "build:export": "next build",
     "test:e2e": "playwright test --config playwright.config.ts",
     "test:e2e:native": "playwright test --config playwright.native.config.ts",

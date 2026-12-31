@@ -12,7 +12,7 @@ shared validation, receipt, and routing core:
 
 Launchers (`Install-NumeraGenCommand.ps1`, `Run.ps1`, and `run.sh`, default Studio port `22500`)
 and the Cloudflare Workers proxy relay (`native/router/cloudflare_relay.rs`) ship alongside the
-core binary. Release `2.9.1` replaces the legacy SSR templates with an embedded Next.js 16 +
+core binary. Release `3.0.0` replaces the legacy SSR templates with an embedded Next.js 16 +
 TypeScript static export (`web_bundle.zip`), adds task-local `PreviewHub` SSE/polling live previews,
 retains `native/router/brand.rs`, embedded variable WOFF2 fonts with notices under
 `docs/licenses/fonts/`, the `51`-asset `native/studio/provider_icons/manifest.json`

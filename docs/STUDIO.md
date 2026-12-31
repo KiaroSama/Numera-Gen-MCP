@@ -42,7 +42,7 @@ system browser window.
   logs, receipts, and tool responses.
 - Downloads verify SHA-256 against the saved job receipt before serving bytes.
 
-## `2.9.1` Next.js workspace and live generation previews
+## `3.0.0` Next.js workspace and live generation previews
 
 The follow-up in [PR #55](https://github.com/KiaroSama/Numera-Gen-MCP/pull/55) keeps this workspace and
 adds receipt-based recovery after navigation, all partial/final output slots, per-output MIME routing,
@@ -60,7 +60,7 @@ preview contract. See [the implementation and verification record](STUDIO-PREVIE
 - **Embedded Next.js 16 + TypeScript UI:** runs straight out of `web_bundle.zip` inside the signed
   Rust binary with zero Node.js runtime dependency, `ETag` + `304 Not Modified` caching on
   `_next/static/` chunks, Dark/Light theme cookies, collapsible sidebar rail, and a pinned
-  bottom-left `Numera Gen` / `v2.9.1` footer in the expanded sidebar. Pin frequently used pages
+  bottom-left `Numera Gen` / `v3.0.0` footer in the expanded sidebar. Pin frequently used pages
   above the navigation groups. The compact preference and pins use local storage when available.
   Mobile and desktop keep independent filters and closed groups during a session. Escape closes
   the mobile menu and returns focus to its button.
