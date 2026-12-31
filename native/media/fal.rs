@@ -313,7 +313,7 @@ fn collect(
         return Err(invalid("Fal returned too many media artifacts."));
     }
     for item in values {
-        let url = item["url"].as_str().filter(|s| {
+        let url = item.as_str().or_else(|| item["url"].as_str()).filter(|s| {
             !s.is_empty() && s.len() <= 32 * 1024 * 1024 && !s.contains(['\0', '\r', '\n'])
         });
         let mime = item

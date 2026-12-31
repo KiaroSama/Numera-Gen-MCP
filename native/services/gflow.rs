@@ -393,7 +393,7 @@ const IMAGE_ASPECTS: &[&str] = &[
 const VIDEO_ASPECTS: &[&str] = &["9:16", "16:9"];
 const MAX_PIPE_BYTES: u64 = 1024 * 1024;
 
-/// Map a catalog Flow model ID strictly to a real `gflow-cli 0.124.0` alias.
+/// Map a catalog Flow model ID strictly to a real `gflow-cli 0.125.0` alias.
 pub fn validate_request_args(
     model_id: &str,
     mode: &str,
@@ -424,7 +424,7 @@ pub fn validate_request_args(
             _ => {
                 return Err(NumeraError::new(
                     "invalid_input",
-                    "This video model has no direct gflow-cli 0.124.0 alias.",
+                    "This video model has no direct gflow-cli 0.125.0 alias.",
                 ));
             }
         }
@@ -436,7 +436,7 @@ pub fn validate_request_args(
             _ => {
                 return Err(NumeraError::new(
                     "invalid_input",
-                    "This image model has no direct gflow-cli 0.124.0 alias.",
+                    "This image model has no direct gflow-cli 0.125.0 alias.",
                 ));
             }
         }

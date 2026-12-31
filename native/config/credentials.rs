@@ -56,6 +56,14 @@ impl PinnedConnection {
     pub fn proxy_auth(&self) -> Option<&str> {
         self.proxy_auth.as_deref()
     }
+    #[cfg(test)]
+    pub fn from_test(value: Value, headers: HashMap<String, String>) -> Self {
+        Self {
+            value,
+            headers,
+            proxy_auth: None,
+        }
+    }
 }
 
 pub async fn snapshot_credentials(

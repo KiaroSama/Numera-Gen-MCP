@@ -142,9 +142,12 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
                 || is_3d
                 || matches!(mode, "audio-to-video" | "image-to-audio")
         }
-        "kling" | "veo" | "grok-video" | "venice-video" | "relay-video" | "surplus-video"
-        | "runway" | "firefly-video" => {
+        "kling" | "veo" | "grok-video" | "relay-video" | "surplus-video" | "runway"
+        | "firefly-video" => {
             matches!(mode, "text-to-video" | "image-to-video")
+        }
+        "venice-video" => {
+            matches!(mode, "text-to-video" | "image-to-video" | "video-to-video")
         }
         "higgsfield" | "meta-video" | "bfl-video" | "openrouter-video" => matches!(
             mode,
@@ -164,6 +167,12 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "comfy" | "cookie" => true,
         eng if super::wire::legacy_ext::handles(eng) => {
             super::wire::legacy_ext::supports_mode(eng, mode)
+        }
+        eng if super::wire::contracts_ext::handles(eng) => {
+            super::wire::contracts_ext::supports_mode(eng, mode)
+        }
+        eng if super::wire::realtime_ws::handles(eng) => {
+            super::wire::realtime_ws::supports_mode(eng, mode)
         }
         _ => false,
     }

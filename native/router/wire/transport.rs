@@ -123,6 +123,9 @@ pub async fn submit(
     max: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
+    if super::realtime_ws::handles(&input.model.engine) {
+        return super::realtime_ws::submit(input.model, pinned, &operation, max, cancel).await;
+    }
     let session = Session {
         model: input.model,
         pinned,

@@ -12,7 +12,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://kiarosama.github.io/Numera-Gen-MCP/badges/coverage.json&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/ci.yml)
 [![Gitleaks](https://img.shields.io/github/actions/workflow/status/KiaroSama/Numera-Gen-MCP/gitleaks.yml?branch=main&label=Gitleaks&style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/actions/workflows/gitleaks.yml)
 [![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-16a34a?style=flat-square)](LICENSE)
-[![Release v3.0.0](https://img.shields.io/badge/release-v3.0.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.0.0)
+[![Release v3.1.0](https://img.shields.io/badge/release-v3.1.0-ea580c?style=flat-square)](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.1.0)
 [![Rust 1.101.0](https://img.shields.io/badge/rust-1.101.0-8b5cf6?style=flat-square)](rust-toolchain.toml)
 [![Platform Windows and Linux x64 and ARM64](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%C2%B7%20x64%20%7C%20ARM64-0891b2?style=flat-square)](.github/workflows/ci.yml)
 [![Single binary Numera-Gen](https://img.shields.io/badge/binary-Numera--Gen-dc2626?style=flat-square)](#installation-and-setup)
@@ -20,8 +20,8 @@
 [![Repo size](https://img.shields.io/github/repo-size/KiaroSama/Numera-Gen-MCP?style=flat-square&color=ca8a04)](.)
 [![Built with rmcp 3.17.1](https://img.shields.io/badge/built%20with-rmcp%203.17.1-be185d?style=flat-square)](Cargo.toml)
 [![Media formats: PNG, JPEG, WebP and GIF images, MP4 video, WAV audio and GLB 3D](https://img.shields.io/badge/media%20formats-PNG%20JPEG%20WebP%20GIF%20%C2%B7%20MP4%20%C2%B7%20WAV%20%C2%B7%20GLB-65a30d?style=flat-square)](#media-formats-and-modes)
-[![Image and video modes: text to image, image to image edit and mask, text to video, image to video, video to video and video to audio](https://img.shields.io/badge/image%20%26%20video%20modes-text%E2%86%92image%20%C2%B7%20image%E2%86%92image%20%28edit%2C%20mask%29%20%C2%B7%20text%E2%86%92video%20%C2%B7%20image%E2%86%92video%20%C2%B7%20video%E2%86%92video%20%C2%B7%20video%E2%86%92audio-3068b7?style=flat-square)](#media-formats-and-modes)
-[![Audio and 3D modes: text to audio, audio to audio, video to audio, text to 3D, image to 3D and 3D to 3D](https://img.shields.io/badge/audio%20%26%203D%20modes-text%E2%86%92audio%20%C2%B7%20audio%E2%86%92audio%20%C2%B7%20video%E2%86%92audio%20%C2%B7%20text%E2%86%923D%20%C2%B7%20image%E2%86%923D%20%C2%B7%203D%E2%86%923D-475569?style=flat-square)](#media-formats-and-modes)
+[![Modes: image, video, audio and 3D](https://img.shields.io/badge/modes-image%20%C2%B7%20video%20%C2%B7%20audio%20%C2%B7%203D-3068b7?style=flat-square)](#media-formats-and-modes)
+[![gflow-cli v0.125.0](https://img.shields.io/badge/gflow--cli-v0.125.0-475569?style=flat-square)](integrations/gflow-cli)
 [![45 providers and 20 MCP tools](https://img.shields.io/badge/catalog-45%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
@@ -32,6 +32,12 @@ MCP server shipped as a single signed binary per platform (`bin/Numera-Gen.exe` 
 `bin/Numera-Gen` on Linux) with zero Node.js runtime dependency. It connects your MCP hosts to
 explicitly selected image, video, audio, and 3D providers without replacing your host chat model,
 retrying paid requests, uploading hidden files, or falling back to a different model.
+
+## What changed in 3.1.0
+
+- **681 newly wired provider routes (`api`: `925 → 1,606`, `needs_contract`: `713 → 22`):** added OpenAPI 3.1.0 queue contracts for 506 `fal.ai` endpoints (8 HTTP 404 endpoints reclassified offline), 89 Runway Dev REST routes (`image`, `video`, `upscale`, `video_to_hdr`, `audio`, `3d`), 32 Venice routes (31 `video-to-video` + `elevenlabs-voice-changer`), 8 Tripo v3 image routes, 7 Suno async music routes, 7 Replicate verified schemas, 6 MiniMax H3 routes, 6 DeepInfra `Bria/video_*` routes, 2 Qwen HappyWan routes, Google `gemini-omni-1.2-flash` Interactions API video, Meta `muse-image-1.0`, and 16 Realtime WebSocket audio routes (`openai-realtime`, `gemini-live`, `qwen-realtime`).
+- **Updated `gflow-cli` submodule to `v0.125.0`:** added the `gflow-cli v0.125.0` README badge (keeping 16 total badges) and reclassified retired `flow/veo-3.1-quality` and `flow/imagen-4` routes offline.
+- **Studio UI polish:** defined missing `--bg-elev` and `--shadow` CSS tokens (opaque Create Connection combobox popover in dark and light themes), switched Lightbox mouse-wheel zoom to a non-passive listener (zero console warnings), and added `Escape` plus backdrop close behavior to the Library detail modal.
 
 ## What changed in 3.0.0
 
@@ -94,7 +100,7 @@ security controls and workspace tabs.
 ## Installation and setup
 
 Download the matching signed archive and `.sha256` sidecar from
-[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.0.0):
+[Releases](https://github.com/KiaroSama/Numera-Gen-MCP/releases/tag/v3.1.0):
 
 | Platform | Architecture | Binary |
 | --- | --- | --- |

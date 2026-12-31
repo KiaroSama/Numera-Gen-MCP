@@ -16,9 +16,10 @@ use tokio_util::sync::CancellationToken;
 
 pub fn minimum_poll_ms(engine: &str, attempt: u32) -> u64 {
     match engine {
-        "pixai-image" | "pixai-video" | "runway" => 5_000,
+        "pixai-image" | "pixai-video" | "runway" | "runway-image" | "runway-video"
+        | "runway-upscale" | "runway-audio" | "runway-3d" => 5_000,
         "civitai" => [2_000, 5_000, 10_000, 15_000, 30_000][(attempt as usize).min(4)],
-        "meshy" | "tripo" | "veo" => 5_000,
+        "meshy" | "tripo" | "tripo-image" | "veo" | "suno-music" => 5_000,
         "higgsfield" => 2_000,
         _ => 2_000,
     }
@@ -77,11 +78,11 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 .await;
         }
         "higgsfield" => format!("requests/{id}/status"),
-        "venice-video" | "venice-music" => {
-            let kind = if engine == "venice-music" {
-                "audio"
-            } else {
-                "video"
+        "venice-video" | "venice-music" | "venice-voice-changer" => {
+            let kind = match engine {
+                "venice-music" => "audio",
+                "venice-voice-changer" => "audio/voice-changer",
+                _ => "video",
             };
             return s
                 .read(
@@ -138,7 +139,20 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
         "meta-video" | "relay-video" | "openrouter-video" | "grok-edit" | "grok-video" => {
             format!("videos/{id}")
         }
-        "meshy" | "tripo" | "runway" => format!("tasks/{id}"),
+        "meshy" | "tripo" | "tripo-image" | "runway" | "runway-image" | "runway-video"
+        | "runway-upscale" | "runway-audio" | "runway-3d" => format!("tasks/{id}"),
+        "suno-music" => {
+            return s
+                .read(
+                    Method::GET,
+                    "generate/record-info",
+                    json!({"taskId": id}),
+                    Value::Null,
+                )
+                .await;
+        }
+        "deep-bria-video" => format!("status/{id}"),
+        "gemini-interactions-video" => format!("interactions/{id}"),
         "luma-image" | "luma-video" => format!("generations/{id}"),
         "minimax-video" => {
             return s
@@ -201,8 +215,8 @@ fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> 
         "firefly-video" | "firefly-image" => "jobId",
         "uncensored-image" => "job_id",
         "tripo" => "task_id",
-        "higgsfield" | "grok-video" | "grok-edit" => "request_id",
-        "venice-video" | "venice-music" => "queue_id",
+        "higgsfield" | "grok-video" | "grok-edit" | "deep-bria-video" => "request_id",
+        "venice-video" | "venice-music" | "venice-voice-changer" => "queue_id",
         _ => "id",
     };
     if item.get(key).is_some_and(|v| v != id) || item["is_fallback"] == true {
@@ -311,12 +325,21 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
         "tripo" => return single(kind, &obj["output"]["model_url"]),
         "uncensored-image" => return single(kind, &obj["image_url"]),
         "venice-video" => return single(kind, &handle["detail"]["download"]),
+        "venice-voice-changer" => {
+            return single(
+                kind,
+                obj.get("audio_url")
+                    .unwrap_or(&handle["detail"]["download"]),
+            );
+        }
+        "deep-bria-video" => return single(kind, &obj["video_url"]),
         "pixai-image" | "pixai-video" => {
             for item in values(&obj["outputs"]["mediaUrls"])? {
                 items.push(artifact(kind, item.as_str().ok_or_else(unexpected)?)?);
             }
         }
-        "replicate" | "runway" => {
+        "replicate" | "runway" | "runway-image" | "runway-video" | "runway-upscale"
+        | "runway-audio" | "runway-3d" => {
             if obj["output"].is_string() {
                 return single(kind, &obj["output"]);
             }
@@ -374,12 +397,17 @@ pub async fn poll(
     if response.status == 202 && response.bytes.is_empty() {
         return Ok(Outcome::Pending(Value::Null));
     }
-    if matches!(row.engine.as_str(), "venice-video" | "venice-music")
-        && let Ok(file) = bytes(output(row)?, &response.bytes)
+    if matches!(
+        row.engine.as_str(),
+        "venice-video" | "venice-music" | "venice-voice-changer"
+    ) && let Ok(file) = bytes(output(row)?, &response.bytes)
     {
         return Ok(Outcome::Complete(vec![file]));
     }
     let data = json_body(&response)?;
+    if let Some(outcome) = super::contracts_ext::parse_poll(row, &data)? {
+        return Ok(outcome);
+    }
     if row.engine == "veo" {
         if data["name"]
             .as_str()
@@ -431,7 +459,8 @@ pub async fn cancel(
     };
     let id = identifier(row, handle)?;
     let (method, path) = match row.engine.as_str() {
-        "runway" => (Method::DELETE, format!("tasks/{id}")),
+        "runway" | "runway-image" | "runway-video" | "runway-upscale" | "runway-audio"
+        | "runway-3d" => (Method::DELETE, format!("tasks/{id}")),
         "replicate" => (Method::POST, format!("predictions/{id}/cancel")),
         _ => {
             return Ok(

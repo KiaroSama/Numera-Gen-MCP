@@ -1,6 +1,6 @@
 [package]
 name = "numera-gen-mcp"
-version = "3.0.0"
+version = "3.1.0"
 edition = "2024"
 rust-version = "1.101.0"
 license = "GPL-3.0-or-later"
@@ -40,7 +40,7 @@ rusqlite = { version = "=0.44.0", features = ["bundled"] }
 reqwest = { version = "=0.13.6", default-features = false, features = ["rustls", "json", "stream", "multipart", "gzip", "brotli", "deflate"] }
 tokio = { version = "=1.55.1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "io-std", "process", "fs", "signal"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
-tokio-tungstenite = { version = "=0.28.0", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "=0.28.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"] }
 percent-encoding = "=2.3.2"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }

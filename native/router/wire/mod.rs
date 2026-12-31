@@ -1,10 +1,12 @@
 //! Build a single provider operation. Bind all user inputs before a billable request.
 mod audio_ext;
+pub(super) mod contracts_ext;
 mod gemini_speech;
 mod image;
 pub(super) mod legacy_ext;
 mod media;
 mod novel;
+pub(super) mod realtime_ws;
 mod replicate;
 mod replies;
 mod tasks;
@@ -203,6 +205,8 @@ fn allowed(model: &Model) -> &'static str {
         "gflow" => "aspect_ratio resolution",
         "pollinations-image" => "width height seed response_format n",
         eng if legacy_ext::handles(eng) => legacy_ext::allowed_fields(eng),
+        eng if contracts_ext::handles(eng) => contracts_ext::allowed_fields(eng),
+        eng if realtime_ws::handles(eng) => realtime_ws::allowed_fields(eng),
         _ => "",
     }
 }
@@ -229,12 +233,14 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
             PromptRule::Forbidden
         };
     }
-    if m.engine == "venice-upscale" {
+    if m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
         return PromptRule::Forbidden;
     }
     if matches!(m.engine.as_str(), "kling-draft")
         || (matches!(m.engine.as_str(), "meshy" | "tripo")
             && m.modes.iter().any(|md| md == "image-to-3d"))
+        || contracts_ext::prompt_optional(m)
+        || (m.engine == "venice-video" && m.modes.iter().any(|md| md == "video-to-video"))
     {
         return PromptRule::Optional;
     }
@@ -304,6 +310,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
         "speakers" => value.is_array(),
         "duration" | "duration_seconds" => {
             int(1, 86_400)
+                || value.as_str() == Some("Auto")
                 || value.as_str().is_some_and(|s| {
                     s.strip_suffix('s')
                         .and_then(|v| v.parse::<u64>().ok())
@@ -490,6 +497,12 @@ impl Input<'_> {
         }
         if legacy_ext::handles(engine) {
             return legacy_ext::prepare(self);
+        }
+        if contracts_ext::handles(engine) {
+            return contracts_ext::prepare(self);
+        }
+        if realtime_ws::handles(engine) {
+            return realtime_ws::prepare(self);
         }
         let fields = allowed(self.model);
         let map = self

@@ -25,6 +25,19 @@ export function LibraryView() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!selected || lightbox) {
+      return;
+    }
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setSelected(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected, lightbox]);
+
+  useEffect(() => {
     let active = true;
     const qs = new URLSearchParams({ limit: "60", offset: String(offset) });
     if (kind !== "all") {
@@ -226,8 +239,12 @@ export function LibraryView() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           role="dialog"
           aria-modal="true"
+          onClick={() => setSelected(null)}
         >
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elev)] p-5 shadow-[var(--shadow)]">
+          <div
+            className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elev)] p-5 shadow-[var(--shadow)]"
+            onClick={(ev) => ev.stopPropagation()}
+          >
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ProviderIcon icon={selected.icon} providerId={selected.provider} size={22} />

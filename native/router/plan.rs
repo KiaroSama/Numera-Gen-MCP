@@ -324,6 +324,10 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
         && let Some(value) = params
             .get("duration")
             .or_else(|| params.get("duration_seconds"))
+        && !(value.as_str() == Some("Auto")
+            && limits["durations"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|item| item == "Auto")))
     {
         let number = value
             .as_u64()
@@ -408,7 +412,7 @@ pub fn validate(row: &Model, request: &Request, params: &Value) -> Result<()> {
         }
     }
     if masks > 1
-        || (masks > 0 && (l["mask"] != true || counts[0] < 2))
+        || (masks > 0 && row.engine != "deep-bria-video" && (l["mask"] != true || counts[0] < 2))
         || l["max_references"]
             .as_u64()
             .is_some_and(|max| request.references.len() as u64 > max)
@@ -431,13 +435,22 @@ pub fn validate(row: &Model, request: &Request, params: &Value) -> Result<()> {
     } else if !request.references.is_empty() {
         return Err(invalid("A text-only mode cannot use supplied references."));
     }
-    if let Some(prompt) = &request.prompt
-        && (prompt.trim().is_empty()
-            || prompt.contains('\0')
-            || l["max_prompt"]
-                .as_u64()
-                .is_some_and(|v| prompt.chars().count() as u64 > v))
-    {
+    let prompt_optional = matches!(
+        row.engine.as_str(),
+        "venice-voice-changer" | "deep-bria-video" | "runway-upscale"
+    ) || crate::router::wire::contracts_ext::prompt_optional(row)
+        || (row.engine == "venice-video" && request.mode == "video-to-video");
+    let prompt_ok = match &request.prompt {
+        None => true,
+        Some(prompt) => {
+            (!prompt.trim().is_empty() || prompt_optional)
+                && !prompt.contains('\0')
+                && !l["max_prompt"]
+                    .as_u64()
+                    .is_some_and(|v| prompt.chars().count() as u64 > v)
+        }
+    };
+    if !prompt_ok {
         return Err(invalid(
             "The prompt is empty or exceeds this route's length limit.",
         ));

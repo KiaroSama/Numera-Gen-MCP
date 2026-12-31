@@ -1,0 +1,234 @@
+use super::*;
+use crate::services::media_request::Request;
+use tokio::net::TcpListener;
+
+fn test_model(provider: &str, id: &str, engine: &str, mode: &str) -> Model {
+    Model {
+        provider: provider.into(),
+        id: id.into(),
+        name: id.into(),
+        modes: vec![mode.into()],
+        engine: engine.into(),
+        limits: json!({}),
+        note: None,
+    }
+}
+
+#[test]
+fn ws_helpers_and_prepare_validate_inputs() {
+    assert!(handles("openai-realtime"));
+    assert!(handles("gemini-live"));
+    assert!(handles("qwen-realtime"));
+    assert!(!handles("other"));
+    assert!(supports_mode("openai-realtime", "text-to-audio"));
+    assert!(supports_mode("gemini-live", "audio-to-audio"));
+    assert!(!supports_mode("qwen-realtime", "text-to-image"));
+    assert_eq!(allowed_fields("openai-realtime"), "voice instructions");
+    assert_eq!(allowed_fields("gemini-live"), "voice language_code");
+    assert_eq!(allowed_fields("other"), "");
+
+    assert_eq!(
+        ws_url(
+            "openai-realtime",
+            "https://api.openai.com/v1",
+            "gpt-realtime"
+        )
+        .unwrap(),
+        "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+    );
+    assert_eq!(
+        ws_url(
+            "qwen-realtime",
+            "https://ws.example.com/api/v1",
+            "qwen-audio-3.1-live"
+        )
+        .unwrap(),
+        "wss://ws.example.com/api-ws/v1/realtime?model=qwen-audio-3.1-live"
+    );
+    assert_eq!(
+        ws_url(
+            "gemini-live",
+            "http://127.0.0.1:9999/v1beta",
+            "gemini-live-1"
+        )
+        .unwrap(),
+        "ws://127.0.0.1:9999/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    );
+    assert!(ws_url("openai-realtime", "http://evil.example/v1", "m").is_err());
+    assert!(ws_url("openai-realtime", "not-a-url", "m").is_err());
+    assert!(ws_url("unknown", "https://api.example.com", "m").is_err());
+
+    let wav = build_wav_pcm16(&[0u8; 8], 24_000, 1);
+    assert_eq!(&wav[0..4], b"RIFF");
+    assert_eq!(&wav[8..12], b"WAVE");
+    assert_eq!(wav.len(), 52);
+
+    assert_eq!(
+        strip_data_uri("data:audio/mp3;base64,QQ=="),
+        ("audio/mp3", "QQ==")
+    );
+    assert_eq!(strip_data_uri("QQ=="), ("audio/pcm", "QQ=="));
+
+    let m = test_model("openai", "gpt-realtime", "openai-realtime", "text-to-audio");
+    let req = Request {
+        request_id: None,
+        connection: Some("c".into()),
+        model: Some(m.id.clone()),
+        mode: "text-to-audio".into(),
+        prompt: Some("Say hello".into()),
+        references: vec![],
+        parameters: json!({}),
+        wait: true,
+        output_subdirectory: None,
+        filename_prefix: None,
+    };
+    let params = json!({"voice":"alloy","instructions":"brief"});
+    let input = Input {
+        model: &m,
+        request: &req,
+        refs: &[],
+        parameters: &params,
+        connection: &crate::compat::value::json!({}),
+    };
+    let op = prepare(&input).unwrap();
+    assert_eq!(op.path, "realtime-ws:openai-realtime");
+    assert_eq!(op.data["voice"], "alloy");
+
+    // Empty prompt fails
+    let mut bad_req = req.clone();
+    bad_req.prompt = Some("   ".into());
+    let bad_input = Input {
+        request: &bad_req,
+        ..input
+    };
+    assert!(prepare(&bad_input).is_err());
+}
+
+#[tokio::test]
+async fn loopback_openai_and_gemini_realtime_roundtrip() {
+    // OpenAI / Qwen compatible loopback server
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        // consume session.update, item.create, response.create
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        let pcm_b64 = STANDARD.encode([1u8, 2, 3, 4, 5, 6]);
+        let delta = json!({"type":"response.audio.delta","delta":pcm_b64});
+        ws.send(Message::Text(delta.to_string().into()))
+            .await
+            .unwrap();
+        let done = json!({"type":"response.done"});
+        ws.send(Message::Text(done.to_string().into()))
+            .await
+            .unwrap();
+    });
+    let m = test_model("openai", "gpt-realtime", "openai-realtime", "text-to-audio");
+    let conn = PinnedConnection::from_test(
+        crate::compat::value::json!({
+            "provider": "openai",
+            "baseUrl": format!("http://127.0.0.1:{}/v1", addr.port()),
+        }),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer test-key".into())]),
+    );
+    let op = Operation::new(
+        "realtime-ws:openai-realtime",
+        json!({"prompt":"hi","voice":"alloy"}),
+    );
+    let outcome = submit(&m, &conn, &op, 1024 * 1024, &CancellationToken::new())
+        .await
+        .unwrap();
+    match outcome {
+        Outcome::Complete(arts) => assert!(arts[0].url.starts_with("data:audio/wav;base64,")),
+        _ => panic!("expected wav artifact"),
+    }
+    srv.await.unwrap();
+
+    // Gemini Live loopback server
+    let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let srv2 = tokio::spawn(async move {
+        let (stream, _) = listener2.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let _ = ws.next().await; // setup
+        ws.send(Message::Text(
+            json!({"setupComplete":{}}).to_string().into(),
+        ))
+        .await
+        .unwrap();
+        let _ = ws.next().await; // clientContent
+        let pcm_b64 = STANDARD.encode([9u8, 8, 7, 6]);
+        let chunk = json!({
+            "serverContent": {
+                "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": pcm_b64}}]},
+                "turnComplete": true
+            }
+        });
+        ws.send(Message::Text(chunk.to_string().into()))
+            .await
+            .unwrap();
+    });
+    let gm = test_model("google", "gemini-live-1", "gemini-live", "text-to-audio");
+    let gconn = PinnedConnection::from_test(
+        crate::compat::value::json!({
+            "provider": "google",
+            "baseUrl": format!("http://127.0.0.1:{}/v1beta", addr2.port()),
+        }),
+        std::collections::HashMap::from([("x-goog-api-key".into(), "test".into())]),
+    );
+    let gop = Operation::new(
+        "realtime-ws:gemini-live",
+        json!({"prompt":"hi","voice":"Aoede"}),
+    );
+    let gout = submit(&gm, &gconn, &gop, 1024 * 1024, &CancellationToken::new())
+        .await
+        .unwrap();
+    match gout {
+        Outcome::Complete(arts) => assert!(arts[0].url.starts_with("data:audio/wav;base64,")),
+        _ => panic!("expected gemini wav"),
+    }
+    srv2.await.unwrap();
+}
+
+#[tokio::test]
+async fn loopback_errors_empty_and_size_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        ws.send(Message::Text(
+            json!({"type":"error","error":{"message":"bad key"}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    });
+    let m = test_model("openai", "gpt-realtime", "openai-realtime", "text-to-audio");
+    let conn = PinnedConnection::from_test(
+        crate::compat::value::json!({
+            "provider": "openai",
+            "baseUrl": format!("http://127.0.0.1:{}/v1", addr.port()),
+        }),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer k".into())]),
+    );
+    let op = Operation::new("realtime-ws:openai-realtime", json!({"prompt":"hi"}));
+    let err = submit(&m, &conn, &op, 1024, &CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "provider_rejection");
+    srv.await.unwrap();
+
+    // Cancelled token
+    let token = CancellationToken::new();
+    token.cancel();
+    let err = submit(&m, &conn, &op, 1024, &token).await.unwrap_err();
+    assert_eq!(err.code, "cancelled");
+}

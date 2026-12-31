@@ -162,6 +162,13 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         | "vidu-video"
                         | "pika-video"
                         | "qwen-video"
+                        | "runway-image"
+                        | "runway-video"
+                        | "runway-upscale"
+                        | "runway-audio"
+                        | "runway-3d"
+                        | "venice-voice-changer"
+                        | "deep-bria-video"
                 );
                 if mode.starts_with("image-to-") {
                     let u = if use_public {
@@ -270,6 +277,38 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     });
                 }
 
+                if model.engine == "deep-bria-video" && model.id == "Bria/video_eraser" {
+                    let u = "https://example.invalid/mask.mp4";
+                    refs.push(make_ref(Kind::Video, "mask", u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Video,
+                        role: "mask".into(),
+                        path: None,
+                        output_id: None,
+                        url: Some(u.into()),
+                        data_url: None,
+                    });
+                }
+                if model.engine == "runway-video" && model.id == "act_two" {
+                    let u = "https://example.invalid/perf.mp4";
+                    refs.push(make_ref(Kind::Video, "video", u));
+                    req_refs.push(crate::services::media_request::Reference {
+                        kind: Kind::Video,
+                        role: "video".into(),
+                        path: None,
+                        output_id: None,
+                        url: Some(u.into()),
+                        data_url: None,
+                    });
+                    prompt = None;
+                }
+                if model.engine == "runway-audio" && model.id == "eleven_voice_dubbing" {
+                    params["targetLang"] = json!("es");
+                    prompt = None;
+                }
+                if super::contracts_ext::prompt_forbidden(model) {
+                    prompt = None;
+                }
                 if model.engine == "replicate" {
                     if super::prompt_rule(Some(model)) == super::PromptRule::Forbidden {
                         prompt = None;
@@ -307,8 +346,12 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         | "prunaai/p-video-avatar"
                         | "prunaai/p-video-2-pro-avatar"
                         | "lightricks/audio-to-video"
+                        | "veed/fabric-1.0"
                             if mode == "image-to-video" =>
                         {
+                            add(Kind::Audio, "audio", "https://example.invalid/sound.wav")
+                        }
+                        "sync/lipsync-2" | "sync/lipsync-2-pro" => {
                             add(Kind::Audio, "audio", "https://example.invalid/sound.wav")
                         }
                         "minimax/music-1.5" | "minimax/music-2.5" => {

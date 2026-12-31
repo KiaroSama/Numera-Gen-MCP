@@ -478,6 +478,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             for r in input.refs {
                 let key = match (r.kind, r.role.as_str()) {
                     (Kind::Image, "image" | "first_frame") => "image_url",
+                    (Kind::Video, "video" | "base") if input.request.mode == "video-to-video" => {
+                        "video_url"
+                    }
                     (Kind::Audio, "audio") if input.model.limits["audio_input"] == true => {
                         "audio_url"
                     }

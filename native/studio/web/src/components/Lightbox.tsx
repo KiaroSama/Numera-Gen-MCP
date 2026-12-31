@@ -17,6 +17,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   const resetFit = useCallback(() => {
     setZoom("fit");
@@ -33,6 +34,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
+        ev.stopPropagation();
         onClose();
       } else if (ev.key === "+" || ev.key === "=") {
         stepZoom(0.25);
@@ -46,14 +48,21 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, resetFit, stepZoom]);
 
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) {
+      return;
+    }
+    const handleWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      stepZoom(ev.deltaY < 0 ? 0.15 : -0.15);
+    };
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [stepZoom]);
+
   const numericZoom = zoom === "fit" ? 1 : zoom;
   const pctLabel = zoom === "fit" ? "Fit" : `${Math.round(zoom * 100)}%`;
-
-  const onWheel = (ev: React.WheelEvent<HTMLDivElement>) => {
-    ev.preventDefault();
-    const delta = ev.deltaY < 0 ? 0.15 : -0.15;
-    stepZoom(delta);
-  };
 
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     if (zoom === "fit") {
@@ -139,7 +148,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
       </div>
 
       <div
-        onWheel={onWheel}
+        ref={viewportRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

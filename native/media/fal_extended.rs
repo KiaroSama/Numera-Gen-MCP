@@ -10,6 +10,7 @@ use crate::{
     router::catalog::{self, Model},
 };
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn model(endpoint: &str) -> Option<&'static Model> {
     catalog::get()
@@ -19,8 +20,55 @@ pub(super) fn model(endpoint: &str) -> Option<&'static Model> {
         .filter(|row| row.engine == "fal-schema")
 }
 
+fn parse_kind(raw: &str) -> Option<Kind> {
+    match raw {
+        "image" => Some(Kind::Image),
+        "video" => Some(Kind::Video),
+        "audio" => Some(Kind::Audio),
+        "3d" => Some(Kind::Model3d),
+        _ => None,
+    }
+}
+
+pub(super) fn required_roles(endpoint: &str) -> Option<Vec<String>> {
+    let row = model(endpoint)?;
+    let bindings = row.limits["fal_contract"]["ref_bindings"].as_array()?;
+    Some(
+        bindings
+            .iter()
+            .filter(|b| b["required"] == true)
+            .filter_map(|b| b["role"].as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
 pub(super) fn spec(endpoint: &str) -> Option<Spec> {
     let row = model(endpoint)?;
+    if let Some(out) = row.limits["fal_contract"]["output"].as_object() {
+        let field = out.get("field")?.as_str()?;
+        let kind = parse_kind(out.get("kind")?.as_str()?)?;
+        let role = out
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or(kind.as_str());
+        let array = out.get("array").and_then(Value::as_bool).unwrap_or(false);
+        let prompt = !row.limits["fal_contract"]["prompt_field"].is_null();
+        return Some(Spec {
+            endpoint: row.id.as_str(),
+            modes: &[],
+            output: kind,
+            primary: PrimaryOutput {
+                field,
+                kind,
+                role,
+                array,
+            },
+            side_images: false,
+            role: None,
+            prompt,
+            parameters: &[],
+        });
+    }
     let (modes, output): (&'static [&'static str], _) = match row.modes.first()?.as_str() {
         "text-to-image" => (&["text-to-image"], Kind::Image),
         "image-to-image" => (&["image-to-image"], Kind::Image),
@@ -51,13 +99,13 @@ fn validate_field(key: &str, value: &Value, schema: &Value) -> bool {
     if schema.is_null() {
         return false;
     }
-    if key == "image_size"
+    if matches!(key, "image_size" | "video_size")
         && let Some(object) = value.as_object()
     {
         return object.len() == 2
             && ["width", "height"]
                 .iter()
-                .all(|k| value[*k].as_u64().is_some_and(|n| (1..=4096).contains(&n)));
+                .all(|k| value[*k].as_u64().is_some_and(|n| (1..=14142).contains(&n)));
     }
     if let Some(values) = schema["values"].as_array() {
         return values.contains(value);
@@ -68,6 +116,13 @@ fn validate_field(key: &str, value: &Value, schema: &Value) -> bool {
                 && !s.contains('\0')
                 && s.chars().count() <= schema["max_length"].as_u64().unwrap_or(32768) as usize
         }),
+        Some("string_array") => value.as_array().is_some_and(|arr| {
+            arr.len() <= 64
+                && arr.iter().all(|v| {
+                    v.as_str()
+                        .is_some_and(|s| s.len() <= 4096 && !s.contains('\0'))
+                })
+        }),
         Some("boolean") => value.is_boolean(),
         Some("integer" | "number") => value.as_f64().is_some_and(|n| {
             n.is_finite()
@@ -77,6 +132,116 @@ fn validate_field(key: &str, value: &Value, schema: &Value) -> bool {
         }),
         _ => false,
     }
+}
+
+fn validate_refs_openapi(
+    row: &Model,
+    bindings: &[Value],
+    prompt_field: Option<&str>,
+    prompt_required: bool,
+    prompt: Option<&str>,
+    refs: &[Reference],
+    body: &mut serde_json::Map<String, Value>,
+) -> Result<()> {
+    let _ = row;
+    if prompt_required && prompt.is_none_or(|p| p.trim().is_empty()) {
+        return Err(invalid("Supply a prompt."));
+    }
+    if let Some(text) = prompt {
+        let Some(field) = prompt_field else {
+            return Err(invalid("This operation does not accept a prompt."));
+        };
+        if text.trim().is_empty() || text.contains('\0') || text.chars().count() > 65536 {
+            return Err(invalid(
+                "Check the prompt for empty text, length and invalid characters.",
+            ));
+        }
+        body.insert(field.into(), json!(text));
+    }
+    if refs.len() > 32 {
+        return Err(invalid("Too many fal media references."));
+    }
+    let mut arrays: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut bound_fields: HashSet<&str> = HashSet::new();
+    for r in refs {
+        if r.url.is_empty() || r.url.len() > 32 * 1024 * 1024 || r.url.contains(['\r', '\n', '\0'])
+        {
+            return Err(invalid("Choose a valid media reference."));
+        }
+        let target = bindings
+            .iter()
+            .filter(|b| {
+                let Some(kind) = b["kind"].as_str().and_then(parse_kind) else {
+                    return false;
+                };
+                if kind != r.kind {
+                    return false;
+                }
+                let Some(role) = b["role"].as_str() else {
+                    return false;
+                };
+                let matches_role = role == r.role.as_str()
+                    || (r.kind == Kind::Image
+                        && matches!(r.role.as_str(), "image" | "base" | "reference")
+                        && matches!(role, "image" | "reference"))
+                    || (r.kind == Kind::Image
+                        && r.role == "image"
+                        && role == "first_frame"
+                        && !bound_fields.contains(b["field"].as_str().unwrap_or("")))
+                    || (r.kind == Kind::Video
+                        && matches!(r.role.as_str(), "video" | "base" | "reference")
+                        && role == "video")
+                    || (r.kind == Kind::Audio
+                        && matches!(r.role.as_str(), "audio" | "base" | "reference")
+                        && role == "audio");
+                if !matches_role {
+                    return false;
+                }
+                let field = b["field"].as_str().unwrap_or("");
+                if b["array"] == true {
+                    let max = b["max"].as_u64().unwrap_or(16) as usize;
+                    arrays.get(field).map_or(0, Vec::len) < max
+                } else {
+                    !bound_fields.contains(field)
+                }
+            })
+            .min_by_key(|b| {
+                let is_req = if b["required"] == true { 0u8 } else { 1u8 };
+                let field = b["field"].as_str().unwrap_or("");
+                let is_already_bound = if bound_fields.contains(field) {
+                    1u8
+                } else {
+                    0u8
+                };
+                (is_already_bound, is_req)
+            });
+        let Some(binding) = target else {
+            return Err(invalid(
+                "Check media reference kinds, roles and limits for this endpoint.",
+            ));
+        };
+        let field = binding["field"]
+            .as_str()
+            .ok_or_else(|| invalid("Invalid binding field."))?;
+        bound_fields.insert(field);
+        if binding["array"] == true {
+            arrays.entry(field).or_default().push(r.url.clone());
+        } else {
+            body.insert(field.into(), json!(r.url));
+        }
+    }
+    for (field, urls) in arrays {
+        body.insert(field.into(), json!(urls));
+    }
+    for b in bindings {
+        if b["required"] == true
+            && let Some(field) = b["field"].as_str()
+            && !bound_fields.contains(field)
+        {
+            return Err(invalid("A required media reference is missing."));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn prepare(
@@ -98,6 +263,28 @@ pub(super) fn prepare(
                 "Check this endpoint's parameter names, types and limits.",
             ));
         }
+    }
+    if let Some(fc) = row.limits["fal_contract"].as_object() {
+        let bindings = fc
+            .get("ref_bindings")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let prompt_field = fc.get("prompt_field").and_then(Value::as_str);
+        let prompt_required = fc
+            .get("prompt_required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        validate_refs_openapi(
+            row,
+            bindings,
+            prompt_field,
+            prompt_required,
+            prompt,
+            refs,
+            &mut body,
+        )?;
+        return Ok(Value::Object(body));
     }
     let draft = row.id.ends_with("/draft-to-video");
     let upsample = row.id.ends_with("/upsample");
@@ -186,277 +373,5 @@ pub(super) fn prepare(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn exact_contract_inputs() -> Result<()> {
-        let sample = |role: &str| Reference {
-            kind: Kind::Image,
-            role: role.to_owned(),
-            url: "data:image/png;base64,AA==".into(),
-        };
-        for m in catalog::get()?
-            .group("fal")
-            .filter(|m| m.engine == "fal-schema")
-        {
-            let mode = &m.modes[0];
-            let prompt = (!m.id.ends_with("draft-to-video") && !m.id.ends_with("upsample"))
-                .then_some("Field study");
-            let refs = match mode.as_str() {
-                "image-to-image" => vec![sample("image")],
-                "image-to-video" => vec![sample("first_frame"), sample("last_frame")],
-                _ => vec![],
-            };
-            let params = if m.id.ends_with("draft-to-video") {
-                json!({"draft_id":"draft-7"})
-            } else if m.id.contains("kling-video") {
-                json!({"duration":3})
-            } else {
-                json!({})
-            };
-            let request = super::super::fal::prepare(&m.id, mode, prompt, &refs, &params)?;
-            assert!(request.is_object());
-            assert!(prepare(m, mode, prompt, &refs, &json!({"unrecognized":1})).is_err());
-            assert!(prepare(m, mode, prompt, &[sample("mask")], &params).is_err());
-        }
-        let row = catalog::get()?.model("fal", "fal-ai/nano-banana-3/edit")?;
-        for bad in [
-            json!({"num_images":0}),
-            json!({"resolution":"9K"}),
-            json!({"enable_web_search":1}),
-            json!({"num_images":1.1}),
-        ] {
-            assert!(
-                prepare(
-                    row,
-                    "image-to-image",
-                    Some("edit"),
-                    &[sample("image")],
-                    &bad
-                )
-                .is_err()
-            );
-        }
-        let edit = prepare(
-            row,
-            "image-to-image",
-            Some("edit"),
-            &[sample("base"), sample("mask")],
-            &json!({"resolution":"8K","num_images":1}),
-        )?;
-        assert!(edit["mask_url"].is_string());
-
-        // validate_field & prepare error clauses
-        assert!(!validate_field("x", &json!(1), &Value::Null));
-        assert!(validate_field(
-            "image_size",
-            &json!({"width":512,"height":512}),
-            &json!({"type":"object"})
-        ));
-        assert!(!validate_field(
-            "image_size",
-            &json!({"width":0,"height":512}),
-            &json!({"type":"object"})
-        ));
-        assert!(validate_field(
-            "s",
-            &json!("hi"),
-            &json!({"type":"string","max_length":4})
-        ));
-        assert!(!validate_field(
-            "s",
-            &json!("   "),
-            &json!({"type":"string"})
-        ));
-        assert!(!validate_field(
-            "s",
-            &json!("a\0b"),
-            &json!({"type":"string"})
-        ));
-        assert!(!validate_field(
-            "s",
-            &json!("abcdef"),
-            &json!({"type":"string","max_length":4})
-        ));
-        assert!(validate_field(
-            "n",
-            &json!(2.5),
-            &json!({"type":"number","min":1.0,"max":5.0})
-        ));
-        assert!(!validate_field(
-            "n",
-            &json!(0.5),
-            &json!({"type":"number","min":1.0,"max":5.0})
-        ));
-        assert!(!validate_field(
-            "n",
-            &json!(9.0),
-            &json!({"type":"number","min":1.0,"max":5.0})
-        ));
-        assert!(!validate_field(
-            "u",
-            &json!("x"),
-            &json!({"type":"unknown"})
-        ));
-
-        let too_many: serde_json::Map<String, Value> =
-            (0..33).map(|i| (format!("k{i}"), json!(1))).collect();
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[sample("image")],
-                &Value::Object(too_many)
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some(" "),
-                &[sample("image")],
-                &json!({})
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("a\0b"),
-                &[sample("image")],
-                &json!({})
-            )
-            .is_err()
-        );
-        assert!(prepare(row, "image-to-image", None, &[sample("image")], &json!({})).is_err());
-        assert!(prepare(row, "image-to-image", Some("e"), &[], &json!({})).is_err());
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[sample("image"), sample("mask"), sample("mask")],
-                &json!({})
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[sample("image"), sample("mask")],
-                &json!({})
-            )
-            .is_ok()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[Reference {
-                    kind: Kind::Image,
-                    role: "image".into(),
-                    url: String::new()
-                }],
-                &json!({})
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[Reference {
-                    kind: Kind::Video,
-                    role: "image".into(),
-                    url: "https://x".into()
-                }],
-                &json!({})
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                row,
-                "image-to-image",
-                Some("e"),
-                &[Reference {
-                    kind: Kind::Image,
-                    role: "image".into(),
-                    url: "a\nb".into()
-                }],
-                &json!({})
-            )
-            .is_err()
-        );
-
-        let t2i = catalog::get()?
-            .group("fal")
-            .find(|m| m.engine == "fal-schema" && m.modes.iter().any(|s| s == "text-to-image"))
-            .unwrap();
-        assert!(
-            prepare(
-                t2i,
-                "text-to-image",
-                Some("p"),
-                &[sample("image")],
-                &json!({})
-            )
-            .is_err()
-        );
-        let draft = catalog::get()?
-            .group("fal")
-            .find(|m| m.engine == "fal-schema" && m.id.ends_with("draft-to-video"))
-            .unwrap();
-        assert!(
-            prepare(
-                draft,
-                &draft.modes[0],
-                None,
-                &[],
-                &json!({"draft_id":"bad/id"})
-            )
-            .is_err()
-        );
-        assert!(
-            prepare(
-                draft,
-                &draft.modes[0],
-                Some("no"),
-                &[],
-                &json!({"draft_id":"ok-1"})
-            )
-            .is_err()
-        );
-        let kling = catalog::get()?
-            .group("fal")
-            .find(|m| {
-                m.engine == "fal-schema"
-                    && m.id.contains("kling-video")
-                    && !m.id.ends_with("draft-to-video")
-            })
-            .unwrap();
-        assert!(prepare(kling, &kling.modes[0], Some("p"), &[], &json!({})).is_err());
-        let i2v = catalog::get()?
-            .group("fal")
-            .find(|m| m.engine == "fal-schema" && m.modes.iter().any(|s| s == "image-to-video"))
-            .unwrap();
-        assert!(
-            prepare(
-                i2v,
-                "image-to-video",
-                None,
-                &[sample("last_frame")],
-                &json!({"duration":3})
-            )
-            .is_err()
-        );
-        Ok(())
-    }
-}
+#[path = "fal_extended_tests.rs"]
+mod tests;

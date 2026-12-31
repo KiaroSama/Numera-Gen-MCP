@@ -311,7 +311,13 @@ pub(super) fn spec(endpoint: &str) -> Result<Spec> {
 
 pub fn contract(endpoint: &str, mode: &str) -> Result<Contract> {
     let s = spec(endpoint)?;
-    if !s.modes.contains(&mode) {
+    if let Some(row) = super::fal_extended::model(endpoint) {
+        if !row.modes.iter().any(|m| m == mode) {
+            return Err(invalid(
+                "The exact fal endpoint does not implement the selected mode.",
+            ));
+        }
+    } else if !s.modes.contains(&mode) {
         return Err(invalid(
             "The exact fal endpoint does not implement the selected mode.",
         ));
@@ -325,7 +331,9 @@ pub fn contract(endpoint: &str, mode: &str) -> Result<Contract> {
     } else if endpoint == "fal-ai/trellis-2/retexture" {
         roles.extend(["mesh".into(), "image".into()]);
     }
-    if super::fal_extended::model(endpoint).is_some() {
+    if let Some(ext_roles) = super::fal_extended::required_roles(endpoint) {
+        roles.extend(ext_roles);
+    } else if super::fal_extended::model(endpoint).is_some() {
         match mode {
             "image-to-video" => roles.push("first_frame".into()),
             "image-to-image" => roles.push("image".into()),
