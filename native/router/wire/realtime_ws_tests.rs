@@ -388,3 +388,89 @@ async fn loopback_empty_close_and_payload_limit() {
     assert_eq!(err.code, "payload_too_large");
     srv2.await.unwrap();
 }
+
+#[tokio::test]
+async fn loopback_binary_close_and_gemini_error_branches() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        ws.send(Message::Binary(vec![0xff, 0xfe].into()))
+            .await
+            .unwrap();
+        let b64 = STANDARD.encode([0u8, 0u8, 1u8, 0u8]);
+        let frame = json!({"type": "response.audio.delta", "delta": b64}).to_string();
+        ws.send(Message::Binary(frame.into_bytes().into()))
+            .await
+            .unwrap();
+        ws.send(Message::Close(None)).await.unwrap();
+    });
+    let m = test_model("openai", "gpt-realtime", "openai-realtime", "text-to-audio");
+    let conn = PinnedConnection::from_test(
+        crate::compat::value::json!({"provider": "openai", "baseUrl": format!("http://127.0.0.1:{}", addr.port())}),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer k".into())]),
+    );
+    let op = Operation::new("realtime-ws:openai-realtime", json!({"prompt": "hi"}));
+    assert!(matches!(
+        submit(&m, &conn, &op, 1024, &CancellationToken::new())
+            .await
+            .unwrap(),
+        Outcome::Complete(_)
+    ));
+    srv.await.unwrap();
+
+    // Gemini oversized audio + string error event
+    let l2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a2 = l2.local_addr().unwrap();
+    let s2 = tokio::spawn(async move {
+        let (stream, _) = l2.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let _ = ws.next().await;
+        ws.send(Message::Text(json!({"error": "quota"}).to_string().into()))
+            .await
+            .unwrap();
+    });
+    let mg = test_model("google", "gemini-live-1", "gemini-live", "text-to-audio");
+    let cg = PinnedConnection::from_test(
+        crate::compat::value::json!({"provider": "google", "baseUrl": format!("http://127.0.0.1:{}", a2.port())}),
+        std::collections::HashMap::new(),
+    );
+    let opg = Operation::new("realtime-ws:gemini-live", json!({"prompt": "hi"}));
+    let err = submit(&mg, &cg, &opg, 1024, &CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "provider_rejection");
+    s2.await.unwrap();
+
+    // OpenAI invalid base64 delta
+    let l3 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a3 = l3.local_addr().unwrap();
+    let s3 = tokio::spawn(async move {
+        let (stream, _) = l3.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        ws.send(Message::Text(
+            json!({"type": "response.audio.delta", "delta": "!!!not-base64!!!"})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    });
+    let c3 = PinnedConnection::from_test(
+        crate::compat::value::json!({"provider": "openai", "baseUrl": format!("http://127.0.0.1:{}", a3.port())}),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer k".into())]),
+    );
+    assert!(
+        submit(&m, &c3, &op, 1024, &CancellationToken::new())
+            .await
+            .is_err()
+    );
+    s3.await.unwrap();
+}

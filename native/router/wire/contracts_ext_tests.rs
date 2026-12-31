@@ -680,3 +680,87 @@ fn poll_and_sync_error_edge_cases() {
     );
     assert!(extract_job_id("runway-video", &json!({"id":"bad/id"})).is_none());
 }
+
+#[test]
+fn runway_video_image_and_audio_error_branches() {
+    let cat = catalog::get().unwrap();
+    let conn =
+        crate::compat::value::json!({"provider":"runway","baseUrl":"https://api.dev.runwayml.com"});
+    let u_img = "https://cdn.example/a.png";
+    let u_vid = "https://cdn.example/v.mp4";
+    let img = Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: u_img.into(),
+    };
+    let vid = Reference {
+        kind: Kind::Video,
+        role: "video".into(),
+        url: u_vid.into(),
+    };
+    let bad = |m: &Model, mode: &str, p: Option<&str>, urls: &[&str], refs: &[Reference]| {
+        let r = dummy_req(&m.id, mode, p, urls);
+        assert!(prepare(&make_input(m, &r, refs, &json!({}), &conn)).is_err());
+    };
+    let act = cat.model("runway", "act_two").unwrap();
+    bad(
+        act,
+        "video-to-video",
+        None,
+        &[u_img],
+        std::slice::from_ref(&img),
+    );
+    bad(
+        act,
+        "video-to-video",
+        None,
+        &[u_vid],
+        std::slice::from_ref(&vid),
+    );
+    bad(
+        act,
+        "video-to-video",
+        None,
+        &[u_img, u_img, u_vid],
+        &[img.clone(), img.clone(), vid],
+    );
+    let layers = cat.model("runway", "nano_banana_3_layers").unwrap();
+    bad(layers, "image-to-image", Some("split"), &[], &[]);
+    let rv = Model {
+        provider: "runway".into(),
+        id: "gen4_turbo".into(),
+        name: "gen4_turbo".into(),
+        modes: vec!["text-to-video".into()],
+        engine: "runway-video".into(),
+        limits: json!({}),
+        note: None,
+    };
+    bad(
+        &rv,
+        "text-to-video",
+        Some("p"),
+        &[u_img],
+        std::slice::from_ref(&img),
+    );
+    bad(&rv, "image-to-video", Some("p"), &[], &[]);
+    bad(&rv, "video-to-video", Some("p"), &[], &[]);
+    bad(&rv, "text-to-audio", Some("p"), &[], &[]);
+    assert!(parse_sync_or_pending(&rv, Kind::Video, &json!({})).is_err());
+    assert!(parse_sync_or_pending(&rv, Kind::Video, &json!({"id":"job-1"})).is_ok());
+    let ven = cat.model("venice", "elevenlabs-voice-changer").unwrap();
+    assert!(parse_sync_or_pending(ven, Kind::Audio, &json!({})).is_err());
+    assert!(parse_sync_or_pending(ven, Kind::Audio, &json!({"queue_id":"q-2"})).is_ok());
+    let seed_aud = cat.model("runway", "seed_audio").unwrap();
+    let req_sa = dummy_req("seed_audio", "text-to-audio", Some("hi"), &[]);
+    assert!(
+        prepare(&make_input(
+            seed_aud,
+            &req_sa,
+            &[],
+            &json!({"voice":"nova"}),
+            &conn
+        ))
+        .is_ok()
+    );
+    assert!(prepare(&make_input(seed_aud, &req_sa, &[], &json!({}), &conn)).is_ok());
+}
