@@ -200,7 +200,7 @@ void test("GLB validation rejects URI resources, compressed decoders, hostile co
       validateGlb(
         glb({ asset: { version: "2.0" }, extensionsRequired: ["KHR_draco_mesh_compression"] }),
       ),
-    /extension/,
+    /unsupported decoder/i,
   );
   assert.throws(() => validateGlb(new ArrayBuffer(10)), /invalid/i);
 });
