@@ -373,3 +373,310 @@ fn parse_sync_pending_and_poll_outcomes() {
     assert!(!supports_mode("unknown-engine", "text-to-image"));
     assert_eq!(allowed_fields("unknown-engine"), "");
 }
+
+#[test]
+fn validate_allowed_and_prepare_error_branches() {
+    let cat = catalog::get().unwrap();
+    let conn =
+        crate::compat::value::json!({"provider":"tripo","baseUrl":"https://api.tripo3d.ai/v3"});
+
+    // Tripo rejections
+    let banana = cat.model("tripo", "banana").unwrap();
+    let req_img = dummy_req("banana", "text-to-image", Some("cat"), &[]);
+    let img_ref = Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: "https://cdn.example/a.png".into(),
+    };
+    assert!(
+        prepare(&make_input(
+            banana,
+            &req_img,
+            std::slice::from_ref(&img_ref),
+            &json!({}),
+            &conn
+        ))
+        .is_err()
+    );
+    let seedream = cat.model("tripo", "seedream_v4").unwrap();
+    let req_sd = dummy_req("seedream_v4", "text-to-image", Some("cat"), &[]);
+    assert!(
+        prepare(&make_input(
+            seedream,
+            &req_sd,
+            &[],
+            &json!({"aspect_ratio": "1:1"}),
+            &conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            banana,
+            &req_img,
+            &[],
+            &json!({"watermark": true}),
+            &conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            banana,
+            &req_img,
+            &[],
+            &json!({"unknown_field": "x"}),
+            &conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            banana,
+            &req_img,
+            &[],
+            &json!({"watermark": "yes"}),
+            &conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            banana,
+            &req_img,
+            &[],
+            &json!({"size": ""}),
+            &conn
+        ))
+        .is_err()
+    );
+    let req_no_prompt = dummy_req("banana", "text-to-image", Some("   "), &[]);
+    assert!(prepare(&make_input(banana, &req_no_prompt, &[], &json!({}), &conn)).is_err());
+
+    // Suno rejections
+    let suno = cat.model("suno", "V6").unwrap();
+    let suno_conn =
+        crate::compat::value::json!({"provider":"suno","baseUrl":"https://api.sunoapi.org"});
+    let req_suno = dummy_req("V6", "text-to-audio", Some("jazz"), &[]);
+    assert!(
+        prepare(&make_input(
+            suno,
+            &req_suno,
+            std::slice::from_ref(&img_ref),
+            &json!({}),
+            &suno_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            suno,
+            &req_suno,
+            &[],
+            &json!({"title": "Song"}),
+            &suno_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            suno,
+            &req_suno,
+            &[],
+            &json!({"customMode": true, "vocalGender": "x"}),
+            &suno_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            suno,
+            &req_suno,
+            &[],
+            &json!({"customMode": true, "duration": "ten"}),
+            &suno_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            suno,
+            &req_suno,
+            &[],
+            &json!({"customMode": true, "seed": "one"}),
+            &suno_conn
+        ))
+        .is_err()
+    );
+    let req_suno_ok = dummy_req("V6", "text-to-audio", Some("jazz"), &[]);
+    assert!(prepare(&make_input(suno, &req_suno_ok, &[], &json!({"customMode": true, "instrumental": true, "vocalGender": "m", "duration": 60.0}), &suno_conn)).is_ok());
+
+    // DeepInfra Bria key_points validation
+    let bria = cat
+        .model("deepinfra", "Bria/video_remove_background")
+        .unwrap();
+    let bria_conn =
+        crate::compat::value::json!({"provider":"deepinfra","baseUrl":"https://api.deepinfra.com"});
+    let vid_ref = Reference {
+        kind: Kind::Video,
+        role: "video".into(),
+        url: "https://cdn.example/v.mp4".into(),
+    };
+    let req_bria = dummy_req(
+        "Bria/video_remove_background",
+        "video-to-video",
+        None,
+        &["https://cdn.example/v.mp4"],
+    );
+    assert!(
+        prepare(&make_input(
+            bria,
+            &req_bria,
+            std::slice::from_ref(&vid_ref),
+            &json!({"key_points": []}),
+            &bria_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            bria,
+            &req_bria,
+            std::slice::from_ref(&vid_ref),
+            &json!({"key_points": [{"type": "bad", "x": 1, "y": 2}]}),
+            &bria_conn
+        ))
+        .is_err()
+    );
+    assert!(
+        prepare(&make_input(
+            bria,
+            &req_bria,
+            std::slice::from_ref(&vid_ref),
+            &json!({"key_points": [{"type": "positive", "x": 1.0, "y": 2.0}]}),
+            &bria_conn
+        ))
+        .is_ok()
+    );
+    assert!(prepare(&make_input(bria, &req_bria, &[], &json!({}), &bria_conn)).is_err());
+
+    // Runway 3D missing ref & unknown engine
+    let r3d = cat.model("runway", "trellis_2").unwrap();
+    let rw_conn =
+        crate::compat::value::json!({"provider":"runway","baseUrl":"https://api.dev.runwayml.com"});
+    let req_r3d = dummy_req("trellis_2", "image-to-3d", None, &[]);
+    assert!(prepare(&make_input(r3d, &req_r3d, &[], &json!({}), &rw_conn)).is_err());
+    let req_r3d_t = dummy_req("trellis_2", "text-to-3d", Some("chair"), &[]);
+    assert!(
+        prepare(&make_input(
+            r3d,
+            &req_r3d_t,
+            &[],
+            &json!({"faceLimit": 10000}),
+            &rw_conn
+        ))
+        .is_ok()
+    );
+
+    let bogus = Model {
+        provider: "x".into(),
+        id: "y".into(),
+        name: "y".into(),
+        modes: vec!["text-to-image".into()],
+        engine: "unknown-engine".into(),
+        limits: json!({}),
+        note: None,
+    };
+    let req_bogus = dummy_req("y", "text-to-image", Some("hi"), &[]);
+    assert!(prepare(&make_input(&bogus, &req_bogus, &[], &json!({}), &conn)).is_err());
+
+    // Venice voice-changer error paths
+    let vvc = cat.model("venice", "elevenlabs-voice-changer").unwrap();
+    let v_conn =
+        crate::compat::value::json!({"provider":"venice","baseUrl":"https://api.venice.ai/api/v1"});
+    let req_vvc = dummy_req("elevenlabs-voice-changer", "audio-to-audio", None, &[]);
+    assert!(prepare(&make_input(vvc, &req_vvc, &[], &json!({}), &v_conn)).is_err());
+}
+
+#[test]
+fn poll_and_sync_error_edge_cases() {
+    let cat = catalog::get().unwrap();
+    let tripo = cat.model("tripo", "banana").unwrap();
+    assert!(
+        parse_sync_or_pending(tripo, Kind::Image, &json!({"data": {"task_id": "../bad"}})).is_err()
+    );
+    assert!(parse_poll(tripo, &json!({"data": {"status": "unknown"}})).is_err());
+    assert!(parse_poll(tripo, &json!({"data": {"status": "success", "output": {}}})).is_err());
+    assert!(
+        parse_poll(tripo, &json!({"data": {"status": "queued"}}))
+            .unwrap()
+            .is_some()
+    );
+
+    let suno = cat.model("suno", "V6").unwrap();
+    assert!(parse_sync_or_pending(suno, Kind::Audio, &json!({"code": 500})).is_err());
+    assert!(parse_sync_or_pending(suno, Kind::Audio, &json!({"code": 200, "data": {}})).is_err());
+    assert!(parse_poll(suno, &json!({"data": {"status": "UNKNOWN"}})).is_err());
+    assert!(
+        parse_poll(
+            suno,
+            &json!({"data": {"status": "SUCCESS", "response": {"sunoData": []}}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse_poll(
+            suno,
+            &json!({"data": {"status": "SUCCESS", "response": {"sunoData": [{}]}}})
+        )
+        .is_err()
+    );
+    assert!(matches!(
+        parse_poll(suno, &json!({"data": {"status": "TEXT_SUCCESS"}})).unwrap(),
+        Some(Outcome::Pending(_))
+    ));
+    assert!(matches!(
+        parse_poll(suno, &json!({"data": {"status": "SENSITIVE_WORD_ERROR"}})).unwrap(),
+        Some(Outcome::Failed("failed"))
+    ));
+
+    let go = cat.model("google", "gemini-omni-1.2-flash").unwrap();
+    assert!(parse_sync_or_pending(go, Kind::Video, &json!({})).is_err());
+    assert!(matches!(
+        parse_sync_or_pending(
+            go,
+            Kind::Video,
+            &json!({"id": "int-2", "status": "in_progress"})
+        )
+        .unwrap(),
+        Outcome::Pending(_)
+    ));
+    assert!(parse_poll(go, &json!({"status": "completed"})).is_err());
+    assert!(parse_poll(go, &json!({"status": "weird"})).is_err());
+    assert!(matches!(
+        parse_poll(go, &json!({"status": "error"})).unwrap(),
+        Some(Outcome::Failed("failed"))
+    ));
+    assert!(matches!(
+        parse_poll(go, &json!({"status": "canceled"})).unwrap(),
+        Some(Outcome::Failed("cancelled"))
+    ));
+    assert!(matches!(
+        parse_poll(go, &json!({"status": "pending"})).unwrap(),
+        Some(Outcome::Pending(_))
+    ));
+
+    assert_eq!(
+        extract_job_id("tripo-image", &json!({"data":{"task_id":"ok-1"}})).as_deref(),
+        Some("ok-1")
+    );
+    assert_eq!(
+        extract_job_id("venice-voice-changer", &json!({"queue_id":"q-1"})).as_deref(),
+        Some("q-1")
+    );
+    assert_eq!(
+        extract_job_id("runway-video", &json!({"id":"r-1"})).as_deref(),
+        Some("r-1")
+    );
+    assert!(extract_job_id("runway-video", &json!({"id":"bad/id"})).is_none());
+}

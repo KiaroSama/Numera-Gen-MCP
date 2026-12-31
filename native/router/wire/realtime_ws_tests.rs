@@ -232,3 +232,159 @@ async fn loopback_errors_empty_and_size_limit() {
     let err = submit(&m, &conn, &op, 1024, &token).await.unwrap_err();
     assert_eq!(err.code, "cancelled");
 }
+
+#[test]
+fn ws_url_and_prepare_error_branches() {
+    assert!(ws_url("openai-realtime", "not-a-url", "m").is_err());
+    assert!(ws_url("openai-realtime", "http://api.openai.com/v1", "m").is_err());
+    assert!(ws_url("unknown-ws", "https://api.example.com", "m").is_err());
+    assert_eq!(
+        ws_url(
+            "gemini-live",
+            "https://generativelanguage.googleapis.com:8443",
+            "gemini-live-1"
+        )
+        .unwrap(),
+        "wss://generativelanguage.googleapis.com:8443/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    );
+
+    let m = test_model("openai", "gpt-realtime", "openai-realtime", "text-to-audio");
+    let conn =
+        crate::compat::value::json!({"provider": "openai", "baseUrl": "https://api.openai.com/v1"});
+    let req_ws = Request {
+        request_id: None,
+        connection: Some("c".into()),
+        model: Some("gpt-realtime".into()),
+        mode: "text-to-audio".into(),
+        prompt: Some("   ".into()),
+        references: vec![],
+        parameters: json!({}),
+        wait: true,
+        output_subdirectory: None,
+        filename_prefix: None,
+    };
+    assert!(
+        prepare(&Input {
+            model: &m,
+            request: &req_ws,
+            refs: &[],
+            parameters: &json!({}),
+            connection: &conn
+        })
+        .is_err()
+    );
+
+    let req_ok = Request {
+        prompt: Some("hi".into()),
+        ..req_ws.clone()
+    };
+    let r_aud = crate::media::fal::Reference {
+        kind: Kind::Audio,
+        role: "audio".into(),
+        url: "data:audio/wav;base64,AA==".into(),
+    };
+    assert!(
+        prepare(&Input {
+            model: &m,
+            request: &req_ok,
+            refs: std::slice::from_ref(&r_aud),
+            parameters: &json!({}),
+            connection: &conn,
+        })
+        .is_err()
+    );
+
+    let op = prepare(&Input {
+        model: &m,
+        request: &req_ok,
+        refs: &[],
+        parameters: &json!({"voice": "alloy", "instructions": "calm", "language_code": "en-US"}),
+        connection: &conn,
+    })
+    .unwrap();
+    assert_eq!(op.data()["voice"], "alloy");
+    assert_eq!(op.data()["instructions"], "calm");
+    assert_eq!(op.data()["language_code"], "en-US");
+
+    let req_a2a = Request {
+        mode: "audio-to-audio".into(),
+        ..req_ok
+    };
+    assert!(
+        prepare(&Input {
+            model: &m,
+            request: &req_a2a,
+            refs: &[],
+            parameters: &json!({}),
+            connection: &conn
+        })
+        .is_err()
+    );
+    let op2 = prepare(&Input {
+        model: &m,
+        request: &req_a2a,
+        refs: &[r_aud],
+        parameters: &json!({}),
+        connection: &conn,
+    })
+    .unwrap();
+    assert_eq!(op2.data()["audio"], "data:audio/wav;base64,AA==");
+}
+
+#[tokio::test]
+async fn loopback_empty_close_and_payload_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        ws.send(Message::Text(
+            json!({"type": "response.done"}).to_string().into(),
+        ))
+        .await
+        .unwrap();
+    });
+    let m = test_model("qwen", "qwen-audio-live", "qwen-realtime", "text-to-audio");
+    let conn = PinnedConnection::from_test(
+        crate::compat::value::json!({"provider": "qwen", "baseUrl": format!("http://127.0.0.1:{}", addr.port())}),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer k".into())]),
+    );
+    let op = Operation::new("realtime-ws:qwen-realtime", json!({"prompt": "hi"}));
+    assert!(
+        submit(&m, &conn, &op, 1024, &CancellationToken::new())
+            .await
+            .is_err()
+    );
+    srv.await.unwrap();
+
+    // Oversized audio chunk
+    let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let srv2 = tokio::spawn(async move {
+        let (stream, _) = listener2.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        for _ in 0..3 {
+            let _ = ws.next().await;
+        }
+        let b64 = STANDARD.encode(vec![0u8; 128]);
+        ws.send(Message::Text(
+            json!({"type": "response.output_audio.delta", "delta": b64})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    });
+    let conn2 = PinnedConnection::from_test(
+        crate::compat::value::json!({"provider": "qwen", "baseUrl": format!("http://127.0.0.1:{}", addr2.port())}),
+        std::collections::HashMap::from([("Authorization".into(), "Bearer k".into())]),
+    );
+    let err = submit(&m, &conn2, &op, 64, &CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "payload_too_large");
+    srv2.await.unwrap();
+}

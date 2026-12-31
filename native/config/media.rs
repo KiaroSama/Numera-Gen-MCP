@@ -21,6 +21,7 @@ pub const MODES: &[&str] = &[
     "image-to-3d",
     "3d-to-3d",
     "image-to-gif",
+    "video-to-image",
 ];
 
 fn list<'a>(value: &'a Value, allowed: &[&str]) -> Result<Vec<&'a str>> {

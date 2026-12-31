@@ -313,9 +313,15 @@ fn collect(
         return Err(invalid("Fal returned too many media artifacts."));
     }
     for item in values {
-        let url = item.as_str().or_else(|| item["url"].as_str()).filter(|s| {
-            !s.is_empty() && s.len() <= 32 * 1024 * 1024 && !s.contains(['\0', '\r', '\n'])
-        });
+        let url = item
+            .as_str()
+            .filter(|s| {
+                s.starts_with("https://") || s.starts_with("http://") || s.starts_with("data:")
+            })
+            .or_else(|| item["url"].as_str())
+            .filter(|s| {
+                !s.is_empty() && s.len() <= 32 * 1024 * 1024 && !s.contains(['\0', '\r', '\n'])
+            });
         let mime = item
             .get("content_type")
             .and_then(Value::as_str)

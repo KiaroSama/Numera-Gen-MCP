@@ -278,3 +278,383 @@ fn openapi_ref_and_prompt_validation_errors() -> Result<()> {
     );
     Ok(())
 }
+
+fn synthetic_model(id: &str, modes: &[&str], limits: Value) -> Model {
+    Model {
+        provider: "fal".into(),
+        id: id.into(),
+        name: id.into(),
+        modes: modes.iter().map(|s| (*s).to_owned()).collect(),
+        engine: "fal-schema".into(),
+        limits,
+        note: None,
+    }
+}
+
+#[test]
+fn validate_field_edge_cases() {
+    assert!(!validate_field("x", &json!(1), &json!(null)));
+    assert!(validate_field(
+        "image_size",
+        &json!({"width": 512, "height": 512}),
+        &json!({"type": "enum", "values": ["square"]})
+    ));
+    assert!(!validate_field(
+        "video_size",
+        &json!({"width": 512}),
+        &json!({"type": "enum", "values": ["square"]})
+    ));
+    assert!(!validate_field(
+        "image_size",
+        &json!({"width": 0, "height": 512}),
+        &json!({"type": "enum", "values": ["square"]})
+    ));
+    assert!(!validate_field(
+        "image_size",
+        &json!({"width": 20000, "height": 512}),
+        &json!({"type": "enum", "values": ["square"]})
+    ));
+    assert!(validate_field(
+        "style",
+        &json!("cinematic"),
+        &json!({"values": ["cinematic", "anime"]})
+    ));
+    assert!(!validate_field(
+        "style",
+        &json!("other"),
+        &json!({"values": ["cinematic"]})
+    ));
+    assert!(validate_field(
+        "s",
+        &json!("ok"),
+        &json!({"type": "string", "max_length": 4})
+    ));
+    assert!(!validate_field(
+        "s",
+        &json!("   "),
+        &json!({"type": "string", "max_length": 4})
+    ));
+    assert!(!validate_field(
+        "s",
+        &json!("a\0b"),
+        &json!({"type": "string", "max_length": 4})
+    ));
+    assert!(!validate_field(
+        "s",
+        &json!("abcdef"),
+        &json!({"type": "string", "max_length": 4})
+    ));
+    assert!(validate_field(
+        "tags",
+        &json!(["a", "b"]),
+        &json!({"type": "string_array"})
+    ));
+    assert!(!validate_field(
+        "tags",
+        &json!(["a\0b"]),
+        &json!({"type": "string_array"})
+    ));
+    assert!(!validate_field(
+        "tags",
+        &json!([12]),
+        &json!({"type": "string_array"})
+    ));
+    let too_many: Vec<Value> = (0..65).map(|i| json!(format!("t{i}"))).collect();
+    assert!(!validate_field(
+        "tags",
+        &Value::Array(too_many),
+        &json!({"type": "string_array"})
+    ));
+    assert!(validate_field(
+        "b",
+        &json!(true),
+        &json!({"type": "boolean"})
+    ));
+    assert!(!validate_field(
+        "b",
+        &json!("true"),
+        &json!({"type": "boolean"})
+    ));
+    assert!(validate_field(
+        "n",
+        &json!(5),
+        &json!({"type": "integer", "min": 1, "max": 10})
+    ));
+    assert!(!validate_field(
+        "n",
+        &json!(5.5),
+        &json!({"type": "integer", "min": 1, "max": 10})
+    ));
+    assert!(!validate_field(
+        "n",
+        &json!(0),
+        &json!({"type": "integer", "min": 1, "max": 10})
+    ));
+    assert!(!validate_field(
+        "n",
+        &json!(11.0),
+        &json!({"type": "number", "min": 1, "max": 10})
+    ));
+    assert!(validate_field(
+        "n",
+        &json!(2.5),
+        &json!({"type": "number", "min": 1, "max": 10})
+    ));
+}
+
+#[test]
+fn openapi_role_array_max_and_legacy_prepare_branches() -> Result<()> {
+    let row = synthetic_model("vendor/edit", &["image-to-image"], json!({}));
+    let img = Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: "https://example.invalid/a.png".into(),
+    };
+    let vid = Reference {
+        kind: Kind::Video,
+        role: "base".into(),
+        url: "https://example.invalid/v.mp4".into(),
+    };
+    let aud = Reference {
+        kind: Kind::Audio,
+        role: "reference".into(),
+        url: "https://example.invalid/a.wav".into(),
+    };
+    let bindings = vec![
+        json!({"field": "image_urls", "kind": "image", "role": "image", "array": true, "max": 1, "required": false}),
+        json!({"field": "video_url", "kind": "video", "role": "video", "array": false, "required": true}),
+        json!({"field": "audio_url", "kind": "audio", "role": "audio", "array": false, "required": false}),
+        json!({"field": "start_image_url", "kind": "image", "role": "first_frame", "array": false, "required": false}),
+        json!({"field": "bad_kind", "kind": "unknown", "role": "image", "array": false, "required": false}),
+        json!({"field": "no_role", "kind": "image", "array": false, "required": false}),
+    ];
+    let mut body = serde_json::Map::new();
+    validate_refs_openapi(
+        &row,
+        &bindings,
+        Some("prompt"),
+        true,
+        Some("ok"),
+        &[img.clone(), vid.clone(), aud.clone(), img.clone()],
+        &mut body,
+    )?;
+    assert_eq!(body["video_url"], vid.url);
+    assert_eq!(body["audio_url"], aud.url);
+    assert_eq!(body["start_image_url"], img.url);
+    // Overflow single-slot and array bindings
+    let mut body2 = serde_json::Map::new();
+    assert!(
+        validate_refs_openapi(
+            &row,
+            &bindings,
+            Some("prompt"),
+            true,
+            Some("ok"),
+            &[img.clone(), vid.clone(), vid.clone()],
+            &mut body2,
+        )
+        .is_err()
+    );
+    // Whitespace-only prompt rejected
+    let mut body3 = serde_json::Map::new();
+    assert!(
+        validate_refs_openapi(
+            &row,
+            &bindings,
+            Some("prompt"),
+            false,
+            Some("   "),
+            &[],
+            &mut body3
+        )
+        .is_err()
+    );
+    // Empty URL rejected
+    let empty_url = Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: String::new(),
+    };
+    assert!(
+        validate_refs_openapi(
+            &row,
+            &bindings,
+            Some("prompt"),
+            false,
+            None,
+            &[empty_url],
+            &mut body3,
+        )
+        .is_err()
+    );
+    // Non-matching role rejected
+    let weird = Reference {
+        kind: Kind::Video,
+        role: "mask".into(),
+        url: "https://example.invalid/m.mp4".into(),
+    };
+    assert!(
+        validate_refs_openapi(
+            &row,
+            &bindings,
+            Some("prompt"),
+            false,
+            None,
+            &[weird],
+            &mut body3
+        )
+        .is_err()
+    );
+
+    // Non-fal_contract prepare branches
+    let draft_m = synthetic_model(
+        "vendor/draft-to-video",
+        &["video-to-video"],
+        json!({"parameters": {"draft_id": {"type": "string"}}}),
+    );
+    assert!(prepare(&draft_m, "video-to-video", None, &[], &json!({})).is_err());
+    assert!(
+        prepare(
+            &draft_m,
+            "video-to-video",
+            Some("bad"),
+            &[],
+            &json!({"draft_id": "d-1"})
+        )
+        .is_err()
+    );
+    assert!(
+        prepare(
+            &draft_m,
+            "video-to-video",
+            None,
+            &[],
+            &json!({"draft_id": "d-1"})
+        )
+        .is_ok()
+    );
+
+    let upsample_m = synthetic_model("vendor/upsample", &["video-to-video"], json!({}));
+    assert!(prepare(&upsample_m, "video-to-video", Some("no"), &[], &json!({})).is_err());
+    assert!(prepare(&upsample_m, "video-to-video", None, &[], &json!({})).is_ok());
+
+    let kling_m = synthetic_model(
+        "fal-ai/kling-video/v3/text-to-video",
+        &["text-to-video"],
+        json!({"parameters": {"duration": {"type": "string"}}}),
+    );
+    assert!(
+        prepare(
+            &kling_m,
+            "text-to-video",
+            None,
+            &[],
+            &json!({"duration": "5"})
+        )
+        .is_err()
+    );
+    assert!(
+        prepare(
+            &kling_m,
+            "text-to-video",
+            Some("   "),
+            &[],
+            &json!({"duration": "5"})
+        )
+        .is_err()
+    );
+    assert!(prepare(&kling_m, "text-to-video", Some("go"), &[], &json!({})).is_err());
+    assert!(
+        prepare(
+            &kling_m,
+            "text-to-video",
+            Some("go"),
+            std::slice::from_ref(&img),
+            &json!({"duration": "5"})
+        )
+        .is_err()
+    );
+    assert!(
+        prepare(
+            &kling_m,
+            "text-to-video",
+            Some("go"),
+            &[],
+            &json!({"duration": "5"})
+        )
+        .is_ok()
+    );
+
+    let i2v_m = synthetic_model(
+        "vendor/i2v",
+        &["image-to-video"],
+        json!({"max_references": 2}),
+    );
+    assert!(prepare(&i2v_m, "image-to-video", None, &[], &json!({})).is_err());
+    assert!(prepare(&i2v_m, "image-to-video", None, &[vid], &json!({})).is_err());
+    let last = Reference {
+        kind: Kind::Image,
+        role: "last_frame".into(),
+        url: "https://example.invalid/end.png".into(),
+    };
+    assert!(
+        prepare(
+            &i2v_m,
+            "image-to-video",
+            None,
+            std::slice::from_ref(&last),
+            &json!({})
+        )
+        .is_err()
+    );
+    let body_i2v = prepare(
+        &i2v_m,
+        "image-to-video",
+        None,
+        &[img.clone(), last],
+        &json!({}),
+    )?;
+    assert_eq!(body_i2v["start_image_url"], img.url);
+    assert_eq!(body_i2v["end_image_url"], "https://example.invalid/end.png");
+
+    let i2i_m = synthetic_model(
+        "vendor/i2i",
+        &["image-to-image"],
+        json!({"max_references": 1, "mask": true}),
+    );
+    let mask = Reference {
+        kind: Kind::Image,
+        role: "mask".into(),
+        url: "https://example.invalid/mask.png".into(),
+    };
+    assert!(
+        prepare(
+            &i2i_m,
+            "image-to-image",
+            Some("x"),
+            std::slice::from_ref(&mask),
+            &json!({})
+        )
+        .is_err()
+    );
+    let body_i2i = prepare(
+        &i2i_m,
+        "image-to-image",
+        Some("x"),
+        &[img.clone(), mask.clone()],
+        &json!({}),
+    )?;
+    assert_eq!(body_i2i["mask_url"], mask.url);
+    assert_eq!(body_i2i["image_urls"], json!([img.url]));
+    assert!(
+        prepare(
+            &i2i_m,
+            "image-to-image",
+            Some("x"),
+            &[img.clone(), img],
+            &json!({})
+        )
+        .is_err()
+    );
+    Ok(())
+}

@@ -20,8 +20,8 @@ fn first_party_license_and_rust_minimum_match_the_distribution_notice() {
         "Rust 1.101.0",
         "either version 3 of the License, or (at your option) any later version.",
         "media%20formats-PNG%20JPEG%20WebP%20GIF",
-        "image%20%26%20video%20modes-",
-        "audio%20%26%203D%20modes-",
+        "modes-image%20%C2%B7%20video%20%C2%B7%20audio%20%C2%B7%203D-",
+        "gflow--cli-v0.125.0-",
         "## Media formats and modes",
     ] {
         assert!(readme.contains(notice));
@@ -78,7 +78,7 @@ fn current_distribution_uses_new_identity_without_replacing_publisher_or_legacy_
     ] {
         assert_eq!(
             distribution::prefix(target, false).unwrap(),
-            format!("numera-gen-mcp-3.0.0-{target}")
+            format!("numera-gen-mcp-{}-{target}", env!("CARGO_PKG_VERSION"))
         );
     }
     assert_eq!(

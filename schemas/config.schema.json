@@ -409,7 +409,7 @@
                     "enum": [
                       "text-to-image", "image-to-image", "text-to-video", "image-to-video",
                       "video-to-video", "text-to-audio", "audio-to-audio", "image-to-audio", "video-to-audio",
-                      "text-to-3d", "image-to-3d", "3d-to-3d", "audio-to-video"
+                      "text-to-3d", "image-to-3d", "3d-to-3d", "audio-to-video", "video-to-image"
                     ]
                   }
                 },
