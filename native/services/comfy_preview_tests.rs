@@ -149,3 +149,64 @@ async fn configured_http_upgrade_carries_identity_and_delivers_real_binary_frame
     tasks.join_next().await.unwrap().unwrap();
     assert!(hub.events_after("other", 0).is_empty());
 }
+
+#[test]
+fn comfy_filter_covers_status_prompt_progress_and_binary_branches() {
+    let mut filter = Decoder::new("client-1".into(), "prompt-1".into());
+    assert!(!filter.text(&"x".repeat(65 * 1024)));
+    assert!(!filter.text("not-json"));
+    assert!(!filter.text(r#"{"type":"status","data":{"sid":"other"}}"#));
+    assert!(!filter.text(r#"{"type":"progress","data":{"value":1,"max":2}}"#));
+    assert!(!filter.text(r#"{"type":"progress","data":{"prompt_id":"other"}}"#));
+    assert!(
+        !filter.text(r#"{"type":"progress","data":{"prompt_id":"prompt-1","value":1,"max":2}}"#)
+    );
+    assert!(!filter.text(r#"{"type":"status","data":{"sid":"client-1"}}"#));
+    assert!(!filter.text(r#"{"type":"execution_start","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(
+        !filter.text(r#"{"type":"progress","data":{"prompt_id":"prompt-1","value":1,"max":2}}"#)
+    );
+    assert!(!filter.text(r#"{"type":"unknown","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(filter.text(r#"{"type":"executing","data":{"prompt_id":"prompt-1","node":null}}"#));
+    assert!(!filter.text(r#"{"type":"execution_start","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(filter.text(r#"{"type":"execution_success","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(!filter.text(r#"{"type":"execution_start","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(filter.text(r#"{"type":"execution_error","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(!filter.text(r#"{"type":"execution_start","data":{"prompt_id":"prompt-1"}}"#));
+    assert!(filter.text(r#"{"type":"execution_interrupted","data":{"prompt_id":"prompt-1"}}"#));
+
+    let mut active = Decoder::new("c".into(), "p".into());
+    active.binary(&[0, 0, 0, 1]);
+    assert!(!active.text(r#"{"type":"status","data":{"sid":"c"}}"#));
+    assert!(!active.text(r#"{"type":"execution_start","data":{"prompt_id":"p"}}"#));
+    active.binary(&[0, 0]);
+    active.binary(&[0, 0, 0, 9, 0, 0, 0, 0]);
+    active.binary(&[0, 0, 0, 4, 0, 0]);
+    let mut big_meta = vec![0, 0, 0, 4];
+    big_meta.extend_from_slice(&(20_000u32).to_be_bytes());
+    active.binary(&big_meta);
+    let mut bad_json = vec![0, 0, 0, 4];
+    bad_json.extend_from_slice(&(3u32).to_be_bytes());
+    bad_json.extend_from_slice(b"{{{");
+    active.binary(&bad_json);
+    let meta_wrong = br#"{"prompt_id":"other","image_type":"image/png"}"#;
+    let mut wrong_frame = vec![0, 0, 0, 4];
+    wrong_frame.extend_from_slice(&(meta_wrong.len() as u32).to_be_bytes());
+    wrong_frame.extend_from_slice(meta_wrong);
+    active.binary(&wrong_frame);
+    let meta_ok = br#"{"prompt_id":"p","image_type":"image/png"}"#;
+    let mut bad_mime = vec![0, 0, 0, 4];
+    bad_mime.extend_from_slice(&(meta_ok.len() as u32).to_be_bytes());
+    bad_mime.extend_from_slice(meta_ok);
+    bad_mime.extend_from_slice(b"not-a-png-bytes!!");
+    active.binary(&bad_mime);
+    let mut ok_frame = vec![0, 0, 0, 4];
+    ok_frame.extend_from_slice(&(meta_ok.len() as u32).to_be_bytes());
+    ok_frame.extend_from_slice(meta_ok);
+    ok_frame.extend_from_slice(&[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    active.binary(&ok_frame);
+}
