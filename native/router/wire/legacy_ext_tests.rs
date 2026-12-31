@@ -489,4 +489,54 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
         })
         .is_ok()
     );
+    assert!(
+        parse_sync(
+            "minimax-image",
+            Kind::Image,
+            &json!({"data": {"image_base64": []}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse_sync(
+            "minimax-image",
+            Kind::Image,
+            &json!({"data": {"image_urls": []}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse_sync(
+            "minimax-speech",
+            Kind::Audio,
+            &json!({"data": {"audio": "123"}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse_sync(
+            "minimax-speech",
+            Kind::Audio,
+            &json!({"data": {"audio": "zzzzzzzz"}})
+        )
+        .is_err()
+    );
+    assert!(
+        parse_sync(
+            "deep-bria-image",
+            Kind::Image,
+            &json!({"images": ["https://example.invalid/a.png"]})
+        )
+        .is_ok()
+    );
+    assert!(
+        parse_sync(
+            "deep-music",
+            Kind::Audio,
+            &json!({"audio": "not-base64!!!"})
+        )
+        .is_err()
+    );
+    assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
+    assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
 }

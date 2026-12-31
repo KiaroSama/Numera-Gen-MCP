@@ -528,4 +528,36 @@ fn preview_helpers_cover_mime_modality_sanitization_and_parsers() {
     assert!(parse_comfy_binary_preview(&[0, 0, 0, 1]).is_none());
     assert!(parse_comfy_binary_preview(&[0, 0, 0, 2, 0, 0, 0, 1, 1, 2]).is_none());
     assert!(parse_comfy_binary_preview(&[0, 0, 0, 1, 0, 0, 0, 9, 1, 2]).is_none());
+    let mut mismatch = vec![0, 0, 0, 1, 0, 0, 0, 1];
+    mismatch.extend_from_slice(PNG_1X1);
+    assert!(parse_comfy_binary_preview(&mismatch).is_none());
+    let mut ok_png = vec![0, 0, 0, 1, 0, 0, 0, 2];
+    ok_png.extend_from_slice(PNG_1X1);
+    assert_eq!(parse_comfy_binary_preview(&ok_png).unwrap().0, "image/png");
+
+    let hub = PreviewHub::new();
+    assert!(hub.store_asset("", PNG_1X1.to_vec()).is_none());
+    assert!(hub.store_asset("r1", vec![]).is_none());
+    assert!(hub.store_asset("r1", b"0123456789ab".to_vec()).is_none());
+    assert!(!has_active_preview());
+    emit_active_phase("running", None, "no-op");
+    emit_active_partial_image(PNG_1X1.to_vec(), "no-op");
+    let first = hub.publish_durable("r1", "image", "running", "Started");
+    let dup = hub.publish_durable("r1", "image", "running", "Dup");
+    assert_eq!(first.seq, dup.seq);
+    let done = hub.publish(
+        "r1",
+        "unknown",
+        "completed",
+        None,
+        None,
+        "Done",
+        false,
+        None,
+    );
+    assert_eq!(done.modality, "generic");
+    let ignored = hub.publish("r1", "image", "running", None, None, "Late", false, None);
+    assert_eq!(ignored.seq, done.seq);
+    assert!(hub.event_page("missing", 0).events.is_empty());
+    assert!(hub.snapshot("missing").is_object());
 }
