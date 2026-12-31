@@ -130,7 +130,7 @@ fn usage_receipt_scan_reads_all_rows_past_5000() {
         let id = format!("r-{i:05}");
         let receipt = format!(r#"{{"request_id":"{id}","status":"completed"}}"#);
         tx.execute(
-            "INSERT INTO requests (id, receipt) VALUES (?1, ?2)",
+            "INSERT INTO requests (id, fingerprint, identity, receipt) VALUES (?1, 'fp', 'id', ?2)",
             params![id, receipt],
         )
         .unwrap();

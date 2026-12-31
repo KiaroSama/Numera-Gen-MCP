@@ -25233,6 +25233,13 @@
           "endpoint": null,
           "support_status": "unknown",
           "evidence_scope": "unverified"
+        },
+        {
+          "mode": "image-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
         }
       ]
     },
@@ -25284,6 +25291,13 @@
       "contracts": [
         {
           "mode": "text-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "image-to-audio",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -33239,6 +33253,13 @@
       "contracts": [
         {
           "mode": "text-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "image-to-audio",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -48894,5 +48915,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2117
+  "mode_contract_count": 2120
 }

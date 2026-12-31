@@ -138,12 +138,6 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
         json!({"provider": c["provider"].as_str(), "adapter": c["adapter"].as_str()});
     super::api_providers::enrich_connection(&mut metadata);
     let provider_id = &metadata["provider"];
-    if body["provider"]
-        .as_str()
-        .is_some_and(|s| !s.is_empty() && provider_id != s)
-    {
-        return Err(invalid("Provider does not match this connection."));
-    }
     if !crate::config::media::declaration(&c, &model.as_str().into()).is_some_and(|d| {
         crate::error::array(&d["modes"])
             .iter()

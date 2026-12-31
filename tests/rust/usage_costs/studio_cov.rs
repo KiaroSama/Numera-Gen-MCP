@@ -257,7 +257,8 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
         .await
         .unwrap();
     assert_eq!(pre_poll["status"], "completed");
-    assert!(!pre_poll["events"].as_array().unwrap().is_empty());
+    assert_eq!(pre_poll["snapshot"]["status"], "completed");
+    assert!(pre_poll["events"].is_array());
     let missing_preview = http
         .get(format!("{prefix}api/previews/{}", Uuid::new_v4()))
         .header(header::COOKIE, &cookie)
@@ -265,15 +266,29 @@ async fn populated_studio_library_delete_usage_csv_and_jobs_api() {
         .await
         .unwrap();
     assert_eq!(missing_preview.status(), StatusCode::NOT_FOUND);
-    let keepalive = http
+    let missing_stream = http
         .get(format!("{prefix}api/jobs/no-events-yet/events?after=0"))
         .header(header::COOKIE, &cookie)
         .header(header::ACCEPT, "text/event-stream")
         .send()
         .await
         .unwrap();
-    assert_eq!(keepalive.status(), StatusCode::OK);
-    assert!(keepalive.text().await.unwrap().contains("keepalive"));
+    assert_eq!(missing_stream.status(), StatusCode::NOT_FOUND);
+    let snapshot_stream = http
+        .get(format!("{prefix}api/jobs/{req_id}/events?after=0"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ACCEPT, "text/event-stream")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(snapshot_stream.status(), StatusCode::OK);
+    assert!(
+        snapshot_stream
+            .text()
+            .await
+            .unwrap()
+            .contains("event: snapshot")
+    );
     for q in ["sunlit", "sunburst", "openrouter", &out_id] {
         let lr: Value = http
             .get(format!("{prefix}api/library?kind=all&q={q}"))

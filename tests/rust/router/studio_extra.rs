@@ -380,9 +380,39 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         StatusCode::BAD_REQUEST
     );
 
-    // Invalid ticket lists are rejected atomically, leaving all valid tickets untouched.
-    let first_ticket = batch["items"][0]["ticket_id"].clone();
-    let second_ticket = batch["items"][1]["ticket_id"].clone();
+    // Re-plan after discard so invalid ticket lists are rejected atomically against live tickets.
+    let batch2: Value = http
+        .post(format!("{origin}{prefix}api/create/batch/plan"))
+        .header(header::COOKIE, &cookie)
+        .header(header::ORIGIN, &origin)
+        .header("X-Numera-CSRF", &csrf)
+        .json(&json!({
+            "items": [
+                {
+                    "connection": "art",
+                    "provider": "openai",
+                    "model": "gpt-image-2",
+                    "mode": "text-to-image",
+                    "prompt": "One"
+                },
+                {
+                    "connection": "art",
+                    "provider": "openai",
+                    "model": "gpt-image-2",
+                    "mode": "image-to-image",
+                    "prompt": "Two",
+                    "references": [{"kind": "image", "role": "reference", "data_url": "data:image/png;base64,AA=="}]
+                }
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let first_ticket = batch2["items"][0]["ticket_id"].clone();
+    let second_ticket = batch2["items"][1]["ticket_id"].clone();
     let invalid_batch = http
         .post(format!("{origin}{prefix}api/create/batch/submit"))
         .header(header::COOKIE, &cookie)
