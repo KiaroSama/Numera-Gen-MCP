@@ -77,6 +77,10 @@ Changing the configuration invalidates earlier reviews. The HTTP request limit i
   `$env:CIVITAI_BASE_URL = "https://civitai.red"` (no browser cookies).
 - **Optional `gflow-cli` (`gflow`):** Google Flow connects via the optional `ffroliva/gflow-cli`
   submodule (`integrations/gflow-cli`) with `Numera-Gen gflow install|update|login|status`.
+  Nano Banana 3 image generation/editing optionally accepts `thinking_level` (`low`, `medium`,
+  `high`), passed once to the pinned gflow-cli `--thinking-level` option. Omit it to leave
+  Flow's existing setting untouched. The available settings depend on the account/UI cohort;
+  an unavailable explicit level is reported by gflow rather than silently replaced.
 - **Local (`local_workflow`):** local ComfyUI API-format workflow server (`http://127.0.0.1:8188`)
   with **no artificial resolution cap** (limits come strictly from your GPU and workflow).
 - **Keyless (`none`):** public free-tier routes such as Pollinations (`https://image.pollinations.ai`).

@@ -591,6 +591,52 @@ pub fn build_media_args(
     build_media_args_with_refs(model_id, mode, prompt, out_file, aspect, None, None, &[])
 }
 
+/// Explicit Flow Nano Banana 3 thinking level, preserving the CLI's default on omission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ThinkingLevel {
+    Low,
+    Medium,
+    High,
+}
+
+impl ThinkingLevel {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+}
+
+pub(crate) fn thinking_level(
+    model_id: &str,
+    mode: &str,
+    value: Option<&Value>,
+) -> Result<Option<ThinkingLevel>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if model_id != "nano-banana-3" || !matches!(mode, "text-to-image" | "image-to-image") {
+        return Err(NumeraError::new(
+            "invalid_input",
+            "Google Flow thinking level applies to Nano Banana 3 images only.",
+        ));
+    }
+    let level = match value.as_str() {
+        Some("low") => ThinkingLevel::Low,
+        Some("medium") => ThinkingLevel::Medium,
+        Some("high") => ThinkingLevel::High,
+        _ => {
+            return Err(NumeraError::new(
+                "invalid_input",
+                "Choose low, medium, or high for Google Flow thinking level.",
+            ));
+        }
+    };
+    Ok(Some(level))
+}
+
 fn drain_bounded<R: std::io::Read + Send + 'static>(
     pipe: Option<R>,
 ) -> std::thread::JoinHandle<Vec<u8>> {
