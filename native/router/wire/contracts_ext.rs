@@ -399,10 +399,11 @@ fn prepare_runway_video(input: &Input<'_>) -> Result<Operation> {
             }
         }
         body["character"] = json!({"type": "image", "uri": character.ok_or_else(|| invalid("act_two requires a character image."))?});
-        body["referenceVideoUri"] = json!(
-            reference_video
+        body["reference"] = json!({
+            "type": "video",
+            "uri": reference_video
                 .ok_or_else(|| invalid("act_two requires a reference performance video."))?
-        );
+        });
         copy_params(
             &mut body,
             input.parameters,
@@ -420,23 +421,27 @@ fn prepare_runway_video(input: &Input<'_>) -> Result<Operation> {
             "text_to_video"
         }
         "image-to-video" => {
-            if input.refs.is_empty() {
-                return Err(invalid("Runway image-to-video requires a starting image."));
-            }
-            media_role(
-                &input.refs[0],
-                Kind::Image,
-                &["image", "first_frame", "base"],
-            )?;
+            // The current adapter binds one image; reject extras rather than silently
+            // dropping them from a billable request.
+            input.one(Kind::Image, &["image", "first_frame", "base"])?;
             body["promptImage"] = json!(input.public(0)?);
             "image_to_video"
         }
         "video-to-video" => {
-            if input.refs.is_empty() {
-                return Err(invalid("Runway video-to-video requires a source video."));
-            }
-            media_role(&input.refs[0], Kind::Video, &["video", "base"])?;
-            body["videoUri"] = json!(input.public(0)?);
+            input.one(Kind::Video, &["video", "base"])?;
+            // Model-specific video input names are defined by Runway's REST schema.
+            // Aleph2, Kling 4/Flash and Gemini Omni Flash 1.2 use videoUri;
+            // Kling O3 and PixVerse V7 use promptVideo.
+            let field = match id {
+                "klingO3_pro" | "klingO3_standard" | "klingO3_4k" | "pixverse_v7" => "promptVideo",
+                "aleph2" | "kling_4" | "kling_4_flash" | "gemini_omni_flash_1.2" => "videoUri",
+                _ => {
+                    return Err(invalid(
+                        "Runway has no verified video input contract for this model.",
+                    ));
+                }
+            };
+            body[field] = json!(input.public(0)?);
             "video_to_video"
         }
         _ => return Err(invalid("Unsupported Runway video mode.")),

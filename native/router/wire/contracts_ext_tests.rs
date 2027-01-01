@@ -166,6 +166,15 @@ fn tripo_suno_venice_deepinfra_google_and_runway_prepare_and_reject() {
     ))
     .unwrap();
     assert_eq!(aop.path, "character_performance");
+    assert_eq!(
+        aop.data["character"],
+        json!({"type":"image","uri":arefs[0].url})
+    );
+    assert_eq!(
+        aop.data["reference"],
+        json!({"type":"video","uri":arefs[1].url})
+    );
+    assert!(aop.data.get("referenceVideoUri").is_none());
 
     let layers = cat.model("runway", "nano_banana_3_layers").unwrap();
     let lreq = dummy_req(
@@ -764,3 +773,6 @@ fn runway_video_image_and_audio_error_branches() {
     );
     assert!(prepare(&make_input(seed_aud, &req_sa, &[], &json!({}), &conn)).is_ok());
 }
+
+#[path = "contracts_runway_tests.rs"]
+mod runway_tests;
