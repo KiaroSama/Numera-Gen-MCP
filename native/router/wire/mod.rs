@@ -264,6 +264,11 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
+        "minimax-speech" if model.provider == "minimax" => json!({
+            "sample_rate":{"type":"integer","values":[8000,16000,22050,24000,32000,44100]},
+            "bit_rate":{"type":"integer","values":[32,64,128,256]},
+            "vol":{"type":"number","min":0,"max":10},
+        }),
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
             "resolution":{"type":"string","values":model.limits["resolutions"]},

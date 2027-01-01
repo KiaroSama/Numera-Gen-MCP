@@ -159,6 +159,41 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             let voice = p["voice_id"]
                 .as_str()
                 .unwrap_or("English_expressive_narrator");
+            let format = match p.get("output_format") {
+                None => "mp3",
+                Some(value) => value
+                    .as_str()
+                    .filter(|format| !format.is_empty())
+                    .ok_or_else(|| invalid("Choose a MiniMax audio format."))?,
+            };
+            let sample_rate = match p.get("sample_rate") {
+                None => 32000,
+                Some(value) => value
+                    .as_u64()
+                    .filter(|rate| matches!(*rate, 8000 | 16000 | 22050 | 24000 | 32000 | 44100))
+                    .ok_or_else(|| invalid("Choose a supported MiniMax sample rate."))?,
+            };
+            let bitrate = match (format, p.get("bit_rate")) {
+                ("mp3", None) => Some(128000),
+                ("mp3", Some(value)) => {
+                    // The shared controls express kbps; preserve existing explicit bps.
+                    let bps = match value.as_u64() {
+                        Some(rate @ (32 | 64 | 128 | 256)) => rate * 1000,
+                        Some(rate @ (32000 | 64000 | 128000 | 256000)) => rate,
+                        _ => return Err(invalid("Choose a supported MiniMax MP3 bitrate.")),
+                    };
+                    Some(bps)
+                }
+                (_, None) => None,
+                (_, Some(_)) => return Err(invalid("MiniMax bitrate applies only to MP3.")),
+            };
+            let volume = match p.get("vol") {
+                None => 1.0,
+                Some(value) => value
+                    .as_f64()
+                    .filter(|vol| vol.is_finite() && *vol > 0.0 && *vol <= 10.0)
+                    .ok_or_else(|| invalid("MiniMax volume must be greater than 0 and at most 10."))?,
+            };
             let mut body = json!({
                 "model": input.model.id,
                 "text": input.prompt()?,
@@ -166,16 +201,18 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 "voice_setting": {
                     "voice_id": voice,
                     "speed": p.get("speed").and_then(Value::as_f64).unwrap_or(1.0),
-                    "vol": p.get("vol").and_then(Value::as_f64).unwrap_or(1.0),
+                    "vol": volume,
                     "pitch": p.get("pitch").and_then(Value::as_i64).unwrap_or(0),
                 },
                 "audio_setting": {
-                    "sample_rate": p.get("sample_rate").and_then(Value::as_u64).unwrap_or(32000),
-                    "bitrate": p.get("bit_rate").and_then(Value::as_u64).unwrap_or(128000),
-                    "format": p.get("output_format").and_then(Value::as_str).unwrap_or("mp3"),
+                    "sample_rate": sample_rate,
+                    "format": format,
                     "channel": 1,
                 }
             });
+            if let Some(bitrate) = bitrate {
+                body["audio_setting"]["bitrate"] = json!(bitrate);
+            }
             copy_params(&mut body, p, &["language_boost"]);
             Ok(Operation::new("t2a_v2", body))
         }
