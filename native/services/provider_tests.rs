@@ -424,7 +424,64 @@ fn run_gflow_artifact_reads_output_and_reports_missing_file() {
         .code,
         "invalid_response"
     );
+    assert_gflow_image_references_do_not_reuse_existing_project_filenames(&dir, &tok);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+fn assert_gflow_image_references_do_not_reuse_existing_project_filenames(
+    dir: &std::path::Path,
+    tok: &CancellationToken,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("gflow");
+    // Model the upstream i2i filename deduplication in an existing labs.google project.
+    // The fake output echoes whichever reference the project cache selected.
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+set -eu
+cache="$(dirname "$0")/cache"
+mkdir -p "$cache"
+ref=''
+out=''
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --ref) shift; ref="$1";;
+        --out) shift; out="$1";;
+    esac
+    shift
+done
+name="$(basename "$ref")"
+if [ ! -f "$cache/$name" ]; then
+    cp "$ref" "$cache/$name"
+fi
+cp "$cache/$name" "$out/selected.png"
+echo '{}'
+"#,
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script, perms).unwrap();
+    for image in [
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
+    ] {
+        let art = run_gflow_artifact(
+            script.to_str(),
+            "nano-banana-2",
+            "image-to-image",
+            Some("edit"),
+            None,
+            None,
+            None,
+            &[image.to_owned()],
+            tok,
+        )
+        .unwrap();
+        assert_eq!(art.url, image);
+    }
 }
 
 #[test]
