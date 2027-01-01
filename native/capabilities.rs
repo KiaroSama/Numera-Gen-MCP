@@ -20,6 +20,11 @@ pub fn codex(model: &JsString) -> bool {
     model.starts_with("codex/") || model.starts_with("cx/")
 }
 
+pub(crate) fn nine_router_antigravity(connection: &Value, model: &JsString) -> bool {
+    connection["gateway"] == "9router"
+        && (model.starts_with("antigravity/") || model.starts_with("ag/"))
+}
+
 pub fn safe_options(value: &Value, allowed: Option<&Value>, depth: usize) -> Result<Value> {
     let object = value
         .as_object()
@@ -119,7 +124,9 @@ pub fn capabilities(connection: &Value, model: &JsString) -> Value {
         "unsupported"
     };
     let mut limitations = Vec::new();
-    if gateway.is_some() && model.starts_with("antigravity/") {
+    if (gateway.is_some() && model.starts_with("antigravity/"))
+        || nine_router_antigravity(connection, model)
+    {
         refs = "unsupported";
         limitations.push("Examined gateway Antigravity route forwards text only; reference editing is disabled until explicitly verified by a corrected gateway version.");
     }
