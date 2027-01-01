@@ -383,14 +383,15 @@ fn reclaim_stale_lock(path: &Path) -> bool {
         .ok()
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age > std::time::Duration::from_secs(300));
-    let dead_pid = fs::read(path)
+    let pid = fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .and_then(|val| val.get("pid").and_then(serde_json::Value::as_u64))
         .and_then(|pid| u32::try_from(pid).ok())
-        .filter(|&pid| pid > 0)
-        .is_some_and(|pid| !process_alive(pid));
-    if dead_pid || stale_age {
+        .filter(|&pid| pid > 0);
+    // Age alone is not evidence that a recorded owner stopped working.
+    // A slow or suspended live registration must retain its exclusive lock.
+    if pid.map_or(stale_age, |pid| !process_alive(pid)) {
         fs::remove_file(path).is_ok()
     } else {
         false
@@ -410,12 +411,13 @@ fn process_alive(pid: u32) -> bool {
     unsafe {
         let handle = OpenProcess(0x1000, 0, pid);
         if handle.is_null() {
-            return false;
+            // A denied/failed query is not proof that another process has exited.
+            return std::io::Error::last_os_error().raw_os_error() != Some(87);
         }
         let mut code = 0u32;
         let ok = GetExitCodeProcess(handle, &mut code) != 0;
         CloseHandle(handle);
-        ok && code == 259
+        !ok || code == 259
     }
 }
 

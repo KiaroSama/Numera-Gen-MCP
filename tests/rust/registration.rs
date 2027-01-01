@@ -127,3 +127,53 @@ fn registration_dry_run_backups_idempotence_and_active_lock_are_safe() {
     assert_eq!(std::fs::read(&file).unwrap(), after);
     assert_eq!(std::fs::read(&lock).unwrap(), b"other request");
 }
+
+#[test]
+fn registration_refuses_old_lock_owned_by_live_process() {
+    let workspace = Workspace::new();
+    let executable = workspace.0.join("numera-gen-mcp");
+    let config = workspace.0.join("config.json");
+    let file = workspace.0.join("host.json");
+    let lock = workspace.0.join("host.json.numera-lock");
+    let before = b"{\"mcpServers\":{\"other\":{\"command\":\"stay\"}}}\n";
+    std::fs::write(&file, before).unwrap();
+    let owner = json!({"pid": std::process::id()}).to_string();
+    std::fs::write(&lock, owner.as_bytes()).unwrap();
+    let aged = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    let handle = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap();
+    handle
+        .set_times(std::fs::FileTimes::new().set_modified(aged))
+        .unwrap();
+    drop(handle);
+    assert!(
+        std::fs::metadata(&lock)
+            .unwrap()
+            .modified()
+            .unwrap()
+            .elapsed()
+            .unwrap()
+            .as_secs()
+            > 300
+    );
+
+    let logger = Logger::new(&workspace.0.join("logs"), "ERROR");
+    assert_eq!(
+        register(
+            "ClaudeDesktop",
+            false,
+            &file,
+            &executable,
+            &config,
+            false,
+            &logger,
+        )
+        .unwrap_err()
+        .code,
+        "REGISTRATION_LOCKED"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(std::fs::read(&lock).unwrap(), owner.as_bytes());
+}
