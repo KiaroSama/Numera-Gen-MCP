@@ -183,6 +183,18 @@ fn unix_fake_gflow_and_uv_cover_runtime_branches() {
     assert_eq!(st_ok.credits.as_deref(), Some("420"));
     assert_eq!(run_login_with(Some(&gflow_ok)).unwrap()["ok"], true);
 
+    // A slow but verified session must not be killed by the old six-second cap.
+    let gflow_slow_auth = write_script(
+        "gflow-slow-auth",
+        "#!/bin/sh\ncase \"$1 $2\" in\n  \"--version \") echo \"gflow 0.125.0\";;\n  \"auth status\") sleep 7; echo \"Flow session verified.\";;\n  \"credits user\") echo \"420\";;\nesac\n",
+    );
+    let slow = status_with_bin(&dir, Some(gflow_slow_auth.clone()), false, None);
+    assert!(slow.authenticated);
+    assert_eq!(slow.credits.as_deref(), Some("420"));
+    let timed_out = probe_auth(&gflow_slow_auth, Duration::from_millis(80));
+    assert!(!timed_out.0);
+    assert!(timed_out.1.contains("Retry before signing in again"));
+
     let gflow_no_auth = write_script(
         "gflow-noauth",
         "#!/bin/sh\ncase \"$1 $2\" in\n  \"--version \") echo \"gflow 0.123.0\";;\n  \"auth status\") echo \"not logged in\"; exit 1;;\nesac\n",
