@@ -202,7 +202,21 @@ fn status(response: &Value) -> Result<Option<Outcome>> {
     }
 }
 
-fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> {
+fn row_for_job<'a>(row: &Model, base: &str, id: &str, obj: &'a Value) -> Result<&'a Value> {
+    let engine = row.engine.as_str();
+    // The documented direct Vidu status response carries the original task ID.
+    // Without it, a successful response cannot be bound to the polled handle.
+    // Leave nonofficial gateway contracts and other engines unchanged.
+    if row.provider == "vidu"
+        && engine == "vidu-video"
+        && matches!(
+            base,
+            "https://api.vidu.com/ent/v2" | "https://api.vidu.com/ent/v2/"
+        )
+        && obj["id"].as_str() != Some(id)
+    {
+        return Err(unexpected());
+    }
     let item = match engine {
         "kling" | "kling-draft" => values(&obj["data"])?
             .iter()
@@ -432,7 +446,7 @@ pub async fn poll(
             .collect::<Result<Vec<_>>>()?;
         return Ok(Outcome::Complete(files));
     }
-    let obj = row_for_job(&row.engine, id, &data)?;
+    let obj = row_for_job(row, session.base()?, id, &data)?;
     if let Some(state) = status(obj)? {
         return Ok(state);
     }
@@ -475,6 +489,54 @@ pub async fn cancel(
 #[cfg(test)]
 mod branch_tests {
     use super::*;
+
+    #[test]
+    fn direct_vidu_video_poll_requires_the_original_task_identity() {
+        let row = crate::router::catalog::get()
+            .unwrap()
+            .model("vidu", "viduq2")
+            .unwrap();
+        let expected = "job1";
+        let handle = json!({"kind":"generator","engine":"vidu-video","id":expected});
+        let complete = json!({
+            "id":expected,
+            "state":"success",
+            "creations":[
+                {"id":"creation1","url":"https://media.example/video.mp4"}
+            ]
+        });
+        for base in ["https://api.vidu.com/ent/v2", "https://api.vidu.com/ent/v2/"] {
+            let item = row_for_job(row, base, expected, &complete).unwrap();
+            assert!(status(item).unwrap().is_none());
+            let Outcome::Complete(items) = finished(row, item, &handle).unwrap() else {
+                panic!("Expected the original video result");
+            };
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].kind, Kind::Video);
+            assert_eq!(items[0].url, "https://media.example/video.mp4");
+
+            for state in ["success", "processing", "failed"] {
+                let mut missing = complete.clone();
+                missing["state"] = json!(state);
+                missing.as_object_mut().unwrap().remove("id");
+                assert!(row_for_job(row, base, expected, &missing).is_err());
+                for invalid_id in [json!("job2"), json!(42), Value::Null, json!("")] {
+                    missing["id"] = invalid_id;
+                    assert!(row_for_job(row, base, expected, &missing).is_err());
+                }
+            }
+            let pending = json!({"id":expected,"state":"processing"});
+            let item = row_for_job(row, base, expected, &pending).unwrap();
+            assert!(matches!(status(item).unwrap(), Some(Outcome::Pending(_))));
+        }
+        // Gateway contracts historically permit omitted IDs; retain that behavior.
+        let relay = "https://relay.example/v1";
+        let mut missing = complete.clone();
+        missing.as_object_mut().unwrap().remove("id");
+        assert!(row_for_job(row, relay, expected, &missing).is_ok());
+        missing["id"] = json!("job2");
+        assert!(row_for_job(row, relay, expected, &missing).is_err());
+    }
 
     #[test]
     fn task_helpers_cover_every_clause() {
