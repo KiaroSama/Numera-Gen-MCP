@@ -9,6 +9,7 @@ mod novel;
 pub(super) mod realtime_ws;
 mod replicate;
 mod replies;
+mod qwen3_async;
 mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
@@ -494,6 +495,9 @@ impl Input<'_> {
         }
         if engine == "replicate" {
             return replicate::prediction(self);
+        }
+        if qwen3_async::handles(self.model) {
+            return qwen3_async::prepare(self);
         }
         if legacy_ext::handles(engine) {
             return legacy_ext::prepare(self);
