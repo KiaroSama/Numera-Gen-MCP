@@ -99,3 +99,106 @@ test("saved silent audio decodes a real seekable waveform and a self-contained G
   await expect(wireframe).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Invalid GLB/)).toHaveCount(0);
 });
+
+test("a failed selected provider icon does not poison a different provider icon", async ({
+  page,
+}) => {
+  await page.route("**/api/connections", (route) => route.fulfill({ json: { connections: [] } }));
+  await page.route("**/api/providers", (route) =>
+    route.fulfill({
+      json: {
+        providers: [
+          {
+            id: "fal",
+            name: "Fal",
+            category: "api",
+            total_models: 1,
+            icon: { provider_id: "fal", file: "provider-icon/fal.svg", paired: false },
+          },
+          {
+            id: "openai",
+            name: "OpenAI",
+            category: "api",
+            total_models: 1,
+            icon: { provider_id: "openai", file: "provider-icon/openai.svg", paired: false },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/providers/*", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/provider-icon/fal.svg", (route) => route.fulfill({ status: 404 }));
+  await page.route("**/provider-icon/openai.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="8" fill="green"/></svg>',
+    }),
+  );
+
+  await page.goto("/desk/iconfail0/connections");
+  const fal = page.getByRole("button", { name: "Provider, Fal" });
+  await expect(fal.locator(".prov-tile")).toHaveText("FA");
+  await fal.click();
+  await page.getByRole("option", { name: /OpenAI/ }).click();
+  const selected = page.getByRole("button", { name: "Provider, OpenAI" });
+  const logo = selected.locator('img[src$="/provider-icon/openai.svg"]');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(20);
+});
+
+test("paired provider icons fail independently across dark and light themes", async ({ page }) => {
+  await page.route("**/api/connections", (route) => route.fulfill({ json: { connections: [] } }));
+  await page.route("**/api/providers", (route) =>
+    route.fulfill({
+      json: {
+        providers: [
+          {
+            id: "fal",
+            name: "Fal",
+            category: "api",
+            total_models: 1,
+            icon: { provider_id: "fal", file: "provider-icon/fal.svg", paired: false },
+          },
+          {
+            id: "midjourney",
+            name: "Midjourney",
+            category: "api",
+            total_models: 1,
+            icon: {
+              provider_id: "midjourney",
+              paired: true,
+              dark_file: "provider-icon/midjourney-dark.svg",
+              light_file: "provider-icon/midjourney-light.svg",
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/providers/*", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/provider-icon/*.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="8" fill="white"/></svg>',
+    }),
+  );
+  await page.route("**/provider-icon/midjourney-light.svg", (route) =>
+    route.fulfill({ status: 404 }),
+  );
+
+  await page.goto("/desk/iconpair0/connections");
+  await page.getByRole("button", { name: "Provider, Fal" }).click();
+  await page.getByRole("option", { name: /Midjourney/ }).click();
+  const selected = page.getByRole("button", { name: "Provider, Midjourney" });
+  const darkLogo = selected.locator('img[src$="/provider-icon/midjourney-dark.svg"]');
+  const lightFallback = selected.locator(".icon-light");
+  await expect(lightFallback).toHaveText("MI");
+  await expect(darkLogo).toBeVisible();
+  await expect.poll(() => darkLogo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(20);
+  await page.getByRole("button", { name: /Switch to Light mode/i }).click();
+  await expect(lightFallback).toBeVisible();
+  await expect(darkLogo).toBeHidden();
+  await page.getByRole("button", { name: /Switch to Dark mode/i }).click();
+  await expect(darkLogo).toBeVisible();
+  await expect(lightFallback).toBeHidden();
+});
