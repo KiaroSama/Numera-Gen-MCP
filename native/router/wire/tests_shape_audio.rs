@@ -709,3 +709,63 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         5_000
     );
 }
+
+#[test]
+fn flow_image_reference_caps_reject_excess_before_child_preparation() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = cjson!({});
+    let refs: Vec<_> = (0..15)
+        .map(|i| {
+            ref_item(
+                Kind::Image,
+                "reference",
+                &format!("https://example.invalid/ref-{i}.png"),
+            )
+        })
+        .collect();
+    for (id, cap) in [
+        ("nano-banana-2", 10),
+        ("nano-banana-2-lite", 3),
+        ("nano-banana-3", 14),
+    ] {
+        let m = catalog.model("flow", id).unwrap();
+        assert_eq!(m.limits["max_references"], json!(cap));
+        for count in [1, cap] {
+            let op = call(
+                m,
+                "image-to-image",
+                Some("turn"),
+                json!({"aspect_ratio":"16:9"}),
+                &refs[..count],
+                &conn,
+            )
+            .unwrap();
+            assert_eq!(op.path, "gflow-cli");
+            let expected = refs[..count].iter().map(|r| &r.url).collect::<Vec<_>>();
+            assert_eq!(op.data()["references"], json!(expected));
+            assert_eq!(op.data()["model"], id);
+            assert_eq!(op.data()["aspect_ratio"], "16:9");
+        }
+        let error = call(
+            m,
+            "image-to-image",
+            Some("turn"),
+            json!({}),
+            &refs[..cap + 1],
+            &conn,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.code, "invalid_input");
+        assert_eq!(
+            error.message,
+            "The selected mode cannot use all references or masks."
+        );
+        let text = call(m, "text-to-image", Some("turn"), json!({}), &[], &conn).unwrap();
+        assert_eq!(text.path, "gflow-cli");
+        assert!(text.data().get("references").is_none());
+        assert!(
+            call(m, "text-to-image", Some("turn"), json!({}), &refs[..1], &conn).is_err()
+        );
+    }
+}
