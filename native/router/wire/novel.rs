@@ -24,6 +24,18 @@ fn text(v: &Value) -> bool {
 }
 
 fn captions(value: &Value) -> bool {
+    captions_with_limit(value, 16)
+}
+
+fn character_limit(model: &str) -> usize {
+    match model {
+        "nai-diffusion-5-full" | "nai-diffusion-5-curated" | "nai-diffusion-5-full-inpainting" => 22,
+        id if id.starts_with("nai-diffusion-4-") => 6,
+        _ => 0,
+    }
+}
+
+fn captions_with_limit(value: &Value, max_characters: usize) -> bool {
     let Some(object) = value.as_object() else {
         return false;
     };
@@ -33,7 +45,7 @@ fn captions(value: &Value) -> bool {
             cap.iter().all(|(key, v)| match key.as_str() {
                 "base_caption" => text(v),
                 "char_captions" => v.as_array().is_some_and(|a| {
-                    a.len() <= 16
+                    a.len() <= max_characters
                         && a.iter().all(|item| {
                             text(&item["char_caption"])
                                 && points(&item["centers"])
@@ -47,17 +59,24 @@ fn captions(value: &Value) -> bool {
     }) && value["caption"].is_object()
 }
 
-fn expand_characters(params: &mut Value, prompt: &str) -> Result<()> {
+fn expand_characters(params: &mut Value, prompt: &str, max_characters: usize) -> Result<()> {
     let Some(people) = params
         .as_object_mut()
         .and_then(|map| map.remove("characters"))
     else {
         return Ok(());
     };
+    if max_characters == 0 {
+        return Err(invalid("This model does not support character prompting."));
+    }
     let people = people
         .as_array()
-        .filter(|a| !a.is_empty() && a.len() <= 16)
-        .ok_or_else(|| invalid("Add between 1 and 16 distinct character descriptions."))?;
+        .filter(|a| !a.is_empty() && a.len() <= max_characters)
+        .ok_or_else(|| {
+            invalid(&format!(
+                "Add between 1 and {max_characters} distinct character descriptions."
+            ))
+        })?;
     if params.get("v4_prompt").is_some() || params.get("v4_negative_prompt").is_some() {
         return Err(invalid(
             "Supply character cards or native caption objects, not both.",
@@ -243,10 +262,16 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     } else {
         let id = &input.model.id;
         let prompt = input.prompt()?;
-        expand_characters(&mut params, prompt)?;
+        let max_characters = character_limit(id);
+        expand_characters(&mut params, prompt, max_characters)?;
         if !params.as_object().is_some_and(|m| {
             m.iter().all(|(k, v)| {
-                FIELDS.split_ascii_whitespace().any(|field| field == k) && validate(k, v)
+                FIELDS.split_ascii_whitespace().any(|field| field == k)
+                    && if matches!(k.as_str(), "v4_prompt" | "v4_negative_prompt") {
+                        captions_with_limit(v, max_characters)
+                    } else {
+                        validate(k, v)
+                    }
             })
         }) {
             return Err(invalid(
@@ -528,5 +553,107 @@ mod tests {
         assert!(call(&tool_rm, &rt, std::slice::from_ref(&img)).is_err());
         rt.prompt = None;
         assert!(call(&tool_rm, &rt, &[img]).is_ok());
+    }
+
+    #[test]
+    fn novel_character_counts_follow_catalog_model_family() {
+        let cat = crate::router::catalog::get().unwrap();
+        let conn = crate::compat::value::json!({});
+        let cards = |count| {
+            (0..count)
+                .map(|i| json!({"description":format!("person {i}"),"centers":[{"x":0.5,"y":0.5}],"avoid":format!("avoid {i}")}))
+                .collect::<Vec<_>>()
+        };
+        let native_captions = |count| {
+            json!({
+                "caption":{"base_caption":"scene","char_captions":(0..count)
+                    .map(|i| json!({"char_caption":format!("person {i}"),"centers":[{"x":0.5,"y":0.5}]}))
+                    .collect::<Vec<_>>()},
+                "use_coords":true,"use_order":true
+            })
+        };
+
+        for (id, max) in [
+            ("nai-diffusion-5-full", 22),
+            ("nai-diffusion-5-curated", 22),
+            ("nai-diffusion-4-5-full", 6),
+            ("nai-diffusion-4-curated-preview", 6),
+        ] {
+            let m = cat.model("novelai", id).unwrap();
+            assert_eq!(m.limits["max_characters"], json!(max));
+            let mut r = req(
+                "text-to-image",
+                Some("scene"),
+                json!({"human_confirmed":true,"characters":cards(max)}),
+                vec![],
+            );
+            let op = prep(m, &r, &[], &conn).unwrap();
+            let params = &op.data()["parameters"];
+            let pos = params["v4_prompt"]["caption"]["char_captions"]
+                .as_array()
+                .unwrap();
+            let neg = params["v4_negative_prompt"]["caption"]["char_captions"]
+                .as_array()
+                .unwrap();
+            assert_eq!(pos.len(), max);
+            assert_eq!(neg.len(), max);
+            for i in 0..max {
+                assert_eq!(pos[i]["char_caption"], format!("person {i}"));
+                assert_eq!(neg[i]["char_caption"], format!("avoid {i}"));
+            }
+            r.parameters["characters"] = json!(cards(max + 1));
+            assert!(prep(m, &r, &[], &conn).is_err());
+            r.parameters = json!({
+                "human_confirmed":true,
+                "v4_prompt":native_captions(max),
+                "v4_negative_prompt":native_captions(max)
+            });
+            assert!(prep(m, &r, &[], &conn).is_ok());
+            for key in ["v4_prompt", "v4_negative_prompt"] {
+                r.parameters[key] = native_captions(max + 1);
+                assert!(prep(m, &r, &[], &conn).is_err());
+                r.parameters[key] = native_captions(max);
+            }
+        }
+
+        let legacy = cat.model("novelai", "nai-diffusion-3").unwrap();
+        let mut r = req(
+            "text-to-image",
+            Some("scene"),
+            json!({"human_confirmed":true,"characters":cards(1)}),
+            vec![],
+        );
+        assert!(prep(legacy, &r, &[], &conn).is_err());
+        r.parameters = json!({"human_confirmed":true,"v4_prompt":native_captions(1)});
+        assert!(prep(legacy, &r, &[], &conn).is_err());
+        r.parameters["v4_prompt"] = native_captions(0);
+        assert!(prep(legacy, &r, &[], &conn).is_ok());
+
+        let infill = cat.model("novelai", "nai-diffusion-5-full-inpainting").unwrap();
+        let png = png_data();
+        let refs = [
+            ref_item(Kind::Image, "base", &png),
+            ref_item(Kind::Image, "mask", &png),
+        ];
+        let mut r = req(
+            "image-to-image",
+            Some("scene"),
+            json!({"human_confirmed":true,"characters":cards(22)}),
+            vec![
+                crate::router::wire::tests_prepare::input_ref(Kind::Image, "base", &png),
+                crate::router::wire::tests_prepare::input_ref(Kind::Image, "mask", &png),
+            ],
+        );
+        let op = prep(infill, &r, &refs, &conn).unwrap();
+        assert_eq!(op.data()["action"], "infill");
+        assert_eq!(
+            op.data()["parameters"]["v4_prompt"]["caption"]["char_captions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            22
+        );
+        r.parameters["characters"] = json!(cards(23));
+        assert!(prep(infill, &r, &refs, &conn).is_err());
     }
 }
