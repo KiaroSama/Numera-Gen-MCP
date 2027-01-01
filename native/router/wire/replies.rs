@@ -422,6 +422,9 @@ pub(super) fn parse(
             &msg.chars().take(240).collect::<String>(),
         ));
     }
+    if super::qwen2_image::handles(row) {
+        return Ok(Outcome::Complete(super::qwen2_image::parse(&obj)?));
+    }
     match engine {
         "openai-image" | "relay-image" | "deep-image" | "meta-image" | "grok-image"
         | "surplus-image" | "openrouter-image" | "ideogram" | "ideogram-v2"

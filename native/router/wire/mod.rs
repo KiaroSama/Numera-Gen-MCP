@@ -6,6 +6,7 @@ mod image;
 pub(super) mod legacy_ext;
 mod media;
 mod novel;
+mod qwen2_image;
 pub(super) mod realtime_ws;
 mod replicate;
 mod replies;
@@ -103,6 +104,9 @@ pub struct Input<'a> {
 }
 
 fn allowed(model: &Model) -> &'static str {
+    if qwen2_image::handles(model) {
+        return qwen2_image::FIELDS;
+    }
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
