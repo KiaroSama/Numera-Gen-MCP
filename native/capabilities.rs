@@ -33,8 +33,6 @@ pub fn safe_options(value: &Value, allowed: Option<&Value>, depth: usize) -> Res
     const RESERVED: &[&str] = &[
         "model",
         "prompt",
-        "n",
-        "count",
         "image",
         "images",
         "image_url",
@@ -68,7 +66,9 @@ pub fn safe_options(value: &Value, allowed: Option<&Value>, depth: usize) -> Res
                     && JsString::from_utf16(units[4..].to_vec())
                         .contains_ascii_case_insensitive("key")
             });
-        if key.as_str().is_some_and(|key| RESERVED.contains(&key))
+        if key.as_str().is_some_and(|key| {
+            RESERVED.contains(&key) || crate::router::usage::OUTPUT_COUNT_FIELDS.contains(&key)
+        })
             || sensitive
             || allowed
                 .and_then(Value::as_array)
