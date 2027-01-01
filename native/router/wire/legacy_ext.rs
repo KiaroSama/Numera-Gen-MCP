@@ -380,9 +380,28 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                     .refs
                     .first()
                     .ok_or_else(|| invalid("Supply a source image."))?;
+                super::media_role(src, Kind::Image, &["base", "image", "reference"])?;
                 op.file("image", src);
-                if let Some(mask) = input.refs.iter().find(|r| r.role == "mask") {
-                    op.file("mask", mask);
+                let mut count = 0;
+                let mut masked = false;
+                for r in input.refs.iter().skip(1) {
+                    super::media_role(r, Kind::Image, &["image", "reference", "mask"])?;
+                    if r.role == "mask" {
+                        if masked {
+                            return Err(invalid("Ideogram precise edit accepts only one mask."));
+                        }
+                        op.file("mask", r);
+                        masked = true;
+                    } else {
+                        op.file("reference_images", r);
+                        count += 1;
+                    }
+                }
+                let max_refs = if masked { 3 } else { 4 };
+                if count > max_refs {
+                    return Err(invalid(
+                        "Ideogram precise edit accepts up to four references, or three with a mask.",
+                    ));
                 }
             }
             Ok(op)

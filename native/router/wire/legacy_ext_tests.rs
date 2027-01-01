@@ -239,6 +239,57 @@ fn legacy_ext_encodes_all_official_contracts() {
 }
 
 #[test]
+fn ideogram_precise_edit_preserves_reference_images_and_enforces_mask_limit() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let m = model(
+        "ideogram",
+        "ideogram-4-6",
+        "ideogram-v2",
+        &["image-to-image"],
+    );
+    let make = |refs: &[Reference]| {
+        prepare(&Input {
+            model: &m,
+            request: &req("image-to-image", "edit"),
+            refs,
+            parameters: &json!({}),
+            connection: &conn,
+        })
+    };
+    let good = [
+        img_ref("image"),
+        img_ref("reference"),
+        img_ref("image"),
+        img_ref("mask"),
+        img_ref("reference"),
+    ];
+    let op = make(&good).unwrap();
+    assert_eq!(op.path, "v2/image/precise-edit/ideogram-4-6");
+    assert_eq!(
+        op.identity()["parts"],
+        json!(["image", "reference_images", "reference_images", "mask", "reference_images"])
+    );
+    assert!(make(&[img_ref("mask"), img_ref("image")]).is_err());
+    let mut too_many = good.to_vec();
+    too_many.push(img_ref("reference"));
+    assert!(make(&too_many).is_err());
+    let mut duplicate = good.to_vec();
+    duplicate.push(img_ref("mask"));
+    assert!(make(&duplicate).is_err());
+    let unmasked = [
+        img_ref("base"),
+        img_ref("reference"),
+        img_ref("reference"),
+        img_ref("reference"),
+        img_ref("reference"),
+    ];
+    assert!(make(&unmasked).is_ok());
+    let mut extra = unmasked.to_vec();
+    extra.push(img_ref("reference"));
+    assert!(make(&extra).is_err());
+}
+
+#[test]
 fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
     let empty = ConfigValue::from_serde(&json!({})).unwrap();
     let vertex = model(
