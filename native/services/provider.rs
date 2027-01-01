@@ -293,7 +293,8 @@ fn run_gflow_artifact(
     let is_video = mode.ends_with("-video");
     let kind = if is_video { Kind::Video } else { Kind::Image };
     let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
-    let work_dir = std::env::temp_dir().join(format!("numera-gflow-{}", uuid::Uuid::new_v4()));
+    let run_id = uuid::Uuid::new_v4();
+    let work_dir = std::env::temp_dir().join(format!("numera-gflow-{run_id}"));
     std::fs::create_dir_all(&work_dir).map_err(|_| NumeraError::storage())?;
     let _guard = TempDirGuard(work_dir.clone());
     let mut ref_paths = Vec::with_capacity(ref_urls.len());
@@ -314,7 +315,9 @@ fn run_gflow_artifact(
         let bytes = STANDARD
             .decode(b64)
             .map_err(|_| invalid("Could not decode reference image for Google Flow."))?;
-        let p = work_dir.join(format!("ref-{idx}.{ext}"));
+        // Upstream i2i can reuse an existing project image by basename alone.
+        // Distinct staged inputs must not accidentally select a prior run's image.
+        let p = work_dir.join(format!("ref-{run_id}-{idx}.{ext}"));
         std::fs::write(&p, bytes).map_err(|_| NumeraError::storage())?;
         ref_paths.push(p);
     }
