@@ -345,6 +345,18 @@ pub(super) fn parse(
 ) -> Result<Outcome> {
     let engine = row.engine.as_str();
     let kind = output(row)?;
+    if engine == "stable-audio" && row.provider == "stability" && row.id == "stable-audio-2.5" {
+        // The requested 2.5 endpoint returns completed audio synchronously. Never
+        // interpret a JSON ID or nonterminal status as a job for this endpoint.
+        let detected = mime(kind, &response.bytes)?;
+        if response.status != 200
+            || !matches!(detected, "audio/wav" | "audio/mpeg")
+            || (detected == "audio/wav" && response.bytes.get(8..12) != Some(b"WAVE"))
+        {
+            return Err(unexpected());
+        }
+        return Ok(Outcome::Complete(vec![bytes(kind, &response.bytes)?]));
+    }
     if engine == "openai-image"
         && response
             .mime
