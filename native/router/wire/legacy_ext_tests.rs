@@ -373,6 +373,46 @@ fn req_with_urls(mode: &str, prompt: &str, urls: &[&str]) -> Request {
 }
 
 #[test]
+fn luma_video_rejects_unsupported_keyframe_combinations() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let urls = [
+        "https://example.invalid/first.png",
+        "https://example.invalid/last.png",
+        "https://example.invalid/extra.png",
+    ];
+    let refs: Vec<_> = urls
+        .iter()
+        .map(|url| Reference {
+            kind: Kind::Image,
+            role: "image".into(),
+            url: (*url).into(),
+        })
+        .collect();
+    for id in ["ray-2", "ray-flash-2"] {
+        let m = model("luma", id, "luma-video", &["image-to-video"]);
+        let make = |count: usize, looping: bool| {
+            prepare(&Input {
+                model: &m,
+                request: &req_with_urls("image-to-video", "pan", &urls[..count]),
+                refs: &refs[..count],
+                parameters: &json!({"duration": 5, "loop": looping}),
+                connection: &conn,
+            })
+        };
+        assert!(make(3, false).is_err());
+        assert!(make(2, true).is_err());
+        let two = make(2, false).unwrap();
+        assert_eq!(two.data()["keyframes"]["frame0"]["url"], urls[0]);
+        assert_eq!(two.data()["keyframes"]["frame1"]["url"], urls[1]);
+        assert_eq!(two.data()["loop"], false);
+        let one = make(1, true).unwrap();
+        assert_eq!(one.data()["keyframes"]["frame0"]["url"], urls[0]);
+        assert!(one.data()["keyframes"].get("frame1").is_none());
+        assert_eq!(one.data()["loop"], true);
+    }
+}
+
+#[test]
 fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     let conn = ConfigValue::from_serde(&json!({})).unwrap();
     let pub_ref = Reference {
