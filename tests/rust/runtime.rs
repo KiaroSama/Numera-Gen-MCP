@@ -66,6 +66,30 @@ fn exact_source_nested_signed_query_redaction_preserves_status_without_private_v
 }
 
 #[test]
+fn diagnostics_redact_quoted_headers_cookie_lines_and_websocket_url_fragments() {
+    let diagnostic = r#"request failed {"x-api-key": "synthetic-quoted-key", "Authorization": "Bearer synthetic-quoted-auth"}"#;
+    let redacted = numera_gen_mcp::logging::redact_text(diagnostic);
+    assert!(!redacted.contains("synthetic-quoted-key"));
+    assert!(!redacted.contains("synthetic-quoted-auth"));
+    assert!(redacted.contains("request failed"));
+
+    let redacted = numera_gen_mcp::logging::redact_text(
+        "Cookie: session=synthetic-cookie; other=synthetic-cookie-two\nstatus 401",
+    );
+    assert!(!redacted.contains("synthetic-cookie"));
+    assert!(redacted.contains("status 401"));
+
+    let redacted = numera_gen_mcp::logging::redact_text(
+        "wss://example.invalid/socket?token=synthetic-query#synthetic-fragment",
+    );
+    assert_eq!(redacted, "wss://example.invalid/socket");
+    let quoted_partial = numera_gen_mcp::logging::redact_text(
+        r#"x-goog-api-key: "synthetic-partial-value"#,
+    );
+    assert!(!quoted_partial.contains("synthetic-partial-value"));
+}
+
+#[test]
 fn fixture_cleanup_retries_only_documented_windows_transient_errors() {
     for code in [32, 145, 303] {
         assert!(common::cleanup_retryable(

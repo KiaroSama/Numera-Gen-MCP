@@ -14,6 +14,8 @@ struct Patterns {
     key_scheme: Regex,
     basic_scheme: Regex,
     api_headers: Regex,
+    quoted_headers: Regex,
+    cookie_headers: Regex,
     data_urls: Regex,
 }
 
@@ -22,10 +24,15 @@ fn patterns() -> &'static Patterns {
     PATTERNS.get_or_init(|| Patterns {
         sensitive: Regex::new("(?i)authorization|proxy-authorization|cookie|set-cookie|token|key|secret|password|signature|prompt|base64|b64_json|inlineData|data_url|path|credential")
             .expect("static sensitive field pattern"),
-        urls: Regex::new(r#"https?://[^\s\"<>]+"#).expect("static URL pattern"),
+        urls: Regex::new(r#"(?:https?|wss?)://[^\s\"<>]+"#).expect("static URL pattern"),
         bearer: Regex::new(r"(?i)\bBearer\s+\S+").expect("static bearer pattern"),
         key_scheme: Regex::new(r"(?i)\bKey\s+\S+").expect("static key auth pattern"),
         basic_scheme: Regex::new(r"(?i)\bBasic\s+[A-Za-z0-9+/=_-]+").expect("static basic auth pattern"),
+        // Child-tool diagnostics can contain JSON-style quoted header names or values.
+        quoted_headers: Regex::new(r#"(?i)\b(x-api-key|x-goog-api-key|proxy-authorization|authorization|set-cookie|cookie)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?)"#)
+            .expect("static quoted header secret pattern"),
+        cookie_headers: Regex::new(r#"(?i)\b(set-cookie|cookie)["']?[ \t]*[:=][ \t]*[^ \t"'\r\n][^\r\n]*"#)
+            .expect("static cookie header secret pattern"),
         api_headers: Regex::new(r#"(?i)\b(x-api-key|x-goog-api-key|proxy-authorization|authorization)\s*[:=]\s*[^\s\"';,]+"#).expect("static header secret pattern"),
         data_urls: Regex::new(r"(?i)data:[a-z0-9.+-]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=_-]+").expect("static data URL pattern"),
     })
@@ -53,12 +60,15 @@ pub fn redact(value: &Value, depth: usize) -> Value {
                     |_| "[REDACTED]".into(),
                     |mut url| {
                         url.set_query(None);
+                        url.set_fragment(None);
                         let _ = url.set_username("");
                         let _ = url.set_password(None);
                         url.to_string()
                     },
                 )
             });
+            let text = p.cookie_headers.replace_all(&text, "$1: [REDACTED]");
+            let text = p.quoted_headers.replace_all(&text, "$1: [REDACTED]");
             let text = p.data_urls.replace_all(&text, "data:[REDACTED]");
             let text = p.bearer.replace_all(&text, "Bearer [REDACTED]");
             let text = p.key_scheme.replace_all(&text, "Key [REDACTED]");
