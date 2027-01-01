@@ -66,13 +66,18 @@ pub(super) fn configured_models(
         .collect()
 }
 
-fn category_for_provider(p: &catalog::Provider) -> &'static str {
+fn category_for_provider(
+    p: &catalog::Provider,
+    summary: Option<&catalog::ProviderSummary>,
+) -> &'static str {
     if p.id == "flow" {
         "CLI / Browser"
-    } else if p.id == "comfyui" {
-        "Local workflow"
-    } else if p.credential.is_some() {
+    } else if summary.is_some_and(|s| s.has_api) {
         "API"
+    } else if summary.is_some_and(|s| s.has_local) {
+        "Local workflow"
+    } else if summary.is_some_and(|s| s.has_cookie) {
+        "Cookie / Browser"
     } else {
         "Discovery"
     }
@@ -110,7 +115,7 @@ fn cached_providers() -> Result<&'static [CachedProvider]> {
         .iter()
         .map(|p| {
             let summary = cat.summary(&p.id);
-            let category = category_for_provider(p);
+            let category = category_for_provider(p, summary);
             let modalities: Vec<String> = summary
                 .map(|s| s.outputs.iter().cloned().collect())
                 .unwrap_or_default();
@@ -230,7 +235,7 @@ impl Studio {
             "provider": {
                 "id": p.id,
                 "name": p.name,
-                "category": category_for_provider(p),
+                "category": category_for_provider(p, summary),
                 "docs": p.docs,
                 "website": p.docs,
                 "base_url": p.base,
@@ -473,16 +478,26 @@ mod tests {
     fn provider_category_summary_and_cache_cover_all_branches() {
         let cat = catalog::get().unwrap();
         assert_eq!(
-            category_for_provider(cat.provider("flow").unwrap()),
+            category_for_provider(cat.provider("flow").unwrap(), cat.summary("flow")),
             "CLI / Browser"
         );
         assert_eq!(
-            category_for_provider(cat.provider("comfyui").unwrap()),
+            category_for_provider(cat.provider("comfyui").unwrap(), cat.summary("comfyui")),
             "Local workflow"
         );
         assert_eq!(
-            category_for_provider(cat.provider("openai").unwrap()),
+            category_for_provider(cat.provider("openai").unwrap(), cat.summary("openai")),
             "API"
+        );
+        for id in ["lovart", "midjourney", "udio"] {
+            assert_eq!(
+                category_for_provider(cat.provider(id).unwrap(), cat.summary(id)),
+                "Cookie / Browser"
+            );
+        }
+        assert_eq!(
+            category_for_provider(cat.provider("openai").unwrap(), None),
+            "Discovery"
         );
         let items = cached_providers().unwrap();
         assert!(items.len() >= 20);
