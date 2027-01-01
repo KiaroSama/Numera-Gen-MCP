@@ -252,6 +252,9 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
     let Some(m) = model else {
         return 10;
     };
+    if m.provider == "qwen" && m.id == "wan2.5-i2i-preview" {
+        return 4;
+    }
     if m.provider == "fireworks" {
         return 1;
     }

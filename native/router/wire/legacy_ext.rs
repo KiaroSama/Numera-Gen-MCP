@@ -263,6 +263,44 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                     "watermark",
                 ],
             );
+            if input.model.provider == "qwen"
+                && input.model.id == "wan2.5-i2i-preview"
+                && mode == "image-to-image"
+            {
+                let options = p.as_object().ok_or_else(|| invalid("Invalid Wan parameters."))?;
+                if options.keys().any(|key| !matches!(
+                    key.as_str(), "size" | "n" | "seed" | "negative_prompt" | "prompt_extend" | "watermark"
+                )) {
+                    return Err(invalid("Unsupported Wan 2.5 editing parameter."));
+                }
+                if input.prompt()?.chars().count() > 2000 {
+                    return Err(invalid("Wan 2.5 editing accepts up to 2000 prompt characters."));
+                }
+                if !(1..=3).contains(&input.refs.len()) {
+                    return Err(invalid("Wan 2.5 editing requires one to three images."));
+                }
+                if let Some(n) = p.get("n")
+                    && !n.as_u64().is_some_and(|n| (1..=4).contains(&n))
+                {
+                    return Err(invalid("Wan 2.5 editing accepts one to four outputs."));
+                }
+                // The upstream default is four billable images; our default is one.
+                params["n"] = p.get("n").cloned().unwrap_or(json!(1));
+                let mut msg_input = json!({
+                    "prompt": input.prompt()?,
+                    "images": input.images()?
+                });
+                if let Some(negative) = params.as_object_mut().and_then(|m| m.remove("negative_prompt"))
+                {
+                    msg_input["negative_prompt"] = negative;
+                }
+                let mut op = Operation::new(
+                    "services/aigc/image2image/image-synthesis",
+                    json!({"model":input.model.id,"input":msg_input,"parameters":params}),
+                );
+                op.headers.insert("X-DashScope-Async".into(), "enable".into());
+                return Ok(op);
+            }
             let mut msg_input = json!({"prompt": input.prompt()?});
             if mode == "image-to-image" && !input.refs.is_empty() {
                 msg_input["images"] = json!(input.images()?);

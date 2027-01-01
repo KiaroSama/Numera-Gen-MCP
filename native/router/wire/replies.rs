@@ -334,6 +334,9 @@ pub(super) fn job(row: &Model, base: &str, obj: &Value) -> Result<Value> {
         }
         _ => {}
     }
+    if row.provider == "qwen" && row.id == "wan2.5-i2i-preview" {
+        detail["wan25_edit"] = json!(true);
+    }
     Ok(json!({"kind":"generator","id":id,"engine":engine,"detail":detail}))
 }
 

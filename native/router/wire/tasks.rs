@@ -312,6 +312,37 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
             );
         }
         "qwen-image" => {
+            if model.provider == "qwen"
+                && model.id == "wan2.5-i2i-preview"
+                && handle["detail"]["wan25_edit"] == true
+            {
+                let results = values(&obj["output"]["results"])?;
+                let mut failures = 0u64;
+                for item in results {
+                    if let Some(url) = item["url"].as_str() {
+                        if item.get("code").is_some() {
+                            return Err(unexpected());
+                        }
+                        items.push(artifact(kind, url)?);
+                    } else if item["code"].as_str().is_some_and(|code| !code.is_empty()) {
+                        failures += 1;
+                    } else {
+                        return Err(unexpected());
+                    }
+                }
+                let metrics = &obj["output"]["task_metrics"];
+                let success = items.len() as u64;
+                if !(1..=4).contains(&(success + failures))
+                    || success == 0
+                    || metrics["TOTAL"].as_u64() != Some(success + failures)
+                    || metrics["SUCCEEDED"].as_u64() != Some(success)
+                    || metrics["FAILED"].as_u64() != Some(failures)
+                    || obj["usage"]["image_count"].as_u64() != Some(success)
+                {
+                    return Err(unexpected());
+                }
+                return Ok(Outcome::Complete(items));
+            }
             for item in values(&obj["output"]["results"])? {
                 items.push(artifact(
                     kind,
@@ -433,6 +464,13 @@ pub async fn poll(
         return Ok(Outcome::Complete(files));
     }
     let obj = row_for_job(&row.engine, id, &data)?;
+    if row.provider == "qwen"
+        && row.id == "wan2.5-i2i-preview"
+        && handle["detail"]["wan25_edit"] == true
+        && obj["output"]["task_id"].as_str() != Some(id)
+    {
+        return Err(unexpected());
+    }
     if let Some(state) = status(obj)? {
         return Ok(state);
     }
@@ -475,6 +513,35 @@ pub async fn cancel(
 #[cfg(test)]
 mod branch_tests {
     use super::*;
+
+    #[test]
+    fn wan25_mixed_result_keeps_successful_images_and_rejects_wrong_usage() {
+        let m = Model {
+            provider: "qwen".into(), id: "wan2.5-i2i-preview".into(), name: "Wan".into(),
+            modes: vec!["image-to-image".into()], engine: "qwen-image".into(),
+            limits: json!({}), note: None,
+        };
+        let handle = super::super::replies::job(&m, "https://dashscope-intl.aliyuncs.com/api/v1",
+            &json!({"output":{"task_id":"task-1","task_status":"PENDING"}})).unwrap();
+        assert_eq!(handle["detail"]["wan25_edit"], true);
+        let mut response = json!({
+            "output":{"task_id":"task-1","task_status":"SUCCEEDED",
+                "results":[{"url":"https://example.com/a.png"},{"code":"Rejected","message":"Failed"}],
+                "task_metrics":{"TOTAL":2,"FAILED":1,"SUCCEEDED":1}},
+            "usage":{"image_count":1}
+        });
+        match finished(&m, &response, &handle).unwrap() {
+            Outcome::Complete(items) => assert_eq!(items.len(),1),
+            _ => panic!("expected successful artifact"),
+        }
+        response["usage"]["image_count"] = json!(2);
+        assert!(finished(&m,&response,&handle).is_err());
+        response["output"]["results"][1] = json!({"url":"https://example.com/b.png"});
+        response["output"]["task_metrics"] = json!({"TOTAL":2,"FAILED":0,"SUCCEEDED":2});
+        // Old handles remain usable without the marker.
+        let legacy = json!({"kind":"generator","id":"task-1","engine":"qwen-image","detail":{}});
+        assert!(matches!(finished(&m,&response,&legacy),Ok(Outcome::Complete(_))));
+    }
 
     #[test]
     fn task_helpers_cover_every_clause() {
