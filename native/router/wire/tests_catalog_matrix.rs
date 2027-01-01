@@ -127,6 +127,9 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     "grok-edit" => {
                         params["operation"] = json!("edit");
                     }
+                    "runway-upscale" if model.id == "enhance_frame_rate" => {
+                        params["targetFramerate"] = json!("60");
+                    }
                     "qwen-speech" => {
                         params["voice"] = json!("fixture-voice-id");
                     }

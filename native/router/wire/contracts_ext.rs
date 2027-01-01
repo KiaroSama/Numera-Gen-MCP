@@ -473,6 +473,16 @@ fn prepare_runway_upscale(input: &Input<'_>) -> Result<Operation> {
         copy_params(&mut body, input.parameters, &["outputFormat"]);
         Ok(Operation::new("video_to_hdr", body))
     } else {
+        if id == "enhance_frame_rate" {
+            let rates = ["24", "25", "30", "48", "50", "60", "120", "23_98", "29_97", "59_94"];
+            if input.parameters.as_object().is_none_or(|p| p.len() != 1)
+                || !input.parameters["targetFramerate"]
+                    .as_str()
+                    .is_some_and(|r| rates.contains(&r))
+            {
+                return Err(invalid("Enhance Frame Rate requires a supported targetFramerate only."));
+            }
+        }
         let _ = input.one(Kind::Video, &["video", "base"])?;
         body["videoUri"] = json!(input.public(0)?);
         copy_params(
