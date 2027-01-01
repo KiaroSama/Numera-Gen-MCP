@@ -217,7 +217,7 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
             .and_then(|arr| {
                 if arr.iter().any(|v| v == "video") {
                     Some("video")
-                } else if arr.iter().any(|v| v == "audio") {
+                } else if arr.iter().any(|v| v == "audio" || v == "speech") {
                     Some("audio")
                 } else if arr.iter().any(|v| v == "3d") {
                     Some("3d")
@@ -248,6 +248,13 @@ pub fn parse_model_list(payload: &Value) -> Vec<DiscoveredModel> {
     out
 }
 
+// The direct OpenRouter catalogue defaults to text-output models. Limit discovery
+// to media-producing models, without modifying the contract of custom relays.
+fn openrouter_media_query(base: Option<&str>) -> Option<crate::compat::value::Value> {
+    (base.map(|s| s.trim_end_matches('/')) == Some("https://openrouter.ai/api/v1"))
+        .then(|| crate::compat::value::json!({"output_modalities": "image,video,audio,speech"}))
+}
+
 /// Fetches models with explicit pagination/truncation metadata.
 pub async fn fetch_models_page(
     pin: &PinnedConnection,
@@ -275,17 +282,22 @@ pub async fn fetch_models_page(
         .as_str()
         .and_then(|u| url::Url::parse(u).ok())
         .is_some_and(|u| u.host_str() == Some("generativelanguage.googleapis.com"));
+    let openrouter_query = openrouter_media_query(c["baseUrl"].as_str());
     for page in 0..10 {
         let query = if let Some(ref tok) = next_token {
             if is_google {
                 Some(crate::compat::value::json!({"pageSize": "1000", "pageToken": tok}))
+            } else if openrouter_query.is_some() {
+                // The unpaginated OpenRouter request returns the full filtered catalogue.
+                // Preserve the media filter if a cursor is provided by a compatible response.
+                Some(crate::compat::value::json!({"cursor": tok, "output_modalities": "image,video,audio,speech"}))
             } else {
                 Some(crate::compat::value::json!({"cursor": tok}))
             }
         } else if is_google {
             Some(crate::compat::value::json!({"pageSize": "1000"}))
         } else {
-            None
+            openrouter_query.clone()
         };
         let response = api::json_with_proxy(
             c,
@@ -317,6 +329,9 @@ pub async fn fetch_models_page(
         .to_serde()?;
         pages_fetched += 1;
         for item in parse_model_list(&response) {
+            if openrouter_query.is_some() && !item.is_media {
+                continue;
+            }
             if seen_ids.insert(item.id.clone()) {
                 if all_models.len() < 2000 {
                     all_models.push(item);
@@ -443,6 +458,27 @@ mod tests {
         assert_eq!(by_id("m-pred"), "other");
         assert_eq!(by_id("m-gen"), "other");
         assert_eq!(by_id("m-empty-mod"), "other");
+    }
+
+    #[test]
+    fn openrouter_discovery_requests_only_generative_modalities() {
+        for base in ["https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/"] {
+            let query = openrouter_media_query(Some(base)).unwrap();
+            assert_eq!(query["output_modalities"], "image,video,audio,speech");
+        }
+        for base in [
+            "https://relay.example/v1",
+            "https://openrouter.ai.example/api/v1",
+        ] {
+            assert!(openrouter_media_query(Some(base)).is_none());
+        }
+        let data = parse_model_list(&json!({"data": [
+            {"id": "speech-generator", "architecture": {"output_modalities": ["speech"]}},
+            {"id": "image-understanding", "architecture": {"output_modalities": ["text"]}},
+            {"id": "transcriber", "output_modalities": ["transcription"]}
+        ]}));
+        assert_eq!(data.iter().filter(|m| m.is_media).count(), 1);
+        assert_eq!(data[0].modality, "audio");
     }
 
     #[tokio::test]
