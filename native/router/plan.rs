@@ -245,6 +245,15 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
         crate::media::fal::contract(id, &mode)
             .map(|c| c.required_roles)
             .unwrap_or_default()
+    } else if mode == "image-to-video"
+        && row.is_some_and(|m| m.provider == "vidu" && m.id == "viduq3")
+        && conn.is_none_or(|c| {
+            c["baseUrl"]
+                .as_str()
+                .is_some_and(|base| base.trim_end_matches('/') == "https://api.vidu.com/ent/v2")
+        })
+    {
+        vec!["reference".into()]
     } else {
         roles(&mode)
     };
