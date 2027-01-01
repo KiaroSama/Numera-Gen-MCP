@@ -383,6 +383,74 @@ fn media_video_audio_and_3d_engines_prepare_and_validate() {
 }
 
 #[test]
+fn grok_edit_and_extension_controls_match_documented_route() {
+    let cat = crate::router::catalog::get().unwrap();
+    let model = cat.model("xai", "grok-imagine-video").unwrap();
+    assert_eq!(model.engine, "grok-edit");
+    assert_eq!(super::controls(model).len(), 2);
+    assert!(super::controls(model).iter().any(|key| key == "operation"));
+    assert!(super::controls(model).iter().any(|key| key == "duration"));
+    assert!(model.limits.get("resolutions").is_none());
+    assert_eq!(model.limits["required"], json!(["operation"]));
+    assert_eq!(
+        super::control_specs(model),
+        json!({
+            "operation":{"type":"string","values":["edit","extend"]},
+            "duration":{"type":"integer","min":2,"max":10}
+        })
+    );
+    let conn = cjson!({});
+    let url = "https://example.com/v.mp4";
+    let prepare = |params| {
+        prep(
+            model,
+            &req(
+                "video-to-video",
+                Some("Continue the scene"),
+                params,
+                vec![input_ref(Kind::Video, "video", url)],
+            ),
+            &[ref_item(Kind::Video, "video", url)],
+            &conn,
+        )
+    };
+    let edited = prepare(json!({"operation":"edit"})).unwrap();
+    assert_eq!(edited.path, "videos/edits");
+    let expected = json!({
+        "model":"grok-imagine-video",
+        "prompt":"Continue the scene",
+        "video":{"url":url}
+    });
+    assert_eq!(edited.data(), &expected);
+    let default = prepare(json!({"operation":"extend"})).unwrap();
+    assert_eq!(default.path, "videos/extensions");
+    assert_eq!(default.data(), &expected);
+    for duration in 2..=10 {
+        let extended = prepare(json!({"operation":"extend","duration":duration})).unwrap();
+        assert_eq!(extended.path, "videos/extensions");
+        let mut payload = expected.clone();
+        payload["duration"] = json!(duration);
+        assert_eq!(extended.data(), &payload);
+    }
+    for parameters in [
+        json!({}),
+        json!({"operation":"generate"}),
+        json!({"operation":"edit","duration":6}),
+        json!({"operation":"edit","resolution":"720p"}),
+        json!({"operation":"extend","resolution":"480p","duration":6}),
+        json!({"operation":"edit","aspect_ratio":"16:9"}),
+        json!({"operation":"extend","aspect_ratio":"16:9"}),
+        json!({"operation":"extend","duration":1}),
+        json!({"operation":"extend","duration":11}),
+        json!({"operation":"extend","duration":"6s"}),
+        json!({"operation":"extend","duration":2.5}),
+        json!({"operation":"extend","duration":null}),
+    ] {
+        assert!(prepare(parameters).is_err());
+    }
+}
+
+#[test]
 fn media_error_and_edge_branches() {
     let png = png_data();
     let img = ref_item(Kind::Image, "first_frame", &png);
@@ -682,72 +750,4 @@ fn media_error_and_edge_branches() {
         )
         .is_err()
     );
-}
-
-#[test]
-fn grok_edit_and_extension_controls_match_documented_route() {
-    let cat = crate::router::catalog::get().unwrap();
-    let model = cat.model("xai", "grok-imagine-video").unwrap();
-    assert_eq!(model.engine, "grok-edit");
-    assert_eq!(super::controls(model).len(), 2);
-    assert!(super::controls(model).iter().any(|key| key == "operation"));
-    assert!(super::controls(model).iter().any(|key| key == "duration"));
-    assert!(model.limits.get("resolutions").is_none());
-    assert_eq!(model.limits["required"], json!(["operation"]));
-    assert_eq!(
-        super::control_specs(model),
-        json!({
-            "operation":{"type":"string","values":["edit","extend"]},
-            "duration":{"type":"integer","min":2,"max":10}
-        })
-    );
-    let conn = cjson!({});
-    let url = "https://example.com/v.mp4";
-    let prepare = |params| {
-        prep(
-            model,
-            &req(
-                "video-to-video",
-                Some("Continue the scene"),
-                params,
-                vec![input_ref(Kind::Video, "video", url)],
-            ),
-            &[ref_item(Kind::Video, "video", url)],
-            &conn,
-        )
-    };
-    let edited = prepare(json!({"operation":"edit"})).unwrap();
-    assert_eq!(edited.path, "videos/edits");
-    let expected = json!({
-        "model":"grok-imagine-video",
-        "prompt":"Continue the scene",
-        "video":{"url":url}
-    });
-    assert_eq!(edited.data(), &expected);
-    let default = prepare(json!({"operation":"extend"})).unwrap();
-    assert_eq!(default.path, "videos/extensions");
-    assert_eq!(default.data(), &expected);
-    for duration in 2..=10 {
-        let extended = prepare(json!({"operation":"extend","duration":duration})).unwrap();
-        assert_eq!(extended.path, "videos/extensions");
-        let mut payload = expected.clone();
-        payload["duration"] = json!(duration);
-        assert_eq!(extended.data(), &payload);
-    }
-    for parameters in [
-        json!({}),
-        json!({"operation":"generate"}),
-        json!({"operation":"edit","duration":6}),
-        json!({"operation":"edit","resolution":"720p"}),
-        json!({"operation":"extend","resolution":"480p","duration":6}),
-        json!({"operation":"edit","aspect_ratio":"16:9"}),
-        json!({"operation":"extend","aspect_ratio":"16:9"}),
-        json!({"operation":"extend","duration":1}),
-        json!({"operation":"extend","duration":11}),
-        json!({"operation":"extend","duration":"6s"}),
-        json!({"operation":"extend","duration":2.5}),
-        json!({"operation":"extend","duration":null}),
-    ] {
-        assert!(prepare(parameters).is_err());
-    }
 }
