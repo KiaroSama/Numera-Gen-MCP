@@ -5,6 +5,7 @@ mod api_create;
 mod api_create_jobs;
 mod api_jobs;
 mod api_providers;
+mod gflow_status;
 pub(crate) mod icons;
 #[cfg(test)]
 mod mod_tests;
@@ -42,7 +43,6 @@ use uuid::Uuid;
 
 type Reply = Response<Full<Bytes>>;
 const FONT_CSS: &str = include_str!("font.css");
-const GFLOW_CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_JSON_BODY: usize = 4 * 1024 * 1024;
 const CSP_HEADER: &str = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
@@ -112,8 +112,7 @@ pub struct Studio {
     csrf: String,
     plan_tickets: Mutex<HashMap<Uuid, api_create::PlanTicket>>,
     uploads: tokio::sync::Semaphore,
-    gflow_cache: Arc<Mutex<Option<(std::time::Instant, crate::services::gflow::Status)>>>,
-    gflow_warming: Arc<AtomicBool>,
+    gflow_cache: Arc<gflow_status::GflowStatusCache>,
 }
 
 impl Studio {
@@ -132,63 +131,22 @@ impl Studio {
             csrf: token(),
             plan_tickets: Mutex::new(HashMap::new()),
             uploads: tokio::sync::Semaphore::new(4),
-            gflow_cache: Arc::new(Mutex::new(None)),
-            gflow_warming: Arc::new(AtomicBool::new(false)),
+            gflow_cache: Arc::new(gflow_status::GflowStatusCache::default()),
         })
-    }
-
-    pub(super) fn store_gflow_status(&self, st: crate::services::gflow::Status) {
-        if let Ok(mut guard) = self.gflow_cache.lock() {
-            *guard = Some((std::time::Instant::now(), st));
-        }
     }
 
     pub(super) fn cached_or_fast_gflow_status(
         &self,
         root: &std::path::Path,
     ) -> crate::services::gflow::Status {
-        let now = std::time::Instant::now();
-        if let Ok(guard) = self.gflow_cache.lock()
-            && let Some((ts, ref st)) = *guard
-            && now.duration_since(ts) < GFLOW_CACHE_TTL
-        {
-            return st.clone();
-        }
-        let fast = crate::services::gflow::status_fast_local(root);
-        if fast.installed
-            && self
-                .gflow_warming
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-        {
-            let cache = self.gflow_cache.clone();
-            let warming = self.gflow_warming.clone();
-            let root_owned = root.to_path_buf();
-            tokio::spawn(async move {
-                let st = crate::services::gflow::status(&root_owned, false).await;
-                if let Ok(mut guard) = cache.lock() {
-                    *guard = Some((std::time::Instant::now(), st));
-                }
-                warming.store(false, Ordering::Release);
-            });
-        }
-        fast
+        self.gflow_cache.cached_or_fast(root)
     }
 
     pub(super) async fn local_or_cached_gflow_status(
         &self,
         root: &std::path::Path,
     ) -> crate::services::gflow::Status {
-        let now = std::time::Instant::now();
-        if let Ok(guard) = self.gflow_cache.lock()
-            && let Some((ts, ref st)) = *guard
-            && now.duration_since(ts) < GFLOW_CACHE_TTL
-        {
-            return st.clone();
-        }
-        let st = crate::services::gflow::status(root, false).await;
-        self.store_gflow_status(st.clone());
-        st
+        self.gflow_cache.status(root, false, false).await
     }
 
     fn host_matches(&self, value: &str) -> bool {

@@ -429,20 +429,17 @@ impl Studio {
         let action = body["action"].as_str().unwrap_or("check");
         match action {
             "check" => {
-                let st = gflow::status(&root, true).await;
-                self.store_gflow_status(st.clone());
+                let st = self.gflow_cache.status(&root, true, true).await;
                 Ok(json!({ "action": "check", "gflow": st }))
             }
             "install" => {
                 let res = gflow::install_or_update(&root, false).await?;
-                let st = gflow::status(&root, false).await;
-                self.store_gflow_status(st.clone());
+                let st = self.gflow_cache.status(&root, true, false).await;
                 Ok(json!({ "action": "install", "result": res, "gflow": st }))
             }
             "update" => {
                 let res = gflow::install_or_update(&root, true).await?;
-                let st = gflow::status(&root, false).await;
-                self.store_gflow_status(st.clone());
+                let st = self.gflow_cache.status(&root, true, false).await;
                 Ok(json!({ "action": "update", "result": res, "gflow": st }))
             }
             "login" => {
@@ -452,8 +449,7 @@ impl Studio {
                     tokio::task::spawn_blocking(move || gflow::run_login_browser(&browser_owned))
                         .await
                         .map_err(|_| NumeraError::runtime())??;
-                let st = gflow::status(&root, false).await;
-                self.store_gflow_status(st.clone());
+                let st = self.gflow_cache.status(&root, true, false).await;
                 Ok(
                     json!({ "action": "login", "browser": browser, "result": login_res, "gflow": st }),
                 )
