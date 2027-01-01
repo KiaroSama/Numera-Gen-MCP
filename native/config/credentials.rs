@@ -4,7 +4,7 @@ use crate::{
     error::{NumeraError, Result},
     runtime_paths::RuntimePaths,
 };
-use std::{collections::HashMap, fs::File, io::Read, path::Path};
+use std::{collections::HashMap, io::Read, path::Path};
 
 /// Operation-only object: no Serialize or Debug implementation can expose pinned headers.
 pub struct PinnedConnection {
@@ -214,7 +214,7 @@ fn missing(message: &str) -> NumeraError {
 }
 
 fn read_private(path: &Path) -> std::io::Result<String> {
-    let file = File::open(path)?;
+    let file = super::regular_file::open(path)?;
     let info = file.metadata()?;
     if !info.is_file() || info.len() > 65536 {
         return Err(std::io::Error::other("Private file must be bounded"));

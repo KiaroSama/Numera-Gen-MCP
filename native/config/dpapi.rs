@@ -1,7 +1,7 @@
 //! PowerShell ConvertFrom-SecureString without a key stores DPAPI bytes as hexadecimal.
 //! The decrypted bytes are UTF-16LE; no shell, secret argv, temporary file or runtime install.
 use super::js_trim;
-use std::{ffi::c_void, fs::File, io::Read, path::Path, ptr};
+use std::{ffi::c_void, io::Read, path::Path, ptr};
 
 #[repr(C)]
 struct Blob {
@@ -46,10 +46,7 @@ impl Drop for Plaintext {
 
 pub(super) fn decrypt(path: &Path) -> std::io::Result<String> {
     let fail = || std::io::Error::other("DPAPI credential cannot be decrypted");
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(fail());
-    }
+    let file = super::regular_file::open(path)?;
     let mut encrypted = Vec::new();
     // Bounded UTF-8 serialized input plus an optional BOM; no reads of arbitrary user state.
     file.take(1024 * 1024 + 1).read_to_end(&mut encrypted)?;
