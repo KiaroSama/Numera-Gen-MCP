@@ -135,6 +135,11 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 )
                 .await;
         }
+        "grok-image"
+            if super::grok_deferred::supports(s.model) && detail["deferred"] == true =>
+        {
+            format!("images/{id}")
+        }
         "pixai-image" | "pixai-video" => format!("task/{id}"),
         "meta-video" | "relay-video" | "openrouter-video" | "grok-edit" | "grok-video" => {
             format!("videos/{id}")
@@ -394,6 +399,9 @@ pub async fn poll(
         }
         result => result?,
     };
+    if super::grok_deferred::supports(row) {
+        return super::grok_deferred::polled(row, id, session.base()?, response, max);
+    }
     if response.status == 202 && response.bytes.is_empty() {
         return Ok(Outcome::Pending(Value::Null));
     }
