@@ -225,8 +225,17 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             ))
         }
         "bfl-image" => {
-            if edit && id == "flux-2-pro" {
-                for (i, url) in input.images()?.into_iter().enumerate() {
+            let numbered_limit = match id.as_str() {
+                "flux-2-pro" | "flux-2-max" | "flux-2-flex" => Some(8),
+                "flux-kontext-pro" | "flux-kontext-max" => Some(4),
+                _ => None,
+            };
+            if edit && let Some(limit) = numbered_limit {
+                let images = input.images()?;
+                if images.is_empty() || images.len() > limit {
+                    return Err(invalid("Unsupported number of BFL reference images."));
+                }
+                for (i, url) in images.into_iter().enumerate() {
                     let field = if i == 0 {
                         "input_image".to_owned()
                     } else {
