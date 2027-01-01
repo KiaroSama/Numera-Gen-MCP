@@ -21,6 +21,11 @@ pub fn snapshot(endpoint: &str, parameters: &serde_json::Value) -> Result<Value>
             }
         }
     }
+    if endpoint == "wan2.5-i2i-preview" {
+        expected["kind"] = json!("image");
+        expected["role"] = json!("image");
+        expected["num_images"] = json!(parameters["n"].as_u64().unwrap_or(1));
+    }
     Ok(expected)
 }
 
@@ -77,4 +82,23 @@ pub fn reconcile_count(receipt: &mut Receipt) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod wan25_tests {
+    use super::*;
+
+    #[test]
+    fn wan25_expected_count_tracks_explicit_or_default_quantity() {
+        assert_eq!(
+            snapshot("wan2.5-i2i-preview", &serde_json::json!({})).unwrap()["num_images"],
+            1
+        );
+        assert_eq!(
+            snapshot("wan2.5-i2i-preview", &serde_json::json!({"n":3})).unwrap()["num_images"],
+            3
+        );
+        assert!(snapshot("wan2.5-t2i-preview", &serde_json::json!({"n":3}))
+            .unwrap()["num_images"].is_null());
+    }
 }

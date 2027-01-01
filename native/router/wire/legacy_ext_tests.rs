@@ -239,6 +239,34 @@ fn legacy_ext_encodes_all_official_contracts() {
 }
 
 #[test]
+fn wan25_edit_uses_image_synthesis_and_explicit_billing_count() {
+    let m = model("qwen", "wan2.5-i2i-preview", "qwen-image", &["image-to-image"]);
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let r = req("image-to-image", "restyle");
+    let refs = [
+        Reference { kind: Kind::Image, role: "image".into(), url: "https://example.com/a.png".into() },
+        Reference { kind: Kind::Image, role: "image".into(), url: "https://example.com/b.png".into() },
+    ];
+    let run = |p: &Value, refs: &[Reference]| prepare(&Input {
+        model: &m, request: &r, refs, parameters: p, connection: &conn,
+    });
+    let op = run(&json!({}), &refs).unwrap();
+    assert_eq!(op.path, "services/aigc/image2image/image-synthesis");
+    assert_eq!(op.headers["X-DashScope-Async"], "enable");
+    assert_eq!(op.data()["parameters"]["n"], 1);
+    assert_eq!(op.data()["input"]["images"], json!(["https://example.com/a.png","https://example.com/b.png"]));
+    let op = run(&json!({"n":4,"negative_prompt":"blur"}), &refs).unwrap();
+    assert_eq!(op.data()["parameters"]["n"], 4);
+    assert_eq!(op.data()["input"]["negative_prompt"], "blur");
+    assert!(op.data()["parameters"].get("negative_prompt").is_none());
+    for bad in [json!({"n":0}),json!({"n":5}),json!({"n":2.5}),json!({"count":4})] {
+        assert!(run(&bad, &refs).is_err());
+    }
+    assert!(run(&json!({}), &[]).is_err());
+    assert!(run(&json!({}), &[refs[0].clone(),refs[0].clone(),refs[0].clone(),refs[0].clone()]).is_err());
+}
+
+#[test]
 fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
     let empty = ConfigValue::from_serde(&json!({})).unwrap();
     let vertex = model(
