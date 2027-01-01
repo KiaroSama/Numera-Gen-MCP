@@ -277,6 +277,7 @@ fn json_output_candidate(cli_out: &serde_json::Value) -> Option<std::path::PathB
         .map(std::path::PathBuf::from)
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn run_gflow_artifact(
     bin: Option<&str>,
@@ -289,7 +290,28 @@ fn run_gflow_artifact(
     ref_urls: &[String],
     cancel: &CancellationToken,
 ) -> Result<crate::media::fal::Artifact> {
+    run_gflow_artifact_with_credit_limit(
+        bin, model_id, mode, prompt, aspect, duration, resolution, ref_urls, cancel, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_gflow_artifact_with_credit_limit(
+    bin: Option<&str>,
+    model_id: &str,
+    mode: &str,
+    prompt: Option<&str>,
+    aspect: Option<&str>,
+    duration: Option<u64>,
+    resolution: Option<&str>,
+    ref_urls: &[String],
+    cancel: &CancellationToken,
+    max_credits: Option<u32>,
+) -> Result<crate::media::fal::Artifact> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    if max_credits.is_some() && !matches!(mode, "text-to-video" | "image-to-video") {
+        return Err(invalid("Google Flow credit limits apply to video only."));
+    }
     let is_video = mode.ends_with("-video");
     let kind = if is_video { Kind::Video } else { Kind::Image };
     let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
@@ -325,7 +347,7 @@ fn run_gflow_artifact(
         std::fs::create_dir_all(&d).map_err(|_| NumeraError::storage())?;
         d
     };
-    let args = super::gflow::build_media_args_with_refs(
+    let mut args = super::gflow::build_media_args_with_refs(
         model_id,
         mode,
         prompt,
@@ -335,6 +357,10 @@ fn run_gflow_artifact(
         resolution,
         &ref_paths,
     )?;
+    if let Some(cap) = max_credits {
+        args.push("--max-credits".to_owned());
+        args.push(cap.to_string());
+    }
     let cli_out = super::gflow::run_media_with_cancel(
         bin,
         &args,
@@ -421,6 +447,18 @@ impl Submission<'_> {
             let resolution = self.input.parameters["resolution"]
                 .as_str()
                 .map(str::to_owned);
+            // Use the prepared operation so the submitted cap is also part of
+            // its reviewed identity. An absent cap preserves gflow's default.
+            let max_credits = self
+                .operation
+                .data()
+                .get("max_credits")
+                .map(|v| {
+                    v.as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .ok_or_else(|| invalid("Use a nonnegative whole Flow credit limit."))
+                })
+                .transpose()?;
             let ref_urls = self.operation.data()["references"]
                 .as_array()
                 .map(|arr| {
@@ -434,7 +472,7 @@ impl Submission<'_> {
             let cancel_clone = cancel.clone();
             let artifact = tokio::task::spawn_blocking(move || {
                 let bin = super::gflow::default_bin();
-                run_gflow_artifact(
+                run_gflow_artifact_with_credit_limit(
                     bin.as_deref(),
                     &model_id,
                     &mode,
@@ -444,6 +482,7 @@ impl Submission<'_> {
                     resolution.as_deref(),
                     &ref_urls,
                     &cancel_clone,
+                    max_credits,
                 )
             })
             .await
