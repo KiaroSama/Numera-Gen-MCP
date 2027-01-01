@@ -5,6 +5,10 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+#[cfg(test)]
+#[path = "grok_frames_tests.rs"]
+mod grok_frames_tests;
+
 fn tag(url: &str, kind: Kind) -> Value {
     let key = format!("{}_url", kind.as_str());
     json!({"type":key, (key.clone()):{"url":url}})
@@ -226,8 +230,46 @@ fn veo(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
     ))
 }
 
+fn grok_15_frames(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
+    let mut references = Vec::new();
+    for r in input.refs {
+        media_role(
+            r,
+            Kind::Image,
+            &["image", "first_frame", "last_frame", "reference"],
+        )?;
+        let key = match r.role.as_str() {
+            "image" | "first_frame" => "image",
+            "last_frame" => "last_frame",
+            "reference" => {
+                references.push(json!({"url":r.url}));
+                continue;
+            }
+            _ => return Err(invalid("Choose a supported video reference role.")),
+        };
+        if obj.get(key).is_some() {
+            return Err(invalid("Supply at most one first frame and one last frame."));
+        }
+        obj[key] = json!({"url":r.url});
+    }
+    if obj["resolution"] == "1080p"
+        && (!references.is_empty() || obj.get("last_frame").is_some())
+    {
+        return Err(invalid(
+            "Use reference images and last-frame pins at up to 720p.",
+        ));
+    }
+    if !references.is_empty() {
+        obj["reference_images"] = json!(references);
+    }
+    Ok(Operation::new("videos/generations", obj))
+}
+
 fn grok(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
     obj["model"] = json!(input.model.id);
+    if input.model.provider == "xai" && input.model.id == "grok-imagine-video-1.5" {
+        return grok_15_frames(input, obj);
+    }
     if input.model.engine == "grok-edit" {
         let source = input.one(Kind::Video, &["video"])?;
         let task = obj
