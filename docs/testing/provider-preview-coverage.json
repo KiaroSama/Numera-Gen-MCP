@@ -41246,22 +41246,30 @@
       "provider": "meta",
       "model": "muse-image-1.0",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "meta-image",
       "disposition": "api",
       "transport": "unverified",
-      "source_url": "https://dev.meta.ai/docs/media-generation",
+      "source_url": "https://dev.meta.ai/docs/api-reference/images/edit-image",
       "pinned_revision": null,
       "event_schema": null,
       "fixture_path": null,
       "support_status": "unknown",
-      "reason": "No complete provider-native preview evidence chain for engine catalog and disposition needs_contract; show local job state and clearly labeled decorative feedback only.",
+      "reason": "No verified provider-native preview evidence for Muse Image 1 generation or edits; show local job state and clearly labeled decorative feedback only.",
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
         {
           "mode": "text-to-image",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -51975,5 +51983,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2124
 }

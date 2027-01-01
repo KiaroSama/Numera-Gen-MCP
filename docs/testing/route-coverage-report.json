@@ -14967,11 +14967,12 @@
       "provider": "meta",
       "id": "muse-image-1.0",
       "modes": [
-        "text-to-image"
+        "text-to-image",
+        "image-to-image"
       ],
       "engine": "meta-image",
       "disposition": "api",
-      "note": "Meta documented media selector.",
+      "note": "Meta Muse Image 1 supports image generation and ordered JSON edits with 1–10 image references; no mask input.",
       "docs": "https://dev.meta.ai/docs/media-generation"
     },
     {
