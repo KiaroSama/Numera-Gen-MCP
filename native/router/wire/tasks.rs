@@ -311,6 +311,9 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
                     .unwrap_or(&obj["url"]),
             );
         }
+        "qwen-image" if super::qwen3_async::handles(model) && obj["output"].get("choices").is_some() => {
+            return super::qwen3_async::parse_choices(obj, handle);
+        }
         "qwen-image" => {
             for item in values(&obj["output"]["results"])? {
                 items.push(artifact(
