@@ -459,6 +459,15 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             }
             field(&obj, "firstFrameMediaId")?;
             field(&obj, "duration")?;
+            if obj["generateAudio"] == false
+                && obj["audioLanguage"]
+                    .as_str()
+                    .is_some_and(|lang| lang != "none")
+            {
+                return Err(invalid(
+                    "Enable soundtrack generation to select a spoken language.",
+                ));
+            }
             obj["model"] = json!(id);
             Ok(Operation::new("frame-video/create", obj))
         }

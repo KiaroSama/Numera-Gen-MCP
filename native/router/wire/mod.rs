@@ -140,7 +140,7 @@ fn allowed(model: &Model) -> &'static str {
         "pixai-image" => {
             "width height negativePrompts samplingSteps samplingMethod cfgScale seed batchSize contextImages"
         }
-        "pixai-video" => "firstFrameMediaId lastFrameMediaId duration",
+        "pixai-video" => "firstFrameMediaId lastFrameMediaId duration generateAudio audioLanguage",
         "firefly-image" => "resolution aspect_ratio seed",
         "firefly-video" => "size seed",
         "civitai" => {
@@ -270,6 +270,10 @@ pub fn control_specs(model: &Model) -> Value {
             "aspect_ratio":{"type":"string","values":model.limits["aspect_ratios"]},
             "prompt_mode":{"type":"string","values":model.limits["prompt_modes"]},
         }),
+        "pixai-video" => json!({
+            "generateAudio":{"type":"boolean"},
+            "audioLanguage":{"type":"string","values":["none","chinese","english","japanese","korean"]},
+        }),
         "gemini-music" if model.provider == "google" => {
             json!({"output_format":{"type":"string","values":model.limits["formats"]}})
         }
@@ -346,6 +350,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
         | "enable_copyright_detection"
         | "audio"
         | "generate_audio"
+        | "generateAudio"
         | "hdr"
         | "enhance"
         | "should_texture"
@@ -371,6 +376,13 @@ fn valid_field(key: &str, value: &Value) -> bool {
         }),
         "draft_id" | "voice_id" | "firstFrameMediaId" | "lastFrameMediaId" => {
             value.as_str().is_some_and(safe_id)
+        }
+        "audioLanguage" => {
+            value.is_null()
+                || matches!(
+                    value.as_str(),
+                    Some("none" | "chinese" | "english" | "japanese" | "korean")
+                )
         }
         "negative_prompt" | "negativePrompts" | "instructions" | "enhancePrompt" | "lyrics"
         | "lyrics_prompt" => string(32768),
