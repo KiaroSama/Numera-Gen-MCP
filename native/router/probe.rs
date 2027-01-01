@@ -122,7 +122,7 @@ fn sample(row: &Model) -> Option<(&str, Value)> {
         }
         "openai-image" => json!({"size":"1024x1024","quality":"low","n":1}),
         "meta-image" => json!({"size":"512x512","n":1}),
-        "openai-speech" => json!({"voice":"alloy"}),
+        "openai-speech" | "openai-audio" => json!({"voice":"alloy"}),
         "gemini-image" | "grok-image" | "venice-image" if min("resolutions").is_some() => {
             json!({"resolution":min("resolutions")?})
         }

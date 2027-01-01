@@ -123,6 +123,7 @@ pub async fn submit(
     max: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
+    input.model.require_lifecycle()?;
     if super::realtime_ws::handles(&input.model.engine) {
         return super::realtime_ws::submit(input.model, pinned, &operation, max, cancel).await;
     }

@@ -1,8 +1,8 @@
 # Provider Profiles and Limits
 
-Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.1.0` ships **45 provider profiles** and **1,671 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
+per-route breakdown (`1,604` API, `22` discovery-only `needs_contract`, `33` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
 34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
 are discovery-only profiles. A model with the same name on another provider has its own
@@ -41,7 +41,7 @@ Audio, music, image, and multi-modal wire engines: `gemini-speech` (wraps explic
 `audio/l16` 24 kHz 16-bit LE mono PCM in a 44-byte RIFF `WAVE` header), `gemini-music` (Lyria on
 Gemini API and Vertex AI), `vertex-imagen` (`:predict`), `openai-audio` (Chat Completions
 `modalities: ["text","audio"]` for `gpt-audio-1.5` and companions; legacy `tts-1`, `tts-1-hd`, and
-`gpt-4o-mini-tts` are flagged for OpenAI shutdown on `2027-01-06`), `together-speech`,
+`gpt-4o-mini-tts` are unavailable from the UTC date `2027-01-06`; explicitly select `gpt-realtime-2.1-mini` using GA Realtime instead of the Speech endpoint), `together-speech`,
 `qwen-speech` (DashScope nested `input` payload), `eleven-sfx`, `eleven-music`, Replicate
 non-image prediction dispatch (`video`, `audio`, `3d`), and direct Google Developer API `veo`
 (`:predictLongRunning`). Provider icon assets and attribution rules live in
@@ -106,3 +106,19 @@ ComfyUI shows `Unlimited` because your local graph owns the canvas dimensions.
 Clicking **Test** on any model row or running `check_route` uses read-only metadata endpoints or
 local route validation without spending generation credits. A live paid test still requires the
 explicit single-use `test_id` and `confirm_cost: true`.
+
+### OpenAI Realtime audio migration
+
+The [GA migration guide](https://developers.openai.com/api/docs/guides/realtime#beta-to-ga-migration)
+and [speech migration guide](https://developers.openai.com/api/docs/guides/text-to-speech#generate-speech-with-realtime)
+document the one-shot WebSocket response contract. Numera returns mono 24 kHz PCM16 WAV only;
+audio-to-audio input requires local PCM16 mono 24 kHz WAV, with no hidden resampling or upload.
+The retired Realtime preview model IDs remain visible as offline entries. Direct `gpt-realtime` and
+`gpt-realtime-mini` shut down on 2027-01-20 according to the
+[OpenAI deprecation schedule](https://developers.openai.com/api/docs/deprecations).
+Separately, the direct Chat Completions audio previews `gpt-4o-audio-preview` and
+`gpt-4o-mini-audio-preview` shut down on 2026-05-07. `gpt-audio` and `gpt-audio-mini`
+shut down on 2027-01-20; select `gpt-audio-1.5` explicitly, not the Realtime Speech successor.
+Date-based availability is evaluated at submission and catalog lookup; packaged route counts
+describe the static contract snapshot, not a guarantee that a model is still available.
+No automatic model substitution or live provider verification is implied.
