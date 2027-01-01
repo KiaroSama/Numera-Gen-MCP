@@ -12,6 +12,46 @@ interface ProviderIconProps {
   className?: string;
 }
 
+interface ProviderAssetProps {
+  src: string;
+  label: string;
+  alt: string;
+  size: number;
+  themeClass?: string;
+}
+
+// Each rendered asset owns its load state. A new src remounts this component;
+// one failed theme variant must never replace the other variant.
+function ProviderAsset({ src, label, alt, size, themeClass = "" }: ProviderAssetProps) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span
+        className={`${themeClass} flex h-full w-full items-center justify-center bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-semibold`}
+        role={alt ? "img" : undefined}
+        aria-label={alt || undefined}
+        aria-hidden={!alt}
+      >
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      width={size}
+      height={size}
+      loading="eager"
+      decoding="async"
+      className={`${themeClass} h-full w-full object-contain`}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export function ProviderIcon({
   icon,
   providerId,
@@ -19,43 +59,11 @@ export function ProviderIcon({
   size = 20,
   className = "",
 }: ProviderIconProps) {
-  const [failed, setFailed] = useState(false);
   const label = (icon?.provider_id || providerId || "G").slice(0, 2).toUpperCase();
 
-  if (failed || !icon) {
-    const fallbackSrc = apiUrl("provider-icon/generic.svg");
-    if (failed) {
-      return (
-        <span
-          className={`prov-tile bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-semibold ${className}`}
-          style={{ width: size, height: size }}
-          aria-hidden={!alt}
-        >
-          {label}
-        </span>
-      );
-    }
-    return (
-      <span
-        className={`prov-tile ${className}`}
-        style={{ width: size, height: size }}
-        data-provider={providerId || "generic"}
-      >
-        <img
-          src={fallbackSrc}
-          alt={alt}
-          width={size}
-          height={size}
-          loading="eager"
-          decoding="async"
-          className="h-full w-full object-contain"
-          onError={() => setFailed(true)}
-        />
-      </span>
-    );
-  }
-
-  if (icon.paired && icon.dark_file && icon.light_file) {
+  if (icon?.paired && icon.dark_file && icon.light_file) {
+    const darkSrc = apiUrl(icon.dark_file);
+    const lightSrc = apiUrl(icon.light_file);
     return (
       <span
         className={`prov-tile ${className}`}
@@ -63,49 +71,36 @@ export function ProviderIcon({
         data-provider={icon.provider_id}
         data-paired="1"
       >
-        <img
-          src={apiUrl(icon.dark_file)}
+        <ProviderAsset
+          key={`dark:${darkSrc}`}
+          src={darkSrc}
+          label={label}
           alt={alt}
-          width={size}
-          height={size}
-          loading="eager"
-          decoding="async"
-          className="icon-dark h-full w-full object-contain"
-          onError={() => setFailed(true)}
+          size={size}
+          themeClass="icon-dark"
         />
-        <img
-          src={apiUrl(icon.light_file)}
+        <ProviderAsset
+          key={`light:${lightSrc}`}
+          src={lightSrc}
+          label={label}
           alt={alt}
-          width={size}
-          height={size}
-          loading="eager"
-          decoding="async"
-          className="icon-light h-full w-full object-contain"
-          onError={() => setFailed(true)}
+          size={size}
+          themeClass="icon-light"
         />
       </span>
     );
   }
 
-  const singleSrc = icon.file ? apiUrl(icon.file) : apiUrl("provider-icon/generic.svg");
+  const singleSrc = apiUrl(icon?.file || "provider-icon/generic.svg");
   return (
     <span
       className={`prov-tile ${className}`}
       style={{ width: size, height: size }}
-      data-provider={icon.provider_id}
-      data-light-bg={icon.light_bg ? "1" : undefined}
-      data-dark-light-bg={icon.dark_light_bg ? "1" : undefined}
+      data-provider={icon?.provider_id || providerId || "generic"}
+      data-light-bg={icon?.light_bg ? "1" : undefined}
+      data-dark-light-bg={icon?.dark_light_bg ? "1" : undefined}
     >
-      <img
-        src={singleSrc}
-        alt={alt}
-        width={size}
-        height={size}
-        loading="eager"
-        decoding="async"
-        className="h-full w-full object-contain"
-        onError={() => setFailed(true)}
-      />
+      <ProviderAsset key={singleSrc} src={singleSrc} label={label} alt={alt} size={size} />
     </span>
   );
 }
