@@ -219,7 +219,10 @@ fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> 
         "venice-video" | "venice-music" | "venice-voice-changer" => "queue_id",
         _ => "id",
     };
-    if item.get(key).is_some_and(|v| v != id) || item["is_fallback"] == true {
+    if item.get(key).is_some_and(|v| v != id)
+        || (engine == "topaz-image" && item.get("process_id").is_some_and(|v| v != id))
+        || item["is_fallback"] == true
+    {
         return Err(unexpected());
     }
     Ok(item)
@@ -264,6 +267,26 @@ async fn authenticated(s: &Session<'_>, id: &str, obj: &Value) -> Result<Outcome
     Ok(Outcome::Complete(artifacts))
 }
 
+async fn topaz_download(s: &Session<'_>, id: &str) -> Result<Outcome> {
+    // Topaz status does not establish a downloadable artifact. Request a
+    // fresh presigned link from the same pinned API and original process ID.
+    let response = s.get(&format!("download/{id}")).await?;
+    if response.status != 200 {
+        return Err(unexpected());
+    }
+    let result = json_body(&response)?;
+    if result["is_fallback"] == true || result.get("process_id").is_some_and(|v| v != id) {
+        return Err(unexpected());
+    }
+    let url = result["download_url"]
+        .as_str()
+        .filter(|url| url.starts_with("https://"))
+        .ok_or_else(unexpected)?;
+    // Return the link as an artifact, not an authenticated API request.
+    // The existing media finalizer downloads it without provider headers.
+    Ok(Outcome::Complete(vec![artifact(output(s.model)?, url)?]))
+}
+
 fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
     let kind = output(model)?;
     let mut items = vec![];
@@ -286,14 +309,6 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
         "luma-image" => return single(kind, &obj["assets"]["image"]),
         "luma-video" => return single(kind, &obj["assets"]["video"]),
         "minimax-video" => return single(kind, &obj["video_url"]),
-        "topaz-image" => {
-            return single(
-                kind,
-                obj["result"]
-                    .get("download_url")
-                    .unwrap_or(&obj["download_url"]),
-            );
-        }
         "vidu-video" => {
             for item in values(&obj["creations"])? {
                 items.push(artifact(
@@ -436,6 +451,9 @@ pub async fn poll(
     if let Some(state) = status(obj)? {
         return Ok(state);
     }
+    if row.engine == "topaz-image" {
+        return topaz_download(&session, id).await;
+    }
     if matches!(
         row.engine.as_str(),
         "meta-video" | "relay-video" | "openrouter-video" | "surplus-video" | "surplus-music"
@@ -556,3 +574,7 @@ mod branch_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "topaz_poll_tests.rs"]
+mod topaz_poll_tests;
