@@ -104,6 +104,9 @@ pub struct Input<'a> {
 
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
+        "openai-image" if model.provider == "recraft" && model.id.starts_with("recraftv4_1") => {
+            "size n seed output_format"
+        }
         "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
         }

@@ -117,6 +117,9 @@ fn sample(row: &Model) -> Option<(&str, Value)> {
         "novel-image" => {
             json!({"human_confirmed":true,"width":512,"height":512,"steps":8,"n_samples":1})
         }
+        "openai-image" if row.provider == "recraft" && row.id.starts_with("recraftv4_1") => {
+            json!({"size":min("sizes")?,"n":1})
+        }
         "openai-image" if row.limits["step"] == 16 => {
             json!({"size":"1024x640","quality":"low","n":1})
         }
@@ -291,6 +294,17 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+
+    #[test]
+    fn recraft_v41_cost_sample_uses_native_size_and_no_quality() {
+        let catalog = catalog::get().unwrap();
+        for row in catalog.group("recraft").filter(|row| row.id.starts_with("recraftv4_1")) {
+            let (_, parameters) = sample(row).unwrap();
+            assert_eq!(parameters["size"], row.limits["sizes"][0]);
+            assert_eq!(parameters["n"], 1);
+            assert!(parameters.get("quality").is_none());
+        }
+    }
 
     #[test]
     fn packed_and_sample_cover_catalog_shapes() {

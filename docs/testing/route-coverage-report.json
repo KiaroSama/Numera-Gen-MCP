@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1674,
   "summary": {
-    "api": 1606,
+    "api": 1611,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -304,8 +304,8 @@
       "local_workflow": 0
     },
     "recraft": {
-      "total": 2,
-      "api": 2,
+      "total": 7,
+      "api": 7,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -9087,6 +9087,61 @@
       "engine": "openai-image",
       "disposition": "api",
       "note": "Latest Recraft raster and vector model with style references.",
+      "docs": "https://www.recraft.ai/docs"
+    },
+    {
+      "provider": "recraft",
+      "id": "recraftv4_1_flash_v2",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "openai-image",
+      "disposition": "api",
+      "note": "Native raster generation; PNG or WebP. Flash V2 has no image editing or style references.",
+      "docs": "https://www.recraft.ai/docs"
+    },
+    {
+      "provider": "recraft",
+      "id": "recraftv4_1",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "openai-image",
+      "disposition": "api",
+      "note": "Native raster generation; PNG or WebP. Image editing and style bindings not enabled for this route.",
+      "docs": "https://www.recraft.ai/docs"
+    },
+    {
+      "provider": "recraft",
+      "id": "recraftv4_1_pro",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "openai-image",
+      "disposition": "api",
+      "note": "Native raster generation; PNG or WebP. Image editing and style bindings not enabled for this route.",
+      "docs": "https://www.recraft.ai/docs"
+    },
+    {
+      "provider": "recraft",
+      "id": "recraftv4_1_utility",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "openai-image",
+      "disposition": "api",
+      "note": "Native raster generation; PNG or WebP. Image editing and style bindings not enabled for this route.",
+      "docs": "https://www.recraft.ai/docs"
+    },
+    {
+      "provider": "recraft",
+      "id": "recraftv4_1_utility_pro",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "openai-image",
+      "disposition": "api",
+      "note": "Native raster generation; PNG or WebP. Image editing and style bindings not enabled for this route.",
       "docs": "https://www.recraft.ai/docs"
     },
     {

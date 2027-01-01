@@ -477,3 +477,66 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn recraft_v41_raster_routes_use_only_documented_generation_fields() {
+    let catalog = crate::router::catalog::get().unwrap();
+    for (id, price, size) in [
+        ("recraftv4_1_flash_v2", 0.007, "1024x1024"),
+        ("recraftv4_1", 0.035, "1536x768"),
+        ("recraftv4_1_pro", 0.21, "3072x1536"),
+        ("recraftv4_1_utility", 0.035, "832x1280"),
+        ("recraftv4_1_utility_pro", 0.21, "2560x1664"),
+    ] {
+        let row = catalog.model("recraft", id).unwrap();
+        assert_eq!(row.modes, ["text-to-image"]);
+        assert_eq!(row.limits["unit_usd"], json!(price));
+        let conn = cjson!({"baseUrl":"https://external.api.recraft.ai/v1"});
+        let op = call(
+            row, "text-to-image", Some("fixture"),
+            json!({"size":size,"n":6,"seed":123,"output_format":"png"}), &[], &conn,
+        ).unwrap();
+        assert_eq!(op.identity()["operation"], "images/generations");
+        assert_eq!(op.data(), &json!({
+            "model":id,"prompt":"fixture","size":size,"n":6,
+            "random_seed":123,"image_format":"png"
+        }));
+        assert_eq!(op.identity()["multipart"], false);
+        for bad in [
+            json!({"n":7}), json!({"quality":"high"}), json!({"output_format":"jpeg"}),
+            json!({"style":"Illustration"}), json!({"size":"999x999"}),
+        ] {
+            assert!(call(row, "text-to-image", Some("fixture"), bad, &[], &conn).is_err());
+        }
+        assert!(call(
+            row, "image-to-image", Some("fixture"), json!({}), &[], &conn
+        ).is_err());
+    }
+}
+
+#[test]
+fn recraft_v41_generation_returns_ordered_raster_artifact_urls() {
+    let row = crate::router::catalog::get().unwrap()
+        .model("recraft", "recraftv4_1_flash_v2").unwrap();
+    let outcome = super::replies::parse(
+        row,
+        "https://external.api.recraft.ai/v1",
+        crate::http::api::ApiResponse {
+            status: 200,
+            mime: "application/json".into(),
+            request_id: None,
+            bytes: serde_json::to_vec(&json!({
+                "created":1759140000,"credits":14,"data":[
+                    {"image_id":"first","url":"https://fixture.example/a.webp"},
+                    {"image_id":"second","url":"https://fixture.example/b.webp"}
+                ]
+            })).unwrap(),
+        },
+        1_000_000,
+    ).unwrap();
+    let super::Outcome::Complete(artifacts) = outcome else { panic!("expected completed image artifacts") };
+    assert_eq!(artifacts.len(), 2);
+    assert_eq!(artifacts[0].kind, Kind::Image);
+    assert_eq!(artifacts[0].url, "https://fixture.example/a.webp");
+    assert_eq!(artifacts[1].url, "https://fixture.example/b.webp");
+}
