@@ -243,6 +243,15 @@ pub fn summarize_usage(
     store: &Store,
     config: &crate::compat::value::Value,
 ) -> Result<UsageSummary> {
+    summarize_usage_inner(store, config, false).map(|(summary, _)| summary)
+}
+
+// The dashboard keeps historical spend separate from prospective admission exposure.
+fn summarize_usage_inner(
+    store: &Store,
+    config: &crate::compat::value::Value,
+    admission: bool,
+) -> Result<(UsageSummary, (bool, bool))> {
     let today = crate::time_utc::rfc3339_millis();
     let utc_date = today.get(..10).unwrap_or("").to_owned();
     let utc_month = today.get(..7).unwrap_or("").to_owned();
@@ -253,6 +262,8 @@ pub fn summarize_usage(
     let mut total_cost = 0.0;
     let mut daily_cost = 0.0;
     let mut monthly_cost = 0.0;
+    let mut unknown_daily = false;
+    let mut unknown_monthly = false;
     let mut costed_requests = 0u64;
     let mut total_outputs = 0u64;
     let mut by_provider: BTreeMap<String, GroupSpend> = BTreeMap::new();
@@ -268,7 +279,7 @@ pub fn summarize_usage(
             .or_else(|| r["model"].as_str())
             .unwrap_or("unknown")
             .to_owned();
-        let ts = r["updated_at"]
+        let mut ts = r["updated_at"]
             .as_str()
             .or_else(|| r["created_at"].as_str())
             .unwrap_or("")
@@ -297,7 +308,7 @@ pub fn summarize_usage(
             crate::router::brand::resolve_serving_provider(conn_provider, adapter, base_url, engine)
         };
 
-        let (cost_opt, source) = if let Some(stored) = r["cost_usd"]
+        let (mut cost_opt, source) = if let Some(stored) = r["cost_usd"]
             .as_f64()
             .filter(|v| v.is_finite() && *v >= 0.0)
         {
@@ -319,6 +330,37 @@ pub fn summarize_usage(
         } else {
             (None, "none".to_owned())
         };
+
+        if admission && !r["budget_reservation"].is_null() {
+            let outcome = r["generation_outcome"].as_str().unwrap_or("");
+            let settled = matches!(outcome, "completed" | "failed" | "cancelled" | "incomplete")
+                && matches!(source.as_str(), "provider_reported" | "token_pricing")
+                && cost_opt.is_some();
+            // A transport/response failure is not evidence of zero billing. Keep the
+            // original estimate for the admission period; carry live jobs into the
+            // current period as well. Never replace historical reported spend with a hold.
+            if outcome != "not_submitted" && !settled {
+                if matches!(status, "submitting" | "running" | "finalizing") {
+                    ts = today.clone();
+                } else {
+                    let admitted = r["budget_reservation"]["admitted_at"]
+                        .as_str()
+                        .unwrap_or(&today);
+                    if admitted > ts.as_str() || cost_opt.is_none() {
+                        ts = admitted.to_owned();
+                    }
+                }
+                if let Some(estimate) = r["budget_reservation"]["estimated_usd"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                {
+                    cost_opt = Some(cost_opt.map_or(estimate, |cost| cost.max(estimate)));
+                } else {
+                    unknown_daily |= ts.starts_with(&utc_date);
+                    unknown_monthly |= ts.starts_with(&utc_month);
+                }
+            }
+        }
 
         total_outputs += outputs;
         if let Some(cost) = cost_opt {
@@ -389,21 +431,24 @@ pub fn summarize_usage(
         None
     };
 
-    Ok(UsageSummary {
-        utc_date,
-        utc_month,
-        total_cost_usd: round6(total_cost),
-        daily_cost_usd: round6(daily_cost),
-        monthly_cost_usd: round6(monthly_cost),
-        request_count: receipts.len() as u64,
-        costed_requests,
-        output_count: total_outputs,
-        avg_cost_per_output_usd: avg,
-        by_provider: providers_vec,
-        by_model: models_vec,
-        recent,
-        budget,
-    })
+    Ok((
+        UsageSummary {
+            utc_date,
+            utc_month,
+            total_cost_usd: round6(total_cost),
+            daily_cost_usd: round6(daily_cost),
+            monthly_cost_usd: round6(monthly_cost),
+            request_count: receipts.len() as u64,
+            costed_requests,
+            output_count: total_outputs,
+            avg_cost_per_output_usd: avg,
+            by_provider: providers_vec,
+            by_model: models_vec,
+            recent,
+            budget,
+        },
+        (unknown_daily, unknown_monthly),
+    ))
 }
 
 pub fn compute_budget_status(
@@ -468,12 +513,19 @@ pub fn check_budget_opt(
         }
         return Ok(Some(msg.to_owned()));
     };
-    let summary = summarize_usage(store, config)?;
+    let (summary, (unknown_daily, unknown_monthly)) = summarize_usage_inner(store, config, true)?;
+    if (daily_lim.is_some() && unknown_daily) || (monthly_lim.is_some() && unknown_monthly) {
+        let msg = "A previously admitted request has unresolved pricing; spending cap cannot be verified.";
+        if enforce {
+            return Err(NumeraError::new("budget_exceeded", msg));
+        }
+        return Ok(Some(msg.to_owned()));
+    }
     if let Some(limit) = daily_lim
         && summary.daily_cost_usd + est_usd > limit
     {
         let msg = format!(
-            "Daily budget cap (${limit:.2}) would be exceeded (spent ${:.4}, est. ${est_usd:.4}).",
+            "Daily budget cap (${limit:.2}) would be exceeded (spent or reserved ${:.4}, est. ${est_usd:.4}).",
             summary.daily_cost_usd
         );
         if enforce {
@@ -485,7 +537,7 @@ pub fn check_budget_opt(
         && summary.monthly_cost_usd + est_usd > limit
     {
         let msg = format!(
-            "Monthly budget cap (${limit:.2}) would be exceeded (spent ${:.4}, est. ${est_usd:.4}).",
+            "Monthly budget cap (${limit:.2}) would be exceeded (spent or reserved ${:.4}, est. ${est_usd:.4}).",
             summary.monthly_cost_usd
         );
         if enforce {

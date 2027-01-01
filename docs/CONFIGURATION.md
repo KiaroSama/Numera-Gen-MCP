@@ -287,4 +287,12 @@ Optional top-level object in `config/router.json` used by Studio (`/usage`), CLI
 
 When `enforce` is `false` (default), exceeding a cap emits a warning before submission. When
 `enforce` is `true`, new paid requests that would cross either cap fail locally with
-`budget_exceeded` before sending any HTTP POST.
+`budget_exceeded` before sending any HTTP POST. Admission and the estimated charge are
+committed together in the shared SQLite transaction, so concurrent image and media requests
+cannot each consume the same remaining cap. Queued requests are checked again on admission.
+The usage report still shows actual/reconstructed spend, not reservations. An uncertain charge
+retains its admitted estimate for the admission period (live jobs also count in the current
+period), unless no submission is confirmed or a final provider-reported/token-priced charge is
+available. An unresolved unknown estimate prevents enforced admission in its applicable period.
+These are local estimated caps, not guarantees about provider-side final charges. Existing receipts
+from earlier builds are not retroactively repriced or assigned reservations.

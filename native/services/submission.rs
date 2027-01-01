@@ -33,6 +33,7 @@ pub(super) struct Submission<'a, 'input> {
     pub prepare_ms: u64,
     pub admission: Result<bool>,
     pub limits: crate::jobs::SubmissionLimits,
+    pub budget: crate::jobs::BudgetAdmission<'a>,
 }
 
 impl Generation {
@@ -52,6 +53,7 @@ impl Generation {
             prepare_ms,
             admission,
             limits,
+            budget,
         } = submission;
         let admitting = std::time::Instant::now();
         let c = input.connection;
@@ -61,12 +63,20 @@ impl Generation {
             if cancel.is_cancelled() {
                 return Err(cancelled());
             }
-            admitted = locked(&self.store)?.admit_submission(receipt, limits)?;
+            admitted = locked(&self.store)?.admit_budgeted_submission(
+                receipt,
+                limits,
+                Some(budget),
+            )?;
             if !admitted {
                 tokio::select! {_=cancel.cancelled()=>return Err(cancelled()),_=tokio::time::sleep(Duration::from_millis(50))=>{}}
             }
         }
         if cancel.is_cancelled() {
+            // Admission succeeded but no provider submission has started.
+            receipt.value["status"] = json!("cancelled");
+            receipt.value["generation_outcome"] = json!("not_submitted");
+            locked(&self.store)?.update(receipt)?;
             return Err(cancelled());
         }
         let admission_ms = admitting.elapsed().as_millis() as u64;
