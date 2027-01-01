@@ -7,6 +7,7 @@ pub const ENGINES: &[&str] = &[
     "luma-image",
     "luma-video",
     "minimax-image",
+    "minimax-h3-image",
     "minimax-video",
     "minimax-speech",
     "topaz-image",
@@ -32,6 +33,9 @@ pub fn allowed_fields(engine: &str) -> &'static str {
         "luma-image" => "aspect_ratio seed",
         "luma-video" => "resolution duration aspect_ratio loop",
         "minimax-image" => "aspect_ratio width height n response_format seed prompt_optimizer",
+        "minimax-h3-image" => {
+            "size resolution area aspect_ratio n output_format response_format disable_prompt_enhanced output_compression"
+        }
         "minimax-video" => "resolution duration prompt_optimizer",
         "minimax-speech" => {
             "voice_id speed vol pitch sample_rate bit_rate output_format language_boost"
@@ -61,7 +65,7 @@ pub fn supports_mode(engine: &str, mode: &str) -> bool {
         "luma-image" | "qwen-image" | "ideogram-v2" => {
             matches!(mode, "text-to-image" | "image-to-image")
         }
-        "minimax-image" | "pollinations-image" => mode == "text-to-image",
+        "minimax-image" | "minimax-h3-image" | "pollinations-image" => mode == "text-to-image",
         "topaz-image" | "deep-bria-image" | "vertex-imagen-edit" => mode == "image-to-image",
         "luma-video" | "minimax-video" | "vidu-video" | "pika-video" => {
             matches!(mode, "text-to-video" | "image-to-video")
@@ -126,6 +130,7 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             }
             Ok(Operation::new("generations", body))
         }
+        "minimax-h3-image" => h3_image(input),
         "minimax-image" => {
             let mut body = json!({"model": input.model.id, "prompt": input.prompt()?});
             copy_params(
@@ -450,11 +455,122 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
     }
 }
 
+// H3 uses the OpenAI-shaped v1 endpoint, not the image-01 contract.
+fn h3_image(input: &Input<'_>) -> Result<Operation> {
+    let p = input.parameters;
+    let bad = || invalid("Choose valid MiniMax H3 image controls; exactly one output is supported.");
+    let map = p.as_object().ok_or_else(bad)?;
+    if map.keys().any(|key| {
+        !allowed_fields("minimax-h3-image")
+            .split_ascii_whitespace()
+            .any(|field| field == key)
+    }) || p.get("n").is_some_and(|n| n.as_u64() != Some(1))
+    {
+        return Err(bad());
+    }
+    for (key, choices) in [
+        ("area", &["1K", "2K", "4K"][..]),
+        ("resolution", &["1K", "2K", "4K"][..]),
+        ("output_format", &["png", "jpeg", "jpg", "webp"][..]),
+        ("response_format", &["url", "b64_json"][..]),
+    ] {
+        if p
+            .get(key)
+            .is_some_and(|v| !v.as_str().is_some_and(|s| choices.contains(&s)))
+        {
+            return Err(bad());
+        }
+    }
+    if p.get("area").is_some() && p.get("resolution").is_some() && p["area"] != p["resolution"] {
+        return Err(bad());
+    }
+    let area = p.get("area").or_else(|| p.get("resolution"));
+    let size = p
+        .get("size")
+        .map(|v| v.as_str().ok_or_else(bad))
+        .transpose()?;
+    let ratio = p
+        .get("aspect_ratio")
+        .map(|v| v.as_str().ok_or_else(bad))
+        .transpose()?;
+    if let Some(size) = size.filter(|s| *s != "auto") {
+        let (w, h) = size.split_once('x').ok_or_else(bad)?;
+        let w: u64 = w.parse().map_err(|_| bad())?;
+        let h: u64 = h.parse().map_err(|_| bad())?;
+        if area.is_some()
+            || ratio.is_some()
+            || w == 0
+            || h == 0
+            || !w
+                .checked_mul(h)
+                .is_some_and(|n| (655_360..=20_000_000).contains(&n))
+            || w.max(h) > 3 * w.min(h)
+        {
+            return Err(bad());
+        }
+    }
+    if let Some(ratio) = ratio.filter(|r| *r != "auto") {
+        let (x, y) = ratio.split_once(':').ok_or_else(bad)?;
+        let x: u64 = x.parse().map_err(|_| bad())?;
+        let y: u64 = y.parse().map_err(|_| bad())?;
+        if !(1..=300).contains(&x) || !(1..=300).contains(&y) || x.max(y) > 3 * x.min(y) {
+            return Err(bad());
+        }
+    }
+    if p
+        .get("disable_prompt_enhanced")
+        .is_some_and(|v| !v.is_boolean())
+        || (p["disable_prompt_enhanced"] == true
+            && size.is_none_or(|s| s == "auto")
+            && ratio.is_none_or(|r| r == "auto"))
+        || p
+            .get("output_compression")
+            .is_some_and(|v| !v.as_u64().is_some_and(|n| n <= 100))
+    {
+        return Err(bad());
+    }
+    let mut body = json!({"model":input.model.id,"prompt":input.prompt()?,"n":1,"stream":false});
+    copy_params(
+        &mut body,
+        p,
+        &[
+            "size",
+            "aspect_ratio",
+            "output_format",
+            "response_format",
+            "disable_prompt_enhanced",
+            "output_compression",
+        ],
+    );
+    if let Some(area) = area {
+        body["area"] = area.clone();
+    }
+    Ok(Operation::new("images/generations", body))
+}
+
 /// Decode synchronous response payloads for `legacy_ext` engines.
 pub fn parse_sync(engine: &str, kind: Kind, obj: &Value) -> Result<Vec<super::Artifact>> {
     use super::replies::{artifact, bytes, encoded};
     use super::unexpected;
     match engine {
+        "minimax-h3-image" => {
+            let items = obj["data"].as_array().ok_or_else(unexpected)?;
+            let [item] = items.as_slice() else {
+                return Err(unexpected());
+            };
+            if item.get("error").is_some_and(|v| !v.is_null())
+                || obj["usage"]
+                    .get("generated_images")
+                    .is_some_and(|v| v.as_u64() != Some(1))
+            {
+                return Err(unexpected());
+            }
+            match (item["url"].as_str(), item["b64_json"].as_str()) {
+                (Some(url), None) => Ok(vec![artifact(kind, url)?]),
+                (None, Some(image)) => Ok(vec![encoded(kind, image)?]),
+                _ => Err(unexpected()),
+            }
+        }
         "minimax-image" => {
             if let Some(arr) = obj["data"]["image_base64"].as_array() {
                 let mut out = Vec::new();

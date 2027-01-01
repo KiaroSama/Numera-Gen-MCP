@@ -35,7 +35,7 @@ pub(crate) async fn run_bound(
     host_cancel: &CancellationToken,
     expected_identity: Option<&str>,
 ) -> Result<Receipt> {
-    let (name, selected) = generation
+    let (name, mut selected) = generation
         .config
         .select_for_model(raw["connection"].as_str(), raw.get("model"))?;
     let extended = selected["adapter"] == "generator";
@@ -131,6 +131,13 @@ pub(crate) async fn run_bound(
         )?;
         None
     };
+    // H3 is non-idempotent and may continue billing after a disconnect.
+    // Give the documented 600-second server wait a small local preparation margin,
+    // without shortening a longer configured timeout or changing other routes.
+    if provider.is_some_and(|row| row.engine == "minimax-h3-image") {
+        let timeout = selected["requestTimeoutMs"].as_u64().unwrap_or(300000);
+        selected["requestTimeoutMs"] = json!(timeout.max(610000));
+    }
     let cancel = host_cancel.child_token();
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(selected["requestTimeoutMs"].as_u64().unwrap_or(300000));

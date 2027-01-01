@@ -430,6 +430,7 @@ pub(super) fn parse(
             Ok(Outcome::Complete(image_response(row, &obj)?))
         }
         "minimax-image"
+        | "minimax-h3-image"
         | "minimax-speech"
         | "deep-bria-image"
         | "deep-music"
