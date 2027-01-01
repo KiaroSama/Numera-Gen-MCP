@@ -113,6 +113,15 @@ impl Geometry {
                     "Prepare director references at 1024×1536, 1536×1024 or 1472×1472. Add padding before submitting.",
                 ));
             }
+            if row.provider == "bfl"
+                && row.id == "flux-tools/vto-v2"
+                && (w.saturating_mul(h) > 4_000_000
+                    || !matches!(info.mime.as_str(), "image/png" | "image/jpeg" | "image/webp"))
+            {
+                return Err(invalid(
+                    "Prepare each VTO reference as PNG, JPEG or WebP at no more than 4 megapixels; larger inputs are downscaled by BFL.",
+                ));
+            }
             self.base.get_or_insert((w, h));
         }
         if matches!(info.kind, Kind::Audio | Kind::Video) {
