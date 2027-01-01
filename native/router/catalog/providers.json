@@ -98,7 +98,7 @@
   {
     "id": "higgsfield",
     "name": "Higgsfield",
-    "docs": "https://docs.higgsfield.ai/docs/models/cinema-studio-4/generate",
+    "docs": "https://docs.higgsfield.ai/docs/index",
     "base": "https://api.higgsfield.ai",
     "credential": "key",
     "note": "Use the API key pair as ID:secret. Studio credits and API billing are separate."

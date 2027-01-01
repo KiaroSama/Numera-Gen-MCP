@@ -21,6 +21,32 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         obj["prompt"] = json!(input.prompt()?);
     }
     match engine {
+        "higgsfield" => {
+            match (id.as_str(), edit) {
+                ("meta/muse-image-2.0/text-to-image", false) => {}
+                ("meta/muse-image-2.0/edit", true) => {
+                    if !(1..=10).contains(&input.refs.len()) {
+                        return Err(invalid("Muse Image Edit requires 1 to 10 images."));
+                    }
+                    let urls = input
+                        .refs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, r)| {
+                            media_role(r, Kind::Image, &["image", "reference", "base"])?;
+                            input.public(i)
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    obj["image_urls"] = json!(urls);
+                }
+                _ => {
+                    return Err(invalid(
+                        "This Higgsfield image endpoint does not accept the mode.",
+                    ));
+                }
+            }
+            Ok(Operation::new(id.as_str(), obj))
+        }
         "openai-image" | "relay-image" | "ideogram" => {
             let ideogram = engine == "ideogram";
             if !ideogram {

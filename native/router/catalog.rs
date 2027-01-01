@@ -149,6 +149,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "venice-video" => {
             matches!(mode, "text-to-video" | "image-to-video" | "video-to-video")
         }
+        "higgsfield" if is_img => true,
         "higgsfield" | "meta-video" | "bfl-video" | "openrouter-video" => matches!(
             mode,
             "text-to-video" | "image-to-video" | "video-to-video" | "audio-to-video"

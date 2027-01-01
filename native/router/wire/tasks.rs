@@ -282,6 +282,15 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
                 return Ok(Outcome::Draft(items, id.to_owned()));
             }
         }
+        "higgsfield" if kind == Kind::Image => {
+            for item in values(&obj["images"])? {
+                let url = item["url"]
+                    .as_str()
+                    .filter(|url| url.starts_with("https://"))
+                    .ok_or_else(unexpected)?;
+                items.push(artifact(kind, url)?);
+            }
+        }
         "higgsfield" | "grok-video" | "grok-edit" => return single(kind, &obj["video"]["url"]),
         "luma-image" => return single(kind, &obj["assets"]["image"]),
         "luma-video" => return single(kind, &obj["assets"]["video"]),
@@ -433,6 +442,9 @@ pub async fn poll(
         return Ok(Outcome::Complete(files));
     }
     let obj = row_for_job(&row.engine, id, &data)?;
+    if row.engine == "higgsfield" && output(row)? == Kind::Image && obj["request_id"] != id {
+        return Err(unexpected());
+    }
     if let Some(state) = status(obj)? {
         return Ok(state);
     }
