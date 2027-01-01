@@ -252,6 +252,17 @@ fn grok(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
         };
         return Ok(Operation::new(op, obj));
     }
+    if input.model.provider == "xai"
+        && input.model.id == "grok-imagine-video-1.5-lite"
+        && (input.refs.len() > 1
+            || input.refs.iter().any(|r| {
+                r.kind != Kind::Image || !matches!(r.role.as_str(), "image" | "first_frame")
+            }))
+    {
+        return Err(invalid(
+            "Grok Imagine Video 1.5 Lite accepts only one starting image. Use 1.5 for references or last frames.",
+        ));
+    }
     if input.refs.iter().any(|r| r.role == "reference") {
         if obj["resolution"] == "1080p" || input.refs.iter().any(|r| r.role != "reference") {
             return Err(invalid(
