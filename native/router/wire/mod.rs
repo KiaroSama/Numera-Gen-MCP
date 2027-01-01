@@ -27,6 +27,8 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_replies_more;
 #[cfg(test)]
+mod tests_gflow_thinking;
+#[cfg(test)]
 mod tests_shape_audio;
 #[cfg(test)]
 mod tests_transport;
@@ -202,6 +204,9 @@ fn allowed(model: &Model) -> &'static str {
         "gflow" if model.modes.iter().any(|m| m.ends_with("-video")) => {
             "aspect_ratio duration resolution"
         }
+        "gflow" if model.provider == "flow" && model.id == "nano-banana-3" => {
+            "aspect_ratio resolution thinking_level"
+        }
         "gflow" => "aspect_ratio resolution",
         "pollinations-image" => "width height seed response_format n",
         eng if legacy_ext::handles(eng) => legacy_ext::allowed_fields(eng),
@@ -275,6 +280,9 @@ pub fn control_specs(model: &Model) -> Value {
         }
         "novel-tool" if model.id == "augment-image" => {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
+        }
+        "gflow" if model.provider == "flow" && model.id == "nano-banana-3" => {
+            json!({"thinking_level":{"type":"string","values":["low","medium","high"]}})
         }
         _ => model.limits["parameters"].clone(),
     }
@@ -590,6 +598,13 @@ impl Input<'_> {
             };
             if !ordered_refs.is_empty() {
                 body["references"] = json!(ordered_refs);
+            }
+            if let Some(level) = crate::services::gflow::thinking_level(
+                &self.model.id,
+                &self.request.mode,
+                self.parameters.get("thinking_level"),
+            )? {
+                body["thinking_level"] = json!(level.as_str());
             }
             return Ok(Operation::new("gflow-cli", body));
         }

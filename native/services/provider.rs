@@ -277,6 +277,7 @@ fn json_output_candidate(cli_out: &serde_json::Value) -> Option<std::path::PathB
         .map(std::path::PathBuf::from)
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn run_gflow_artifact(
     bin: Option<&str>,
@@ -289,7 +290,30 @@ fn run_gflow_artifact(
     ref_urls: &[String],
     cancel: &CancellationToken,
 ) -> Result<crate::media::fal::Artifact> {
+    run_gflow_artifact_with_thinking(
+        bin, model_id, mode, prompt, aspect, duration, resolution, ref_urls, cancel, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_gflow_artifact_with_thinking(
+    bin: Option<&str>,
+    model_id: &str,
+    mode: &str,
+    prompt: Option<&str>,
+    aspect: Option<&str>,
+    duration: Option<u64>,
+    resolution: Option<&str>,
+    ref_urls: &[String],
+    cancel: &CancellationToken,
+    thinking: Option<super::gflow::ThinkingLevel>,
+) -> Result<crate::media::fal::Artifact> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    if thinking.is_some()
+        && (model_id != "nano-banana-3" || !matches!(mode, "text-to-image" | "image-to-image"))
+    {
+        return Err(invalid("Google Flow thinking level applies to Nano Banana 3 images only."));
+    }
     let is_video = mode.ends_with("-video");
     let kind = if is_video { Kind::Video } else { Kind::Image };
     let prompt = prompt.ok_or_else(|| invalid("A prompt is required for Google Flow."))?;
@@ -325,7 +349,7 @@ fn run_gflow_artifact(
         std::fs::create_dir_all(&d).map_err(|_| NumeraError::storage())?;
         d
     };
-    let args = super::gflow::build_media_args_with_refs(
+    let mut args = super::gflow::build_media_args_with_refs(
         model_id,
         mode,
         prompt,
@@ -335,6 +359,10 @@ fn run_gflow_artifact(
         resolution,
         &ref_paths,
     )?;
+    if let Some(level) = thinking {
+        args.push("--thinking-level".to_owned());
+        args.push(level.as_str().to_owned());
+    }
     let cli_out = super::gflow::run_media_with_cancel(
         bin,
         &args,
@@ -431,10 +459,15 @@ impl Submission<'_> {
                 })
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| self.input.refs.iter().map(|r| r.url.clone()).collect());
+            let thinking = super::gflow::thinking_level(
+                &model_id,
+                &mode,
+                self.operation.data().get("thinking_level"),
+            )?;
             let cancel_clone = cancel.clone();
             let artifact = tokio::task::spawn_blocking(move || {
                 let bin = super::gflow::default_bin();
-                run_gflow_artifact(
+                run_gflow_artifact_with_thinking(
                     bin.as_deref(),
                     &model_id,
                     &mode,
@@ -444,6 +477,7 @@ impl Submission<'_> {
                     resolution.as_deref(),
                     &ref_urls,
                     &cancel_clone,
+                    thinking,
                 )
             })
             .await

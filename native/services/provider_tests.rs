@@ -224,6 +224,102 @@ fn geometry_checks_mask_kling_adobe_director_and_durations() {
     .unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn flow_nano3_mock_child_checks_exact_thinking_flag_and_omission() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("numera-flow-thinking-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _guard = TempDirGuard(dir.clone());
+    let script = dir.join("mock-gflow");
+    // Fail unless the precise requested option occurs once; omit must have no flag.
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+[ "$1" = image ] || exit 10
+mode="$2"
+expected="$3"
+shift 3
+level=omitted
+seen=0
+refs=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --thinking-level) shift; level="$1"; seen=$((seen+1));;
+    --model) shift; [ "$1" = nano3 ] || exit 11;;
+    --ref) shift; [ -f "$1" ] || exit 12; refs=$((refs+1));;
+    --out) shift; out="$1";;
+  esac
+  shift
+done
+[ "$level" = "$expected" ] || exit 13
+if [ "$expected" = omitted ]; then
+  [ "$seen" -eq 0 ] || exit 14
+else
+  [ "$seen" -eq 1 ] || exit 15
+fi
+case "$mode" in
+  t2i) [ "$refs" -eq 0 ] || exit 16;;
+  i2i) [ "$refs" -eq 1 ] || exit 17;;
+  *) exit 18;;
+esac
+printf '\211\120\116\107\015\012\032\012\000\000\000\015\111\110\104\122\000\000\000\001\000\000\000\001\010\004\000\000\000\265\034\014\002\000\000\000\013\111\104\101\124\170\332\143\144\370\017\000\001\005\001\001\047\030\343\146\000\000\000\000\111\105\116\104\256\102\140\202' > "$out/result.png"
+echo '{}'
+"#,
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script, perms).unwrap();
+    let token = CancellationToken::new();
+    let png_ref = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".to_owned();
+    for mode in ["text-to-image", "image-to-image"] {
+        let refs = if mode == "image-to-image" {
+            vec![png_ref.clone()]
+        } else {
+            vec![]
+        };
+        for level in [None, Some("low"), Some("medium"), Some("high")] {
+            let value = level.map(|v| sjson!(v));
+            let thinking =
+                super::super::gflow::thinking_level("nano-banana-3", mode, value.as_ref()).unwrap();
+            let artifact = run_gflow_artifact_with_thinking(
+                script.to_str(),
+                "nano-banana-3",
+                mode,
+                Some(level.unwrap_or("omitted")),
+                Some("1:1"),
+                None,
+                Some("1K"),
+                &refs,
+                &token,
+                thinking,
+            )
+            .unwrap();
+            assert_eq!(artifact.kind, Kind::Image);
+            assert_eq!(artifact.url, png_ref);
+        }
+    }
+    assert_eq!(
+        run_gflow_artifact_with_thinking(
+            script.to_str(),
+            "nano-banana-2",
+            "text-to-image",
+            Some("low"),
+            None,
+            None,
+            None,
+            &[],
+            &token,
+            Some(super::super::gflow::ThinkingLevel::Low),
+        )
+        .unwrap_err()
+        .code,
+        "invalid_input"
+    );
+}
+
 #[test]
 fn run_gflow_artifact_validates_prompt_and_missing_bin() {
     let tok = CancellationToken::new();
