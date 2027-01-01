@@ -196,7 +196,8 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("audio/speech", body))
         }
         "eleven-sfx" => {
-            let mut body = json!({ "text": prompt });
+            // The endpoint defaults to v2 even when the selected catalog model is v3.
+            let mut body = json!({ "text": prompt, "model_id": model });
             if let Some(dur) = obj.get("duration_seconds").or_else(|| obj.get("duration")) {
                 body["duration_seconds"] = dur.clone();
             }
