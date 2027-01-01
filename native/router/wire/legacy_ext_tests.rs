@@ -263,6 +263,42 @@ fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
 }
 
 #[test]
+fn voice_design_preserves_all_ordered_previews_or_rejects_the_reply() {
+    let audio = ["SUQzBAAAAAA=", "SUQzBAAAAAE=", "SUQzBAAAAAI="];
+    for count in 1..=3 {
+        let previews: Vec<_> = audio[..count]
+            .iter()
+            .enumerate()
+            .map(|(index, b64)| {
+                json!({"audio_base_64": b64, "generated_voice_id": format!("synthetic-{index}")})
+            })
+            .collect();
+        let artifacts = parse_sync(
+            "eleven-voice-design",
+            Kind::Audio,
+            &json!({"previews": previews}),
+        )
+        .unwrap();
+        assert_eq!(artifacts.len(), count);
+        for (artifact, b64) in artifacts.iter().zip(&audio[..count]) {
+            assert_eq!(artifact.kind, Kind::Audio);
+            assert_eq!(artifact.url, format!("data:audio/mpeg;base64,{b64}"));
+        }
+    }
+
+    for malformed in [
+        json!({}),
+        json!({"previews": []}),
+        json!({"previews": [{"audio_base_64": audio[0]}, {}]}),
+        json!({"previews": [{"audio_base_64": audio[0]}, {"audio_base_64": "not-base64!!!"}, {"audio_base_64": audio[2]}]}),
+        json!({"previews": [{"audio_base_64": "data:audio/mpeg;base64,not-base64!!!"}]}),
+        json!({"previews": vec![json!({"audio_base_64": audio[0]}); 4]}),
+    ] {
+        assert!(parse_sync("eleven-voice-design", Kind::Audio, &malformed).is_err());
+    }
+}
+
+#[test]
 fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     let wav_hex = "524946462400000057415645666d7420";
