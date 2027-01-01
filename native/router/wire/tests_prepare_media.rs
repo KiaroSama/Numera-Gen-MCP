@@ -334,19 +334,27 @@ fn media_video_audio_and_3d_engines_prepare_and_validate() {
         json!({"max_references":3}),
     );
     let r = req("text-to-3d", Some("chair"), json!({}), vec![]);
-    assert_eq!(prep(&meshy, &r, &[], &conn).unwrap().path, "text-to-3d");
+    let text = prep(&meshy, &r, &[], &conn).unwrap();
+    assert_eq!(text.path, "text-to-3d");
+    assert_eq!(text.data()["texture_model"], "meshy-7");
+    let untextured = req(
+        "text-to-3d",
+        Some("chair"),
+        json!({"should_texture":false}),
+        vec![],
+    );
+    let raw = prep(&meshy, &untextured, &[], &conn).unwrap();
+    assert_eq!(raw.data()["should_texture"], false);
+    assert!(raw.data().get("texture_model").is_none());
     let ri = req(
         "image-to-3d",
         None,
         json!({}),
         vec![input_ref(Kind::Image, "image", &png)],
     );
-    assert_eq!(
-        prep(&meshy, &ri, std::slice::from_ref(&img_3d), &conn)
-            .unwrap()
-            .path,
-        "image-to-3d"
-    );
+    let image = prep(&meshy, &ri, std::slice::from_ref(&img_3d), &conn).unwrap();
+    assert_eq!(image.path, "image-to-3d");
+    assert_eq!(image.data()["texture_model"], "meshy-7");
     let rm = req(
         "image-to-3d",
         None,
@@ -356,12 +364,9 @@ fn media_video_audio_and_3d_engines_prepare_and_validate() {
             input_ref(Kind::Image, "image", &png),
         ],
     );
-    assert_eq!(
-        prep(&meshy, &rm, &[img_3d.clone(), img_3d], &conn)
-            .unwrap()
-            .path,
-        "multi-image-to-3d"
-    );
+    let multi = prep(&meshy, &rm, &[img_3d.clone(), img_3d], &conn).unwrap();
+    assert_eq!(multi.path, "multi-image-to-3d");
+    assert_eq!(multi.data()["texture_model"], "meshy-7");
 
     let tripo = model(
         "tripo",

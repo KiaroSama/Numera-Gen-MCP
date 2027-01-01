@@ -284,6 +284,11 @@ fn shape(input: &Input<'_>) -> Result<Operation> {
         body["model"] = json!(input.model.id);
     } else {
         body["target_formats"] = json!(["glb"]);
+        // Meshy v2's default one-call task is textured. The API requires
+        // an explicit texture_model unless should_texture is false.
+        if body["should_texture"] != false {
+            body["texture_model"] = json!("meshy-7");
+        }
     }
     let path = if input.refs.is_empty() {
         body["prompt"] = json!(input.prompt()?);
