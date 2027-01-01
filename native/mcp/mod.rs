@@ -1,4 +1,5 @@
 pub mod application;
+mod gif_request;
 pub mod handler;
 mod handler_lifetime;
 pub mod http_server;
