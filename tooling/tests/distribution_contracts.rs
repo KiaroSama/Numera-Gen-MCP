@@ -332,3 +332,36 @@ fn complete_inventory_is_authenticated_before_any_staging_write() {
     std::fs::remove_dir_all(root).unwrap();
     result.unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn extracted_tree_preserves_root_launcher_execute_permission() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../.ci-work/tooling-tests")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root).unwrap();
+    let prepared = root.join("prepared");
+    let result = std::panic::catch_unwind(|| {
+        let entries = BTreeMap::from([
+            ("run.sh".into(), b"#!/bin/sh\nexit 0\n".to_vec()),
+            ("bin/Numera-Gen".into(), b"fixture".to_vec()),
+            ("docs/run.sh".into(), b"documentation".to_vec()),
+            ("README.md".into(), b"documentation".to_vec()),
+        ]);
+        write_tree(&prepared, &entries).unwrap();
+        for (member, executable) in [
+            ("run.sh", true),
+            ("bin/Numera-Gen", true),
+            ("docs/run.sh", false),
+            ("README.md", false),
+        ] {
+            let path = prepared.join(member);
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o100 != 0, executable, "{member}");
+            assert_eq!(std::fs::read(path).unwrap(), entries[member]);
+        }
+    });
+    std::fs::remove_dir_all(root).unwrap();
+    result.unwrap();
+}

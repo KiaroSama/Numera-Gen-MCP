@@ -423,7 +423,7 @@ pub fn write_tree(directory: &Path, entries: &BTreeMap<String, Vec<u8>>) -> io::
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
-                options.mode(if name.starts_with("bin/") {
+                options.mode(if artifact::executable_member(name) {
                     0o755
                 } else {
                     0o644

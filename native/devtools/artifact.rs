@@ -12,6 +12,13 @@ use std::{
 };
 
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Executable members of an already validated distribution inventory. Only the
+/// root POSIX launcher is executable outside the bin directory.
+pub fn executable_member(name: &str) -> bool {
+    name == "run.sh" || name.starts_with("bin/")
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Member {

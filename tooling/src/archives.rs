@@ -1,5 +1,5 @@
 use flate2::{Compression, GzBuilder, bufread::GzDecoder};
-use numera_gen_mcp::files::paths::safe_relative;
+use numera_gen_mcp::{devtools::artifact, files::paths::safe_relative};
 use std::{
     collections::{BTreeMap, HashSet},
     io::{self, Cursor, Read, Write},
@@ -98,7 +98,7 @@ pub fn encode(prefix: &str, entries: &BTreeMap<String, Vec<u8>>, zip: bool) -> i
                 .compression_method(zip::CompressionMethod::Deflated)
                 .compression_level(Some(6))
                 .last_modified_time(zip::DateTime::default())
-                .unix_permissions(if name.starts_with("bin/") {
+                .unix_permissions(if artifact::executable_member(name) {
                     0o755
                 } else {
                     0o644
@@ -117,7 +117,7 @@ pub fn encode(prefix: &str, entries: &BTreeMap<String, Vec<u8>>, zip: bool) -> i
         for (name, bytes) in entries {
             let mut header = tar::Header::new_ustar();
             header.set_size(bytes.len() as u64);
-            header.set_mode(if name.starts_with("bin/") {
+            header.set_mode(if artifact::executable_member(name) {
                 0o755
             } else {
                 0o644

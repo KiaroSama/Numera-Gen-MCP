@@ -9,6 +9,8 @@ fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
             "bin/Numera-Gen".to_owned(),
             b"synthetic; never executed".to_vec(),
         ),
+        ("docs/run.sh".to_owned(), b"documentation".to_vec()),
+        ("run.sh".to_owned(), b"#!/bin/sh\nexit 0\n".to_vec()),
         (
             "docs/東京.txt".to_owned(),
             "تصویر 日本語\n".as_bytes().to_vec(),
@@ -26,7 +28,9 @@ fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
         );
         let expected_names = [
             "fixture-x86_64/bin/Numera-Gen",
+            "fixture-x86_64/docs/run.sh",
             "fixture-x86_64/docs/東京.txt",
+            "fixture-x86_64/run.sh",
         ];
         if zip {
             let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&first)).unwrap();
@@ -40,7 +44,11 @@ fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
                 assert_eq!(file.get_metadata().system, zip::System::Unix);
                 assert_eq!(
                     file.unix_mode().unwrap() & 0o177777,
-                    if index == 0 { 0o100755 } else { 0o100644 }
+                    if index == 0 || index == 3 {
+                        0o100755
+                    } else {
+                        0o100644
+                    }
                 );
             }
         } else {
@@ -60,7 +68,11 @@ fn sorted_archive_members_round_trip_exact_bytes_in_both_formats() {
                 assert!(file.header().entry_type().is_file());
                 assert_eq!(
                     file.header().mode().unwrap(),
-                    if index == 0 { 0o755 } else { 0o644 }
+                    if index == 0 || index == 3 {
+                        0o755
+                    } else {
+                        0o644
+                    }
                 );
                 assert_eq!(file.header().mtime().unwrap(), 0);
                 assert_eq!(file.header().uid().unwrap(), 0);
