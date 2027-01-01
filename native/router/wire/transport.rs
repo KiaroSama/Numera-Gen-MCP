@@ -40,6 +40,19 @@ fn form(mut operation: Operation) -> Result<Body> {
     Ok(Body::Multipart(form))
 }
 
+// Derive the H3 versioned prefix from the pinned connection, never a response URL.
+pub(super) fn minimax_v2_connection(conn: &ConfigValue) -> Result<ConfigValue> {
+    let mut v2 = conn.clone();
+    let base = conn["baseUrl"].as_str().ok_or_else(unexpected)?;
+    if conn["baseUrlMode"] == "origin" {
+        v2["baseUrl"] = format!("{}/v2", base.trim_end_matches('/')).into();
+        v2["baseUrlMode"] = "api-prefix".into();
+    } else if let Some(prefix) = base.trim_end_matches('/').strip_suffix("/v1") {
+        v2["baseUrl"] = format!("{prefix}/v2").into();
+    }
+    Ok(v2)
+}
+
 pub(super) struct Session<'a> {
     pub model: &'a Model,
     pub pinned: &'a PinnedConnection,
@@ -152,8 +165,13 @@ pub async fn submit(
         body,
         query: Some(&query),
     };
+    let v2_connection = if super::legacy_ext::minimax_h3_video(input.model) {
+        Some(minimax_v2_connection(pinned.value())?)
+    } else {
+        None
+    };
     let response = api::request_with_proxy(
-        pinned.value(),
+        v2_connection.as_ref().unwrap_or(pinned.value()),
         &headers,
         pinned.proxy_auth(),
         wire,
@@ -183,5 +201,33 @@ pub(super) fn negotiate_preview(
     {
         operation.data["stream"] = json!(true);
         operation.data["partial_images"] = json!(crate::adapters::preview::PARTIAL_IMAGES);
+    }
+}
+
+#[cfg(test)]
+mod minimax_tests {
+    use super::*;
+
+    #[test]
+    fn minimax_v2_uses_pinned_origin_and_does_not_mutate_connection() {
+        for (base, mode, expected) in [
+            ("https://api.minimax.io/v1", "api-prefix", "https://api.minimax.io/v2"),
+            ("https://proxy.example.invalid/api/v1/", "api-prefix", "https://proxy.example.invalid/api/v2"),
+            ("https://api.minimax.io", "origin", "https://api.minimax.io/v2"),
+            ("https://proxy.example.invalid/custom", "api-prefix", "https://proxy.example.invalid/custom"),
+        ] {
+            let conn = ConfigValue::from_serde(&json!({"baseUrl":base,"baseUrlMode":mode})).unwrap();
+            let v2 = minimax_v2_connection(&conn).unwrap();
+            assert_eq!(v2["baseUrl"], expected);
+            assert_eq!(v2["baseUrlMode"], "api-prefix");
+            assert_eq!(conn["baseUrl"], base);
+            let query = ConfigValue::from_serde(&json!({})).unwrap();
+            for operation in ["video_generation", "query/video_generation/job_1"] {
+                let url = crate::http::url::operation_url(
+                    v2["baseUrl"].as_str().unwrap(), "api-prefix", operation, "", &query
+                ).unwrap();
+                assert_eq!(url.as_str(), format!("{expected}/{operation}"));
+            }
+        }
     }
 }
