@@ -477,3 +477,82 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn firefly_image5_single_variation_seed_and_aspect_ratios() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let m = catalog.model("adobe", "firefly_image").unwrap();
+    let conn = cjson!({"baseUrl":"https://firefly-api.adobe.io"});
+    assert_eq!(super::max_output_count(Some(m)), 1);
+    for ratio in ["1:1", "4:3", "3:4", "16:9", "9:16", "auto"] {
+        let op = call(
+            m,
+            "text-to-image",
+            Some("a geometric pattern"),
+            json!({"aspect_ratio":ratio,"resolution":"2.4MP","seed":42345}),
+            &[],
+            &conn,
+        )
+        .unwrap();
+        assert_eq!(op.path, "v4/images/generate-async");
+        assert_eq!(
+            op.headers.get("x-model-version").map(String::as_str),
+            Some("image5")
+        );
+        assert_eq!(
+            op.data,
+            json!({
+                "modelId":"firefly_image",
+                "prompt":"a geometric pattern",
+                "aspectRatio":ratio,
+                "resolutionLevel":"2.4MP",
+                "numVariations":1,
+                "seeds":[42345]
+            })
+        );
+    }
+    let op = call(
+        m,
+        "text-to-image",
+        Some("a geometric pattern"),
+        json!({}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert!(op.data.get("seeds").is_none());
+    assert_eq!(op.data["numVariations"], 1);
+    let reference = ref_item(Kind::Image, "image", "https://example.com/a.png");
+    let refs = std::slice::from_ref(&reference);
+    for params in [json!({"seed":0}), json!({"seed":0,"aspect_ratio":"auto"})] {
+        let op = call(m, "image-to-image", Some("edit"), params, refs, &conn).unwrap();
+        assert_eq!(op.data["seeds"], json!([0]));
+        assert_eq!(op.data["numVariations"], 1);
+        assert!(op.data.get("seed").is_none());
+        assert_eq!(
+            op.data["referenceBlobs"],
+            json!([{"source":{"url":"https://example.com/a.png"}}])
+        );
+    }
+    for params in [
+        json!({"aspect_ratio":"21:9"}),
+        json!({"seed":-1}),
+        json!({"seed":[42345]}),
+        json!({"n":2}),
+        json!({"numVariations":2}),
+        json!({"seeds":[42345]}),
+    ] {
+        assert!(call(m, "text-to-image", Some("p"), params, &[], &conn).is_err());
+    }
+    assert!(
+        call(
+            m,
+            "image-to-image",
+            Some("p"),
+            json!({"aspect_ratio":"16:9"}),
+            refs,
+            &conn
+        )
+        .is_err()
+    );
+}
