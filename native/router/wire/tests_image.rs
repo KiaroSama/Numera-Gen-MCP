@@ -24,6 +24,55 @@ fn call(
 }
 
 #[test]
+fn bfl_numbered_reference_fields_follow_model_contracts() {
+    let png = png_data();
+    let refs = [
+        ref_item(Kind::Image, "image", &png),
+        ref_item(Kind::Image, "reference", &png),
+    ];
+    for (id, limit) in [
+        ("flux-2-pro", 8),
+        ("flux-2-max", 8),
+        ("flux-2-flex", 8),
+        ("flux-kontext-pro", 4),
+        ("flux-kontext-max", 4),
+    ] {
+        let m = model(
+            "bfl",
+            id,
+            "bfl-image",
+            &["image-to-image"],
+            json!({"max_references":10}),
+        );
+        let op = call(
+            &m,
+            "image-to-image",
+            Some("edit"),
+            json!({}),
+            &refs,
+            &cjson!({}),
+        )
+        .unwrap();
+        assert_eq!(op.path, id);
+        assert!(op.data()["input_image"].is_string());
+        assert_eq!(op.data()["input_image"], op.data()["input_image_2"]);
+        assert!(op.data().get("images").is_none());
+        let excess = vec![refs[0].clone(); limit + 1];
+        assert!(
+            call(
+                &m,
+                "image-to-image",
+                Some("edit"),
+                json!({}),
+                &excess,
+                &cjson!({})
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
