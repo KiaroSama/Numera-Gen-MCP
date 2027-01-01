@@ -75,6 +75,64 @@ fn minimal_config(root: &std::path::Path) -> serde_json::Value {
     })
 }
 
+#[tokio::test]
+async fn cli_budget_mutations_cannot_write_a_different_router() {
+    use numera_gen_mcp::{cli::usage as cli_usage, runtime_paths::RuntimePaths};
+
+    let dir = TempDir::new("cli-budget-target");
+    let config_dir = dir.path.join("config");
+    fs::create_dir_all(&config_dir).unwrap();
+    set_private(&config_dir, true);
+    let managed_path = config_dir.join("router.json");
+    let external_path = config_dir.join("other.json");
+    let mut managed = minimal_config(&dir.path);
+    managed["budget"] = json!({"dailyLimitUsd": 5.0, "monthlyLimitUsd": 50.0, "enforce": true});
+    let mut external = managed.clone();
+    external["budget"] =
+        json!({"dailyLimitUsd": 100.0, "monthlyLimitUsd": 200.0, "enforce": false});
+    for (path, value) in [(&managed_path, &managed), (&external_path, &external)] {
+        fs::write(path, serde_json::to_string_pretty(value).unwrap()).unwrap();
+        set_private(path, false);
+    }
+    let managed_before = fs::read(&managed_path).unwrap();
+    let external_before = fs::read(&external_path).unwrap();
+    let runtime = RuntimePaths::new(&dir.path).unwrap();
+    let external_arg = external_path.to_string_lossy().into_owned();
+    let explicit = vec!["--config".to_owned(), external_arg.clone()];
+    let env = HashMap::from([("NUMERA_CONFIG".to_owned(), external_arg)]);
+    for (mut args, env) in [(explicit, HashMap::new()), (Vec::new(), env)] {
+        // Read-only usage remains available with an external router.
+        assert!(
+            cli_usage::run(&args, &runtime.root, &env, &runtime)
+                .await
+                .is_ok()
+        );
+        args.extend(["--set-daily".into(), "1".into()]);
+        let error = cli_usage::run(&args, &runtime.root, &env, &runtime)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "permission_denied");
+        assert_eq!(fs::read(&managed_path).unwrap(), managed_before);
+        assert_eq!(fs::read(&external_path).unwrap(), external_before);
+    }
+    let managed_args = vec![
+        "--config".to_owned(),
+        managed_path.to_string_lossy().into_owned(),
+        "--set-daily".to_owned(),
+        "1".to_owned(),
+    ];
+    let saved = cli_usage::run(&managed_args, &runtime.root, &HashMap::new(), &runtime)
+        .await
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["budget"]["dailyLimitUsd"], 1.0);
+    let written: serde_json::Value =
+        serde_json::from_slice(&fs::read(&managed_path).unwrap()).unwrap();
+    assert_eq!(written["budget"]["monthlyLimitUsd"], 50.0);
+    assert_eq!(written["budget"]["enforce"], true);
+    assert_eq!(fs::read(&external_path).unwrap(), external_before);
+}
+
 #[test]
 fn cost_estimation_actual_resolution_and_provider_inference() {
     let model = Model {

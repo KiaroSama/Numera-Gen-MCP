@@ -285,6 +285,10 @@ Optional top-level object in `config/router.json` used by Studio (`/usage`), CLI
 }
 ```
 
+CLI budget changes require the managed `config/router.json` to be selected. With an external
+configuration selected through `--config` or `NUMERA_CONFIG`, `usage` can still read local spend
+summaries, but budget-change flags refuse to modify a different router.
+
 When `enforce` is `false` (default), exceeding a cap emits a warning before submission. When
 `enforce` is `true`, new paid requests that would cross either cap fail locally with
 `budget_exceeded` before sending any HTTP POST.
