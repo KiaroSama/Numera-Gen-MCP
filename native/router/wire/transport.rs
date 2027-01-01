@@ -123,6 +123,9 @@ pub async fn submit(
     max: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
+    if input.model.engine == super::luma_agents::ENGINE {
+        return super::luma_agents::submit(input, pinned, operation, max, cancel).await;
+    }
     if super::realtime_ws::handles(&input.model.engine) {
         return super::realtime_ws::submit(input.model, pinned, &operation, max, cancel).await;
     }

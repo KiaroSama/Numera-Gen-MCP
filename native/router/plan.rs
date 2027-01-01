@@ -313,6 +313,9 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
         ("voice", "voices"),
     ] {
         if let Some(v) = params.get(parameter)
+            && !(row.engine == "luma-agents-image"
+                && v.is_null()
+                && matches!(parameter, "aspect_ratio" | "output_format"))
             && (!v.is_string() || limits[key].as_array().is_some_and(|list| !list.contains(v)))
         {
             return Err(invalid(

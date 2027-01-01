@@ -1,6 +1,6 @@
 # Provider Brand Icons
 
-Embedded local brand icons for all 45 Numera Gen MCP catalog providers plus Cloudflare Relay and the neutral `generic.svg` fallback (`GET /provider-icon/<filename>` with strict extension matching, `ETag`, and `?v=<sha8>` cache busting).
+Embedded local brand icons for all 46 Numera Gen MCP catalog providers plus Cloudflare Relay and the neutral `generic.svg` fallback (`GET /provider-icon/<filename>` with strict extension matching, `ETag`, and `?v=<sha8>` cache busting).
 
 Total assets: **51** — every asset's exact filename, byte count, MIME type, SHA-256 checksum, theme compatibility, license, and source URL is recorded in [`manifest.json`](manifest.json) and documented in [`docs/PROVIDER-ICONS.md`](../../../docs/PROVIDER-ICONS.md).
 

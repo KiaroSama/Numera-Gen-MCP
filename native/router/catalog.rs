@@ -133,7 +133,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         | "grok-image" | "openrouter-image" | "gemini-image" | "bfl-image" | "firefly-image"
         | "pixai-image" | "novel-image" | "novel-tool" => is_img,
         "deep-image" | "uncensored-image" | "hf-image" | "civitai" | "venice-image"
-        | "vertex-imagen" => mode == "text-to-image",
+        | "vertex-imagen" | "luma-agents-image" => mode == "text-to-image",
         "venice-edit" | "venice-upscale" => mode == "image-to-image",
         "replicate" => {
             is_img
@@ -758,7 +758,7 @@ mod tests {
         assert!(cat.find_any("openai/gpt-image-2").is_some());
         assert!(cat.find_any("gpt-image-2").is_some());
         assert!(cat.find_any("nonexistent-model-xyz").is_none());
-        assert_eq!(cat.providers.len(), 45);
+        assert_eq!(cat.providers.len(), 46);
         assert!(cat.provider("custom").is_err());
         assert_eq!(
             cat.summary("comfyui").and_then(|s| s.max_tier.as_deref()),

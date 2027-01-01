@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 #[test]
 fn all_catalog_providers_manifest_and_aliases_verify() {
     let catalog = crate::router::catalog::get().unwrap();
-    assert_eq!(catalog.providers.len(), 45);
+    assert_eq!(catalog.providers.len(), 46);
     for provider in &catalog.providers {
         let item = asset(&provider.id).unwrap_or_else(|| {
             panic!("missing icon for provider {}", provider.id);

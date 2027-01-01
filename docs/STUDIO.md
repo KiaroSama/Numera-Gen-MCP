@@ -82,7 +82,7 @@ preview contract. See [the implementation and verification record](STUDIO-PREVIE
 - **Searchable comboboxes and primary Google Flow panel:** Create and Connections render provider
   icons inside searchable popovers. `GET /api/providers/flow` reads cached `gflow-cli` status and
   exposes Check status/update, Install/Update, and allowlisted browser **Sign in with gflow-cli**.
-- **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 45 connectable providers
+- **Providers Hub & icon system (`/providers` & `/providers/<id>`):** all 46 connectable providers
   sorted A–Z with manifest-tracked icons ([PROVIDER-ICONS.md](PROVIDER-ICONS.md)), paired
   `midjourney-dark.svg` / `midjourney-light.svg` marks, a neutral `generic.svg` fallback,
   strict filename/extension serving with `ETag` and `?v=<sha8>`, and `native/router/brand.rs`

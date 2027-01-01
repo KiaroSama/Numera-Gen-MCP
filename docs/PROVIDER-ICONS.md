@@ -1,6 +1,6 @@
 # Provider Brand Icons
 
-Numera Gen MCP embeds **51 offline brand assets** covering all **45 catalog providers**, **Cloudflare Relay**, the neutral **generic** fallback icon, and dedicated Dark/Light theme pairs for **Luma**, **Runway**, and **Midjourney**.
+Numera Gen MCP embeds **51 offline brand assets** covering all **46 catalog providers**, **Cloudflare Relay**, the neutral **generic** fallback icon, and dedicated Dark/Light theme pairs for **Luma**, **Runway**, and **Midjourney**. The Luma Agents profile shares Luma’s existing brand marks but retains a distinct serving-provider ID.
 
 Every asset is listed with its source URL, source classification (`official` or `documented_alternative`), retrieval date, license/trademark notice, theme compatibility, MIME type, and SHA-256 checksum in [`native/studio/provider_icons/manifest.json`](../native/studio/provider_icons/manifest.json).
 
@@ -26,5 +26,5 @@ Every asset is listed with its source URL, source classification (`official` or 
 
 ## Verification
 
-- Automated tests in `native/studio/icons_tests.rs` and `native/router/brand.rs` verify all 45 catalog providers, 17 aliases, `manifest.json` SHA-256 checksums, SVG safety, PNG signatures, strict extension rejection, custom `iconUrl` validation, and serving-provider precedence.
+- Automated tests in `native/studio/icons_tests.rs` and `native/router/brand.rs` verify all 46 catalog providers, 17 aliases, `manifest.json` SHA-256 checksums, SVG safety, PNG signatures, strict extension rejection, custom `iconUrl` validation, and serving-provider precedence.
 - Known limitation: `fal.png`, `meta.png`, `minimax.png`, `pollinations.png`, and `runway-{dark,light}.png` come from official `32×32` PNG favicons; they remain sharp at `24px` and `40px` and slightly soft when scaled to `56px`.

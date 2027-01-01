@@ -22,7 +22,7 @@
 [![Media formats: PNG, JPEG, WebP and GIF images, MP4 video, WAV audio and GLB 3D](https://img.shields.io/badge/media%20formats-PNG%20JPEG%20WebP%20GIF%20%C2%B7%20MP4%20%C2%B7%20WAV%20%C2%B7%20GLB-65a30d?style=flat-square)](#media-formats-and-modes)
 [![Modes: image, video, audio and 3D](https://img.shields.io/badge/modes-image%20%C2%B7%20video%20%C2%B7%20audio%20%C2%B7%203D-3068b7?style=flat-square)](#media-formats-and-modes)
 [![gflow-cli v0.125.0](https://img.shields.io/badge/gflow--cli-v0.125.0-475569?style=flat-square)](integrations/gflow-cli)
-[![45 providers and 20 MCP tools](https://img.shields.io/badge/catalog-45%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
+[![46 providers and 20 MCP tools](https://img.shields.io/badge/catalog-46%20providers%20%C2%B7%2020%20MCP%20tools-0f766e?style=flat-square)](#mcp-tools)
 [![Support donations](https://img.shields.io/badge/Support-donations-d04a9a?style=flat-square)](#donate)
 
 </div>
@@ -189,7 +189,7 @@ Every paid request binds a caller-supplied `request_id`, persists intent to SQLi
 and never retries ambiguous upstream submissions. Read-only `check_route` probes never trigger
 billing.
 
-## 45 provider profiles & creative handoffs
+## 46 provider profiles & creative handoffs
 
 The packaged catalog (`native/router/catalog/providers.json`) covers image, video, audio,
 soundtrack, and 3D routes without a chatbot catalog, preserving provider-specific limits (such as
@@ -198,7 +198,7 @@ keyless local, and encrypted browser-`Cookie` session routes include OpenAI, fal
 Higgsfield, DeepInfra, OpenRouter, Google Gemini/Vertex, Google Flow, Black Forest Labs, xAI,
 Adobe Firefly, Hugging Face, PixAI, Venice, Uncensored.com, Civitai, Civitai.red, Lovart,
 Midjourney · Niji, Meshy, Tripo, Ideogram, ElevenLabs, Stability AI, Replicate, Runway,
-Surplus Intelligence, Meta Muse, Recraft, Luma, MiniMax · Hailuo, Suno, Udio, Topaz Labs,
+Surplus Intelligence, Meta Muse, Recraft, Luma Dream Machine, Luma Agents, MiniMax · Hailuo, Suno, Udio, Topaz Labs,
 Together AI, Fireworks AI, Nebius, Pollinations, Qwen · Wan, Pika, Vidu, and local ComfyUI.
 OpenAI- and Anthropic-compatible custom gateways remain available through the compatible-gateway modal.
 

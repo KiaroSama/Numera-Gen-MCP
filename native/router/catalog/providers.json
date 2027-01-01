@@ -143,6 +143,14 @@
     "note": "Supports Ray video and Photon image generation via async jobs."
   },
   {
+    "id": "luma-agents",
+    "name": "Luma Agents",
+    "docs": "https://docs.agents.lumalabs.ai/guides/images/generation/",
+    "base": "https://agents.lumalabs.ai/v1",
+    "credential": "bearer",
+    "note": "Separate direct Agents API key and text-to-image routes; no Dream Machine credential reuse."
+  },
+  {
     "id": "meshy",
     "name": "Meshy",
     "docs": "https://docs.meshy.ai/api/v2/quick-start",

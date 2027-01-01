@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "catalog_providers": 45,
+  "catalog_providers": 46,
   "total_assets": 51,
-  "notes": "All assets are embedded at compile time and served offline with strict filename/extension matching and ETag/query-hash cache invalidation.",
+  "notes": "All assets are embedded at compile time and served offline with strict filename/extension matching and ETag/query-hash cache invalidation. Luma Agents shares Luma theme marks without aliasing serving-provider identity.",
   "assets": [
     {
       "provider_id": "adobe",

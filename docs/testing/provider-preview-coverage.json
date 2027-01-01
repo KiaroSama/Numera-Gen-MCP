@@ -1,12 +1,12 @@
 {
   "schema_version": 2,
   "version": "3.1.0",
-  "route_count": 1669,
+  "route_count": 1671,
   "summary": {
     "real_media": 10,
     "real_progress": 0,
     "status_only": 527,
-    "unknown": 1132
+    "unknown": 1134
   },
   "routes": [
     {
@@ -41243,6 +41243,60 @@
       ]
     },
     {
+      "provider": "luma-agents",
+      "model": "uni-1",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "luma-agents-image",
+      "disposition": "api",
+      "transport": "unverified",
+      "source_url": "https://docs.agents.lumalabs.ai/guides/images/generation/",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "No pinned provider-native preview evidence chain; show local job state only.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "text-to-image",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
+      "provider": "luma-agents",
+      "model": "uni-1-max",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "luma-agents-image",
+      "disposition": "api",
+      "transport": "unverified",
+      "source_url": "https://docs.agents.lumalabs.ai/guides/images/generation/",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "No pinned provider-native preview evidence chain; show local job state only.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "text-to-image",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
       "provider": "meta",
       "model": "muse-image-1.0",
       "modes": [
@@ -51975,5 +52029,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2125
 }

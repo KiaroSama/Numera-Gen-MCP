@@ -1,4 +1,4 @@
-//! Embedded official brand icons for all 45 catalog providers, Cloudflare Relay, and generic fallback.
+//! Embedded official brand icons for all 46 catalog providers, Cloudflare Relay, and generic fallback.
 use crate::router::brand;
 #[cfg(test)]
 use crate::router::brand::RouteBrand;
@@ -313,7 +313,7 @@ pub fn asset(id: &str) -> Option<&'static IconAsset> {
         "generic" => "generic.svg",
         _ => {
             let canon = brand::known_provider_id(&clean)?;
-            if canon == "luma" {
+            if matches!(canon, "luma" | "luma-agents") {
                 "luma-dark.png"
             } else if canon == "runway" {
                 "runway-dark.png"
@@ -352,7 +352,7 @@ pub fn needs_dark_backdrop_light_mode(cid: &str) -> bool {
 }
 
 fn has_theme_pair(cid: &str) -> bool {
-    matches!(cid, "luma" | "runway" | "midjourney")
+    matches!(cid, "luma" | "luma-agents" | "runway" | "midjourney")
 }
 
 /// Map any provider ID or alias to its canonical icon key; unknown IDs fall back to `"generic"`.
@@ -368,8 +368,9 @@ pub fn badge(provider_id: &str, size_class: &str, alt: &str) -> Html {
     let cls = format!("prov-icon {size_class}");
     if has_theme_pair(cid) {
         let ext = extension(cid);
-        let dark_file = format!("{cid}-dark.{ext}");
-        let light_file = format!("{cid}-light.{ext}");
+        let asset_id = if cid == "luma-agents" { "luma" } else { cid };
+        let dark_file = format!("{asset_id}-dark.{ext}");
+        let light_file = format!("{asset_id}-light.{ext}");
         let dark_src = format!(
             "{base}provider-icon/{dark_file}?v={}",
             asset_version(&dark_file)
@@ -401,8 +402,9 @@ pub fn icon_meta(provider_id: &str) -> serde_json::Value {
     let cid = canonical_id(provider_id);
     let ext = extension(cid);
     if has_theme_pair(cid) {
-        let dark_file = format!("{cid}-dark.{ext}");
-        let light_file = format!("{cid}-light.{ext}");
+        let asset_id = if cid == "luma-agents" { "luma" } else { cid };
+        let dark_file = format!("{asset_id}-dark.{ext}");
+        let light_file = format!("{asset_id}-light.{ext}");
         serde_json::json!({
             "provider_id": cid,
             "paired": true,
