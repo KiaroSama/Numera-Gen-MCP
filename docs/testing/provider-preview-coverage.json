@@ -40787,10 +40787,10 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax-image",
+      "engine": "minimax-h3-image",
       "disposition": "api",
       "transport": "unverified",
-      "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
+      "source_url": "https://platform.minimax.io/docs/api-reference/image-generation-h3-generations.md",
       "pinned_revision": null,
       "event_schema": null,
       "fixture_path": null,
@@ -40814,10 +40814,10 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax-image",
+      "engine": "minimax-h3-image",
       "disposition": "api",
       "transport": "unverified",
-      "source_url": "https://platform.minimax.io/docs/api-reference/video-generation-t2v",
+      "source_url": "https://platform.minimax.io/docs/api-reference/image-generation-h3-generations.md",
       "pinned_revision": null,
       "event_schema": null,
       "fixture_path": null,

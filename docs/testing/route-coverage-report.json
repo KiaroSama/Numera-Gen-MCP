@@ -14797,10 +14797,10 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax-image",
+      "engine": "minimax-h3-image",
       "disposition": "api",
-      "note": "MiniMax documented image model.",
-      "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
+      "note": "MiniMax H3 synchronous generation; one output per request until batch settlement is supported.",
+      "docs": "https://platform.minimax.io/docs/api-reference/image-generation-h3-generations.md"
     },
     {
       "provider": "minimax",
@@ -14808,10 +14808,10 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "minimax-image",
+      "engine": "minimax-h3-image",
       "disposition": "api",
-      "note": "MiniMax documented image model.",
-      "docs": "https://platform.minimax.io/docs/api-reference/video-generation-t2v"
+      "note": "MiniMax H3 synchronous generation; one output per request until batch settlement is supported.",
+      "docs": "https://platform.minimax.io/docs/api-reference/image-generation-h3-generations.md"
     },
     {
       "provider": "minimax",

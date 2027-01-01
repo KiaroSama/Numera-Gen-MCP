@@ -41,6 +41,83 @@ fn img_ref(role: &str) -> Reference {
 }
 
 #[test]
+fn minimax_h3_image_is_synchronous_and_single_output() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    for id in ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"] {
+        let m = catalog.model("minimax", id).unwrap();
+        assert_eq!(m.engine, "minimax-h3-image");
+        assert_eq!(super::super::max_output_count(Some(m)), 1);
+        let r = req("text-to-image", "cat");
+        let build = |p: &Value| {
+            Input {
+                model: m,
+                request: &r,
+                refs: &[],
+                parameters: p,
+                connection: &conn,
+            }
+            .prepare()
+        };
+        let op = build(&json!({"resolution":"2K","aspect_ratio":"16:9"})).unwrap();
+        assert_eq!(op.path, "images/generations");
+        assert_eq!(
+            op.data(),
+            &json!({"model":id,"prompt":"cat","n":1,"stream":false,"area":"2K","aspect_ratio":"16:9"})
+        );
+        assert_eq!(
+            build(&json!({"size":"1024x1024"})).unwrap().data()["size"],
+            "1024x1024"
+        );
+        for bad in [
+            json!({"n":2}),
+            json!({"num_images":2}),
+            json!({"size":"1024x1024","area":"1K"}),
+            json!({"size":"1x1"}),
+            json!({"aspect_ratio":"4:1"}),
+            json!({"disable_prompt_enhanced":true}),
+            json!({"stream":true}),
+            json!({"seed":42}),
+        ] {
+            assert!(build(&bad).is_err(), "{bad}");
+        }
+    }
+    let legacy = catalog.model("minimax", "image-01").unwrap();
+    assert_eq!(legacy.engine, "minimax-image");
+}
+
+#[test]
+fn minimax_h3_image_decodes_ordered_data_and_does_not_claim_partial_success() {
+    let engine = "minimax-h3-image";
+    let url = "https://example.com/output.jpg";
+    let items = parse_sync(
+        engine,
+        Kind::Image,
+        &json!({"data":[{"url":url}],"usage":{"generated_images":1}}),
+    )
+    .unwrap();
+    assert_eq!(items[0].url, url);
+    let inline = parse_sync(
+        engine,
+        Kind::Image,
+        &json!({"data":[{"b64_json":"iVBORw0KGgo="}],"usage":{"generated_images":1}}),
+    )
+    .unwrap();
+    assert!(inline[0].url.starts_with("data:image/png;base64,"));
+    for bad in [
+        json!({"data":[{"error":{"code":"1027"}}],"usage":{"generated_images":0}}),
+        json!({"data":[{"url":url},{"error":{"code":"1027"}}],"usage":{"generated_images":1}}),
+        json!({"data":[{"url":url}],"usage":{"generated_images":0}}),
+        json!({"data":{"image_urls":[url]}}),
+    ] {
+        assert!(parse_sync(engine, Kind::Image, &bad).is_err());
+    }
+    assert!(
+        parse_sync("minimax-image", Kind::Image, &json!({"data":{"image_urls":[url]}})).is_ok()
+    );
+}
+
+#[test]
 fn legacy_ext_encodes_all_official_contracts() {
     let conn = ConfigValue::from_serde(&json!({"project": "demo-proj", "location": "us-central1"}))
         .unwrap();
@@ -539,81 +616,4 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     );
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
-}
-
-#[test]
-fn minimax_h3_image_is_synchronous_and_single_output() {
-    let catalog = crate::router::catalog::get().unwrap();
-    let conn = ConfigValue::from_serde(&json!({})).unwrap();
-    for id in ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"] {
-        let m = catalog.model("minimax", id).unwrap();
-        assert_eq!(m.engine, "minimax-h3-image");
-        assert_eq!(super::super::max_output_count(Some(m)), 1);
-        let r = req("text-to-image", "cat");
-        let build = |p: &Value| {
-            Input {
-                model: m,
-                request: &r,
-                refs: &[],
-                parameters: p,
-                connection: &conn,
-            }
-            .prepare()
-        };
-        let op = build(&json!({"resolution":"2K","aspect_ratio":"16:9"})).unwrap();
-        assert_eq!(op.path, "images/generations");
-        assert_eq!(
-            op.data(),
-            &json!({"model":id,"prompt":"cat","n":1,"stream":false,"area":"2K","aspect_ratio":"16:9"})
-        );
-        assert_eq!(
-            build(&json!({"size":"1024x1024"})).unwrap().data()["size"],
-            "1024x1024"
-        );
-        for bad in [
-            json!({"n":2}),
-            json!({"num_images":2}),
-            json!({"size":"1024x1024","area":"1K"}),
-            json!({"size":"1x1"}),
-            json!({"aspect_ratio":"4:1"}),
-            json!({"disable_prompt_enhanced":true}),
-            json!({"stream":true}),
-            json!({"seed":42}),
-        ] {
-            assert!(build(&bad).is_err(), "{bad}");
-        }
-    }
-    let legacy = catalog.model("minimax", "image-01").unwrap();
-    assert_eq!(legacy.engine, "minimax-image");
-}
-
-#[test]
-fn minimax_h3_image_decodes_ordered_data_and_does_not_claim_partial_success() {
-    let engine = "minimax-h3-image";
-    let url = "https://example.com/output.jpg";
-    let items = parse_sync(
-        engine,
-        Kind::Image,
-        &json!({"data":[{"url":url}],"usage":{"generated_images":1}}),
-    )
-    .unwrap();
-    assert_eq!(items[0].url, url);
-    let inline = parse_sync(
-        engine,
-        Kind::Image,
-        &json!({"data":[{"b64_json":"iVBORw0KGgo="}],"usage":{"generated_images":1}}),
-    )
-    .unwrap();
-    assert!(inline[0].url.starts_with("data:image/png;base64,"));
-    for bad in [
-        json!({"data":[{"error":{"code":"1027"}}],"usage":{"generated_images":0}}),
-        json!({"data":[{"url":url},{"error":{"code":"1027"}}],"usage":{"generated_images":1}}),
-        json!({"data":[{"url":url}],"usage":{"generated_images":0}}),
-        json!({"data":{"image_urls":[url]}}),
-    ] {
-        assert!(parse_sync(engine, Kind::Image, &bad).is_err());
-    }
-    assert!(
-        parse_sync("minimax-image", Kind::Image, &json!({"data":{"image_urls":[url]}})).is_ok()
-    );
 }
