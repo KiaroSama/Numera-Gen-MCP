@@ -205,6 +205,21 @@ pub fn install_args(update: bool, wheel_url: Option<&str>, submodule_dir: &Path)
     args
 }
 
+// gflow-cli 0.125.0 documents that read-only session verification may take
+// about two minutes on a slow network. Allow a small process-overhead margin.
+const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(135);
+
+fn probe_auth(bin: &str, timeout: Duration) -> (bool, String) {
+    match run_capture_bounded(bin, &["auth", "status"], timeout) {
+        Ok((ok, out, err)) => interpret_auth_output(ok, &out, &err),
+        Err(error) if error.code == "timeout" => (
+            false,
+            "Google Flow session verification timed out. Retry before signing in again.".to_owned(),
+        ),
+        Err(_) => (false, "Could not read gflow auth status.".to_owned()),
+    }
+}
+
 pub fn status_with_bin(
     root: &Path,
     bin: Option<String>,
@@ -235,12 +250,7 @@ pub fn status_with_bin(
                 .and_then(|(ok, out, _)| ok.then(|| parse_version(&out)).flatten())
         });
         let bin_a = bin.clone();
-        let auth_handle = scope.spawn(move || {
-            match run_capture_bounded(&bin_a, &["auth", "status"], Duration::from_secs(6)) {
-                Ok((ok, out, err)) => interpret_auth_output(ok, &out, &err),
-                Err(_) => (false, "Could not read gflow auth status.".to_owned()),
-            }
-        });
+        let auth_handle = scope.spawn(move || probe_auth(&bin_a, AUTH_STATUS_TIMEOUT));
         let v = ver_handle.join().unwrap_or(None);
         let a = auth_handle
             .join()
