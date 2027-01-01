@@ -112,6 +112,9 @@ fn allowed(model: &Model) -> &'static str {
             "size n response_format negative_prompt seed num_inference_steps guidance_scale"
         }
         "meta-image" => "size n",
+        "grok-image" if model.provider == "xai" && model.id == "grok-imagine-image-2.0" => {
+            "resolution aspect_ratio n quality"
+        }
         "grok-image" => "resolution aspect_ratio n",
         "openrouter-image" => {
             "resolution aspect_ratio output_format n size background quality output_compression seed"
@@ -264,6 +267,14 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
+        "grok-image" if model.provider == "xai" && model.id == "grok-imagine-image-2.0" => {
+            json!({
+                "resolution":{"type":"string","values":model.limits["resolutions"]},
+                "aspect_ratio":{"type":"string","values":model.limits["aspect_ratios"]},
+                "quality":{"type":"string","values":model.limits["qualities"]},
+                "n":{"type":"integer","min":1,"max":10},
+            })
+        }
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
             "resolution":{"type":"string","values":model.limits["resolutions"]},

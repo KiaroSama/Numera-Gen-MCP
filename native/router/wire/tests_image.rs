@@ -477,3 +477,69 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn direct_grok_imagine_2_accepts_documented_controls_and_ordered_edits() {
+    let model = crate::router::catalog::get()
+        .unwrap()
+        .group("xai")
+        .find(|m| m.id == "grok-imagine-image-2.0")
+        .unwrap();
+    let conn = cjson!({});
+    let specs = super::control_specs(model);
+    assert_eq!(
+        specs["quality"]["values"],
+        json!(["low", "medium", "auto"])
+    );
+    assert_eq!(specs["resolution"]["values"], json!(["1k", "1.5k", "2k"]));
+    for quality in ["low", "medium", "auto"] {
+        let op = call(
+            model,
+            "text-to-image",
+            Some("p"),
+            json!({"quality":quality,"resolution":"1.5k","aspect_ratio":"5:2","n":10}),
+            &[],
+            &conn,
+        )
+        .unwrap();
+        assert_eq!(op.path, "images/generations");
+        assert_eq!(op.data["quality"], quality);
+        assert_eq!(op.data["resolution"], "1.5k");
+        assert_eq!(op.data["n"], 10);
+        assert_eq!(op.data["response_format"], "b64_json");
+    }
+    for params in [
+        json!({"quality":"high"}),
+        json!({"quality":true}),
+        json!({"aspect_ratio":"7:5"}),
+        json!({"resolution":"4k"}),
+        json!({"n":11}),
+    ] {
+        assert!(call(model, "text-to-image", Some("p"), params, &[], &conn).is_err());
+    }
+    let first = ref_item(Kind::Image, "base", "https://example.com/first.png");
+    let second = ref_item(Kind::Image, "reference", "https://example.com/second.png");
+    let refs = [first, second];
+    let op = call(
+        model,
+        "image-to-image",
+        Some("edit"),
+        json!({"quality":"medium","aspect_ratio":"auto"}),
+        &refs,
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op.path, "images/edits");
+    assert!(!op.multipart);
+    assert_eq!(op.data["quality"], "medium");
+    assert_eq!(
+        op.data["images"],
+        json!([
+            {"type":"image_url","url":"https://example.com/first.png"},
+            {"type":"image_url","url":"https://example.com/second.png"}
+        ])
+    );
+    let omitted = call(model, "text-to-image", Some("p"), json!({}), &[], &conn).unwrap();
+    assert!(omitted.data.get("quality").is_none());
+    assert!(omitted.data.get("aspect_ratio").is_none());
+}
