@@ -115,6 +115,9 @@ pub async fn get(
     if receipt.value["upstream_job"].is_null() || terminal(&receipt) {
         return Ok(receipt);
     }
+    // An explicit refresh may recover a previously cancelled wait. Observe a new
+    // durable cancellation raised while this existing job is being refreshed.
+    let cancelled_before = locked(&generation.store)?.cancelled(id)?;
     let name = receipt.value["connection"]
         .as_str()
         .ok_or_else(NumeraError::runtime)?;
@@ -144,7 +147,7 @@ pub async fn get(
         generation.store.clone(),
         receipt.clone(),
         cancel.clone(),
-        false,
+        !cancelled_before,
     );
     let action = async {
         let config = &generation.config.value;
