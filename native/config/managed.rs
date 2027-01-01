@@ -85,6 +85,26 @@ fn check_custom(url: &str, local: bool) -> Result<()> {
     Ok(())
 }
 
+/// Normalize an explicitly selected gateway origin to its documented /v1 prefix.
+pub(crate) fn gateway_base(raw: &str) -> Result<String> {
+    check_custom(raw, false)?;
+    let lower = raw.to_ascii_lowercase();
+    if ["%2e", "%2f", "%5c"].iter().any(|part| lower.contains(part))
+        || raw.split('/').any(|part| matches!(part, "." | ".."))
+        || raw.contains('\\')
+    {
+        return Err(invalid("Invalid gateway API prefix."));
+    }
+    let mut parsed = url::Url::parse(raw).map_err(|_| invalid("Invalid gateway API prefix."))?;
+    let path = parsed.path().trim_end_matches('/');
+    if path.is_empty() {
+        parsed.set_path("/v1");
+    } else if !path.ends_with("/v1") {
+        return Err(invalid("Use the gateway origin or an API prefix ending in /v1."));
+    }
+    Ok(parsed.to_string().trim_end_matches('/').to_owned())
+}
+
 /// Validates an optional user-supplied provider icon URL: strict public HTTPS only.
 pub use super::validate::check_icon_url;
 
@@ -226,6 +246,8 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     } else {
         "generator"
     };
+    let normalized_base = gateway.map(|_| gateway_base(base)).transpose()?;
+    let base = normalized_base.as_deref().unwrap_or(base);
     let auth_obj = match info_opt {
         Some(info) => auth(info, base)?,
         None => {

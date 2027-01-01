@@ -97,6 +97,14 @@ Compatible Providers** section on `/providers` with a custom HTTPS icon URL and 
 
 ### OmniRoute and 9Router image gateways
 
+In Studio, choose **Connections → Add connection → Custom Provider**, select the
+image gateway, enter its API base URL and key, and click **Discover image models**.
+Only advertised image-generation models appear; select the exact models to enable
+before saving. The key is used for a read-only catalog request and is not saved
+until you explicitly save the connection. Changing the gateway, URL or key clears
+the discovery selection. A gateway origin is normalized to `/v1`; an explicit
+proxy prefix must end in `/v1`.
+
 For managed custom connections, select `adapter: "omniroute"` or
 `adapter: "9router"` in the `configure_connection` save preview, with
 `provider: "custom"`, your gateway's API base URL, and explicitly selected
