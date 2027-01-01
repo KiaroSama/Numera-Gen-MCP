@@ -32,6 +32,18 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let jpg_mask = ref_item(Kind::Image, "mask", "data:image/jpeg;base64,AA==");
     let conn = cjson!({"projectId":"proj-1","location":"us-central1"});
 
+    let sd3 = crate::router::catalog::get()
+        .unwrap()
+        .model("huggingface", "stabilityai/stable-diffusion-3-medium-diffusers")
+        .unwrap();
+    sd3.require("text-to-image").unwrap();
+    assert!(sd3.require("image-to-image").is_err());
+    assert_eq!(super::max_output_count(Some(sd3)), 1);
+    let params = json!({"width":512,"height":512,"seed":42});
+    let op = call(sd3, "text-to-image", Some("bird"), params.clone(), &[], &conn).unwrap();
+    assert_eq!(op.path, "stabilityai/stable-diffusion-3-medium-diffusers");
+    assert_eq!(op.data(), &json!({"inputs":"bird","parameters":params}));
+
     // ideogram 4.0 rejects edits; 4.5 allows edits & mask errors; 4.6 enforces quality enum & mask bounds
     let ideo4 = model(
         "ideogram",

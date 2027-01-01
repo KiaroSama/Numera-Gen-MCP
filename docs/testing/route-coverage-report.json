@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
-    "api": 1606,
+    "api": 1607,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -134,8 +134,8 @@
       "local_workflow": 0
     },
     "huggingface": {
-      "total": 2,
-      "api": 2,
+      "total": 3,
+      "api": 3,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -8636,6 +8636,17 @@
       "engine": "hf-image",
       "disposition": "api",
       "note": null,
+      "docs": "https://huggingface.co/docs/inference-providers/tasks/text-to-image"
+    },
+    {
+      "provider": "huggingface",
+      "id": "stabilityai/stable-diffusion-3-medium-diffusers",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "hf-image",
+      "disposition": "api",
+      "note": "Hub metadata on 2027-01-01 lists hf-inference text-to-image mapping as live; gated model access and authenticated inference remain account-dependent. At that check the existing FLUX.1-schnell and SDXL IDs lacked a default hf-inference mapping; custom bases may still serve them.",
       "docs": "https://huggingface.co/docs/inference-providers/tasks/text-to-image"
     },
     {
