@@ -21,6 +21,24 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         obj["prompt"] = json!(input.prompt()?);
     }
     match engine {
+        "openai-image" if input.model.provider == "recraft" && id.starts_with("recraftv4_1") => {
+            if edit || !input.refs.is_empty() {
+                return Err(invalid("This Recraft raster route supports text-to-image only."));
+            }
+            if obj["n"].as_u64().is_some_and(|count| count > 6) {
+                return Err(invalid("Recraft accepts 1 to 6 images per generation."));
+            }
+            if obj["output_format"]
+                .as_str()
+                .is_some_and(|format| !matches!(format, "png" | "webp"))
+            {
+                return Err(invalid("Choose PNG or WebP for Recraft raster output."));
+            }
+            obj["model"] = json!(id);
+            rename(&mut obj, "seed", "random_seed");
+            rename(&mut obj, "output_format", "image_format");
+            Ok(Operation::new("images/generations", obj))
+        }
         "openai-image" | "relay-image" | "ideogram" => {
             let ideogram = engine == "ideogram";
             if !ideogram {
