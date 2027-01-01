@@ -16,6 +16,9 @@ interface ConnectionsViewProps {
 
 export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewProps) {
   const [connections, setConnections] = useState<Array<ConnectionItem>>([]);
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false);
+  const [connectionsError, setConnectionsError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [providers, setProviders] = useState<Array<ProviderItem>>([]);
   const [models, setModels] = useState<Array<ModelItem>>([]);
   const [selected, setSelected] = useState<Array<string>>([]);
@@ -29,13 +32,19 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
+    setConnectionsLoaded(false);
+    setConnectionsError(false);
     const [c, p] = await Promise.all([
       apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
       apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
-    ]);
+    ]).catch((error: unknown) => {
+      setConnectionsError(true);
+      throw error;
+    });
     setConnections(c.connections);
     onConnections(c.connections);
     setProviders(p.providers);
+    setConnectionsLoaded(true);
   };
 
   useEffect(() => {
@@ -51,12 +60,17 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
         setConnections(c.connections);
         onConnections(c.connections);
         setProviders(p.providers);
+        setConnectionsLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setConnectionsError(true);
+        }
+      });
     return () => {
       active = false;
     };
-  }, [onConnections]);
+  }, [onConnections, reloadToken]);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +113,7 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
       setError("Enter a connection name.");
       return;
     }
-    if (saving || selected.length === 0) {
+    if (!connectionsLoaded || saving || selected.length === 0) {
       return;
     }
     if (connections.some((c) => c.name === name.trim())) {
@@ -166,7 +180,28 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
         <div className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">
           Configured connections ({connections.length})
         </div>
-        {connections.length === 0 ? (
+        {connectionsError ? (
+          <div className="p-4 text-xs">
+            <p role="alert">
+              Cannot load configured connections. Retry before adding a connection.
+            </p>
+            <button
+              type="button"
+              className="btn mt-2"
+              onClick={() => {
+                setConnectionsLoaded(false);
+                setConnectionsError(false);
+                setReloadToken((value) => value + 1);
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        ) : !connectionsLoaded ? (
+          <p className="p-4 text-xs" role="status">
+            Loading configured connections…
+          </p>
+        ) : connections.length === 0 ? (
           <p className="py-12 text-center text-xs text-[var(--fg-soft)]">
             No connections configured yet. Add one on the right.
           </p>
@@ -364,7 +399,7 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
         )}
         <button
           type="submit"
-          disabled={saving || !selected.length}
+          disabled={!connectionsLoaded || saving || !selected.length}
           className="btn btn-primary w-full"
         >
           <Plus size={14} /> Save connection

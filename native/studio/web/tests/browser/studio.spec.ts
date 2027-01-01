@@ -99,3 +99,47 @@ test("saved silent audio decodes a real seekable waveform and a self-contained G
   await expect(wireframe).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Invalid GLB/)).toHaveCount(0);
 });
+
+test("connection creation stays disabled if the existing connection list fails to load", async ({
+  page,
+}) => {
+  let posts = 0;
+  let fail = true;
+  await page.route("**/api/connections", async (route) => {
+    if (route.request().method() === "POST") {
+      posts += 1;
+    }
+    if (fail) {
+      await route.fulfill({ status: 500, json: { error: "Offline fixture" } });
+    } else {
+      await route.fulfill({
+        json: {
+          connections: [{ name: "existing-private-connection", provider: "fal", routes: {} }],
+        },
+      });
+    }
+  });
+  await page.route("**/api/providers", (route) =>
+    route.fulfill({
+      json: { providers: [{ id: "fal", name: "Fal", category: "api", total_models: 1 }] },
+    }),
+  );
+  await page.route("**/api/providers/fal", (route) =>
+    route.fulfill({ json: { models: [{ id: "fixture", name: "Fixture", availability: "api" }] } }),
+  );
+  await page.goto("/desk/connect00/connections");
+  await expect(page.getByText("Models (1 of 1 enabled)")).toBeVisible();
+  await page.getByPlaceholder("e.g. fal-main").fill("existing-private-connection");
+  await expect(page.getByRole("button", { name: "Save connection" })).toBeDisabled();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Cannot load configured connections" }),
+  ).toBeVisible();
+  fail = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("button", { name: "Save connection" })).toBeEnabled();
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "That connection already exists" }),
+  ).toBeVisible();
+  expect(posts).toBe(0);
+});
