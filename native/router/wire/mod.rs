@@ -2,6 +2,7 @@
 mod audio_ext;
 pub(super) mod contracts_ext;
 mod gemini_speech;
+mod grok_deferred;
 mod image;
 pub(super) mod legacy_ext;
 mod media;
@@ -262,7 +263,7 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 }
 
 pub fn control_specs(model: &Model) -> Value {
-    match model.engine.as_str() {
+    let mut specs = match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
@@ -277,21 +278,33 @@ pub fn control_specs(model: &Model) -> Value {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
         }
         _ => model.limits["parameters"].clone(),
+    };
+    if grok_deferred::supports(model) {
+        if specs.is_null() {
+            specs = json!({});
+        }
+        specs["deferred"] = json!({"type":"boolean"});
     }
+    specs
 }
 
 pub fn controls(model: &Model) -> Vec<String> {
-    if let Some(fields) = model.limits["parameters"].as_object() {
-        return fields
+    let mut names: Vec<String> = if let Some(fields) = model.limits["parameters"].as_object() {
+        fields
             .keys()
             .filter(|s| s.as_str() != "input_references")
             .cloned()
-            .collect();
+            .collect()
+    } else {
+        allowed(model)
+            .split_ascii_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    if grok_deferred::supports(model) && !names.iter().any(|name| name == "deferred") {
+        names.push("deferred".into());
     }
-    allowed(model)
-        .split_ascii_whitespace()
-        .map(str::to_owned)
-        .collect()
+    names
 }
 
 fn valid_field(key: &str, value: &Value) -> bool {
@@ -333,7 +346,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
         "lora_scale" => num(0., 2.),
         "pitch" => value.as_i64().is_some_and(|n| (-12..=12).contains(&n)),
         "volume" => num(0., 10.),
-        "keep_original_sound" => value.is_boolean(),
+        "deferred" | "keep_original_sound" => value.is_boolean(),
         "temperature"
         | "cfg_scale"
         | "cfgScale"
@@ -511,7 +524,9 @@ impl Input<'_> {
             .filter(|o| o.len() <= 32)
             .ok_or_else(|| invalid("Enter up to 32 parameter values."))?;
         for (key, value) in map {
-            if !fields.split_ascii_whitespace().any(|name| name == key) || !valid_field(key, value)
+            let deferred = key == "deferred" && grok_deferred::supports(self.model);
+            if (!deferred && !fields.split_ascii_whitespace().any(|name| name == key))
+                || !valid_field(key, value)
             {
                 return Err(invalid(
                     "This route cannot accept one or more supplied parameters. Check the model controls.",

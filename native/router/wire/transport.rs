@@ -138,6 +138,7 @@ pub async fn submit(
         headers.insert("Idempotency-Key".into(), request_id.to_owned());
     }
     headers.extend(operation.headers.clone());
+    let deferred = super::grok_deferred::supports(input.model) && operation.data["deferred"] == true;
     let path = operation.path.clone();
     let query = ConfigValue::from_serde(&operation.query)?;
     let body = if operation.multipart {
@@ -161,6 +162,9 @@ pub async fn submit(
         max,
     )
     .await?;
+    if deferred {
+        return super::grok_deferred::submitted(input.model, &response);
+    }
     replies::parse(input.model, session.base()?, response, max)
 }
 

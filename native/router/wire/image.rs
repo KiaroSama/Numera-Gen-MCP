@@ -94,7 +94,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         "surplus-image" | "meta-image" | "grok-image" | "deep-image" | "uncensored-image" => {
             obj["model"] = json!(id);
             if engine == "grok-image" {
-                obj["response_format"] = json!("b64_json");
+                let deferred = super::grok_deferred::supports(input.model)
+                    && obj["deferred"] == true;
+                obj["response_format"] = json!(if deferred { "url" } else { "b64_json" });
             }
             if edit {
                 let images = input.images()?;
