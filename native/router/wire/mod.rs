@@ -122,6 +122,9 @@ fn allowed(model: &Model) -> &'static str {
         "venice-edit" => "resolution aspect_ratio quality output_format",
         "venice-upscale" => "scale enhance enhanceCreativity enhancePrompt replication",
         "gemini-image" => "resolution aspect_ratio seed temperature",
+        "bfl-image" if model.provider == "bfl" && model.id == "flux-tools/vto-v2" => {
+            "seed safety_tolerance output_format"
+        }
         "vertex-imagen" => {
             "aspect_ratio n negative_prompt seed enhance_prompt person_generation output_format"
         }

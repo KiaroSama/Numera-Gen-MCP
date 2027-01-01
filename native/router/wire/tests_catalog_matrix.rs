@@ -363,6 +363,20 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         _ => {}
                     }
                 }
+                let vto_connection = ConfigValue::from_serde(&json!({
+                    "provider":"bfl","baseUrl":"https://api.bfl.ai/v1"
+                })).unwrap();
+                let route_connection = if model.provider == "bfl" && model.id == "flux-tools/vto-v2" {
+                    refs[0].role = "person".into();
+                    req_refs[0].role = "person".into();
+                    refs.push(make_ref(Kind::Image, "garment", PNG_1X1));
+                    let mut garment = req_refs[0].clone();
+                    garment.role = "garment".into();
+                    req_refs.push(garment);
+                    &vto_connection
+                } else {
+                    &conn
+                };
                 let req = Request {
                     model: Some(model.id.clone()),
                     connection: Some("test".into()),
@@ -380,7 +394,7 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     request: &req,
                     refs: &refs,
                     parameters: &params,
-                    connection: &conn,
+                    connection: route_connection,
                 };
                 if let Err(err) = input.prepare() {
                     failures.push(format!(

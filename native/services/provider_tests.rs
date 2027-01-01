@@ -467,3 +467,26 @@ fn gflow_mime_sniff_and_dir_containment() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&outside);
 }
+
+
+#[test]
+fn vto_geometry_rejects_only_oversized_or_unsupported_source_formats() {
+    let row = catalog::get().unwrap().model("bfl", "flux-tools/vto-v2").unwrap();
+    for role in ["person", "garment"] {
+        for (w, h, mime, accepted) in [
+            (2000, 2000, "image/png", true),
+            (2000, 2001, "image/png", false),
+            (1200, 800, "image/jpeg", true),
+            (1200, 800, "image/webp", true),
+            (1200, 800, "image/gif", false),
+        ] {
+            let info = Inspected {
+                kind: Kind::Image,
+                mime: mime.into(),
+                format: "fixture".into(),
+                metadata: sjson!({"width":w,"height":h}),
+            };
+            assert_eq!(Geometry::default().check(row, &info, role, 100).is_ok(), accepted);
+        }
+    }
+}

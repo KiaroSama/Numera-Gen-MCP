@@ -245,6 +245,8 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
         crate::media::fal::contract(id, &mode)
             .map(|c| c.required_roles)
             .unwrap_or_default()
+    } else if row.is_some_and(|m| m.provider == "bfl" && m.id == "flux-tools/vto-v2") {
+        vec!["person".into(), "garment".into()]
     } else {
         roles(&mode)
     };

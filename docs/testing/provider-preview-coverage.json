@@ -1,12 +1,12 @@
 {
   "schema_version": 2,
   "version": "3.1.0",
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
     "real_media": 10,
     "real_progress": 0,
     "status_only": 527,
-    "unknown": 1132
+    "unknown": 1133
   },
   "routes": [
     {
@@ -25236,6 +25236,33 @@
     {
       "provider": "bfl",
       "model": "flux-deblur",
+      "modes": [
+        "image-to-image"
+      ],
+      "engine": "bfl-image",
+      "disposition": "api",
+      "transport": "unverified",
+      "source_url": "https://docs.bfl.ml/quick_start/get_started",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "No complete provider-native preview evidence chain for engine bfl-image and disposition api; show local job state and clearly labeled decorative feedback only.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "image-to-image",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
+      "provider": "bfl",
+      "model": "flux-tools/vto-v2",
       "modes": [
         "image-to-image"
       ],

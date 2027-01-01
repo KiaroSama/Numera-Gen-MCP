@@ -46,7 +46,7 @@ fn adobe_path<'a>(handle: &'a Value, id: &str) -> Result<&'a str> {
     Ok(path)
 }
 
-fn bfl_base(origin: &str) -> Result<String> {
+pub(super) fn bfl_base(origin: &str) -> Result<String> {
     let url = url::Url::parse(origin).map_err(|_| unexpected())?;
     let allowed = url.host_str().is_some_and(|s| {
         s == "api.bfl.ai"
@@ -374,6 +374,27 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
     Ok(Outcome::Complete(items))
 }
 
+fn vto_result(row: &Model, id: &str, data: &Value, handle: &Value) -> Result<Outcome> {
+    if data["id"] != id || data["is_fallback"] == true {
+        return Err(unexpected());
+    }
+    if data["status"] == "Task not found" {
+        return Ok(Outcome::Failed("failed"));
+    }
+    let obj = data;
+    if let Some(state) = status(obj)? {
+        return Ok(state);
+    }
+    if obj["status"] != "Ready"
+        || !obj["result"]["sample"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("https://"))
+    {
+        return Err(unexpected());
+    }
+    finished(row, obj, handle)
+}
+
 pub async fn poll(
     row: &Model,
     handle: &Value,
@@ -405,6 +426,9 @@ pub async fn poll(
         return Ok(Outcome::Complete(vec![file]));
     }
     let data = json_body(&response)?;
+    if row.provider == "bfl" && row.id == "flux-tools/vto-v2" {
+        return vto_result(row, id, &data, handle);
+    }
     if let Some(outcome) = super::contracts_ext::parse_poll(row, &data)? {
         return Ok(outcome);
     }
@@ -555,4 +579,43 @@ mod branch_tests {
             "https://api.us1.bfl.ai/v1"
         );
     }
+    #[test]
+    fn vto_poll_requires_original_id_and_ready_https_artifact() {
+        let row = crate::router::catalog::get()
+            .unwrap()
+            .model("bfl", "flux-tools/vto-v2")
+            .unwrap();
+        let handle = super::super::replies::job(
+            row,
+            "https://api.bfl.ai/v1",
+            &json!({"id":"fixture-task","polling_url":"https://api.eu.bfl.ai/v1/get_result?id=fixture-task"}),
+        )
+        .unwrap();
+        assert_eq!(handle["detail"]["origin"], "https://api.eu.bfl.ai");
+        let ready = json!({
+            "id":"fixture-task","status":"Ready",
+            "result":{"sample":"https://delivery.bfl.ai/fixture.png?sig=synthetic"}
+        });
+        assert!(matches!(
+            vto_result(row, "fixture-task", &ready, &handle).unwrap(),
+            Outcome::Complete(items) if items.len() == 1 && items[0].kind == Kind::Image
+        ));
+        for bad in [
+            json!({"status":"Ready","result":ready["result"]}),
+            json!({"id":"different","status":"Ready","result":ready["result"]}),
+            json!({"id":"fixture-task","status":"Ready","result":{"sample":"data:image/png;base64,AA=="}}),
+            json!({"id":"fixture-task","status":"Ready","result":{"sample":"http://delivery.bfl.ai/fixture.png"}}),
+        ] {
+            assert!(vto_result(row, "fixture-task", &bad, &handle).is_err());
+        }
+        assert!(matches!(
+            vto_result(row, "fixture-task", &json!({"id":"fixture-task","status":"Pending"}), &handle).unwrap(),
+            Outcome::Pending(_)
+        ));
+        assert!(matches!(
+            vto_result(row, "fixture-task", &json!({"id":"fixture-task","status":"Task not found"}), &handle).unwrap(),
+            Outcome::Failed(_)
+        ));
+    }
+
 }

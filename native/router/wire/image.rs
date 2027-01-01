@@ -2,9 +2,38 @@ use super::{Input, Operation, data, invalid, media_role, rename};
 use crate::{error::Result, media::Kind};
 use serde_json::json;
 
+fn prepare_bfl_vto(input: &Input<'_>) -> Result<Operation> {
+    let mut obj = input.parameters.clone();
+    obj["prompt"] = json!(input.prompt()?);
+    let base = input.connection["baseUrl"]
+        .as_str()
+        .and_then(|s| s.trim_end_matches('/').strip_suffix("/v1"))
+        .ok_or_else(|| invalid("Use a direct BFL API connection."))?;
+    super::tasks::bfl_base(base)?;
+    let mut person = None;
+    let mut garment = None;
+    for reference in input.refs {
+        media_role(reference, Kind::Image, &["person", "garment"])?;
+        let slot = if reference.role == "person" {
+            &mut person
+        } else {
+            &mut garment
+        };
+        if slot.replace(data(&reference.url)?).is_some() {
+            return Err(invalid("Supply one person and one garment image."));
+        }
+    }
+    obj["person"] = json!(person.ok_or_else(|| invalid("Supply a person image."))?);
+    obj["garment"] = json!(garment.ok_or_else(|| invalid("Supply a garment image."))?);
+    Ok(Operation::new("flux-tools/vto-v2", obj))
+}
+
 pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let id = &input.model.id;
     let engine = input.model.engine.as_str();
+    if input.model.provider == "bfl" && engine == "bfl-image" && id == "flux-tools/vto-v2" {
+        return prepare_bfl_vto(input);
+    }
     let edit = input.request.mode == "image-to-image";
     let mut obj = input.parameters.clone();
     if input.model.provider == "fireworks" && obj["n"].as_u64().is_some_and(|n| n > 1) {

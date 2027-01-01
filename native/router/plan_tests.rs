@@ -327,6 +327,14 @@ fn plan_reports_warnings_for_provider_limits_and_fal_routes() {
     )
     .unwrap();
     assert!(out["warnings"].as_array().is_some_and(|w| !w.is_empty()));
+    let vto = plan(
+        &cfg,
+        &json!({"provider":"bfl","model":"flux-tools/vto-v2","mode":"image-to-image",
+            "references":[{"kind":"image","role":"garment"},{"kind":"image","role":"person"}]}),
+    )
+    .unwrap();
+    assert_eq!(vto["required_roles"], json!(["person","garment"]));
+    assert_eq!(vto["route"]["limits"]["max_outputs"], 1);
     // Fal canonical edit route
     let out = plan(
         &cfg,

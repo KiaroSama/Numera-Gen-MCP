@@ -477,3 +477,60 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+
+#[test]
+fn vto_binds_explicit_person_and_garment_and_rejects_unadvertised_inputs() {
+    let row = crate::router::catalog::get()
+        .unwrap()
+        .model("bfl", "flux-tools/vto-v2")
+        .unwrap();
+    let conn = cjson!({"baseUrl":"https://api.eu.bfl.ai/v1"});
+    let person = ref_item(Kind::Image, "person", "data:image/png;base64,AA==");
+    let garment = ref_item(Kind::Image, "garment", "data:image/png;base64,AQ==");
+    let params = json!({"seed":42,"safety_tolerance":5,"output_format":"webp"});
+    let prepared = call(
+        row,
+        "image-to-image",
+        Some("fixture styling"),
+        params.clone(),
+        &[garment.clone(), person.clone()],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(prepared.identity()["operation"], "flux-tools/vto-v2");
+    assert_eq!(
+        prepared.data(),
+        &json!({"seed":42,"safety_tolerance":5,"output_format":"webp",
+            "prompt":"fixture styling","person":"AA==","garment":"AQ=="})
+    );
+    for refs in [
+        vec![person.clone()],
+        vec![person.clone(), person.clone()],
+        vec![person.clone(), garment.clone(), garment.clone()],
+        vec![person.clone(), ref_item(Kind::Image, "image", "data:image/png;base64,AQ==")],
+        vec![person.clone(), ref_item(Kind::Video, "garment", "data:video/mp4;base64,AQ==")],
+        vec![person.clone(), ref_item(Kind::Image, "garment", "https://example.invalid/garment.png")],
+    ] {
+        assert!(call(row, "image-to-image", Some("p"), json!({}), &refs, &conn).is_err());
+    }
+    let refs = [person, garment];
+    for invalid in [
+        json!({"safety_tolerance":6}),
+        json!({"seed":4294967296u64}),
+        json!({"output_format":"wav"}),
+        json!({"width":1024}),
+        json!({"n":2}),
+        json!({"webhook_url":"https://example.invalid"}),
+    ] {
+        assert!(call(row, "image-to-image", Some("p"), invalid, &refs, &conn).is_err());
+    }
+    assert!(call(row, "image-to-image", None, json!({}), &refs, &conn).is_err());
+    assert!(call(row, "image-to-image", Some("p"), json!({}), &refs,
+        &cjson!({"baseUrl":"https://example.invalid/v1"})).is_err());
+    assert_eq!(
+        row.limits["bindings"],
+        json!({"person":"person","garment":"garment"})
+    );
+    assert_eq!(super::max_output_count(Some(row)), 1);
+}
