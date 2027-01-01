@@ -31,6 +31,12 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
         "baseUrl": "https://example.invalid/v1"
     });
     let conn = ConfigValue::from_serde(&conn_raw).unwrap();
+    let direct_pixai = ConfigValue::from_serde(&json!({
+        "provider": "pixai",
+        "adapter": "generator",
+        "baseUrl": "https://api.pixai.art/v2"
+    }))
+    .unwrap();
 
     // Every catalog provider must have an authentic embedded icon.
     for p in &cat.providers {
@@ -264,6 +270,12 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     refs.clear();
                     req_refs.clear();
                 }
+                if super::pixai_inpaint::registered(model) {
+                    refs.clear();
+                    req_refs.clear();
+                    params["fillType"] = json!("inpaint");
+                    params["baseImageMediaId"] = json!("1943547603237249965");
+                }
                 if model.id == "kwaivgi/kling-v3-motion-control" {
                     let u = "https://example.invalid/motion.mp4";
                     refs.push(make_ref(Kind::Video, "video", u));
@@ -380,7 +392,11 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     request: &req,
                     refs: &refs,
                     parameters: &params,
-                    connection: &conn,
+                    connection: if super::pixai_inpaint::registered(model) {
+                        &direct_pixai
+                    } else {
+                        &conn
+                    },
                 };
                 if let Err(err) = input.prepare() {
                     failures.push(format!(

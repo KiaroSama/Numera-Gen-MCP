@@ -100,6 +100,11 @@ pub fn propose_mode(args: &Value, row: Option<&Model>) -> Result<String> {
     if args["parameters"]["firstFrameMediaId"].is_string() {
         input = "image";
     }
+    if row.is_some_and(super::wire::pixai_inpaint::registered)
+        && args["parameters"]["baseImageMediaId"].is_string()
+    {
+        input = "image";
+    }
     if let Some(row) = row
         && row.engine == "replicate"
         && row.modes.len() == 1
@@ -200,12 +205,22 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
         });
     }
     let refs = args["references"].as_array().map_or(0, Vec::len);
+    let registered_pixai = row.is_some_and(super::wire::pixai_inpaint::registered);
     if !mode.starts_with("text-")
         && refs == 0
         && !params["draft_id"].is_string()
         && !params["firstFrameMediaId"].is_string()
+        && !registered_pixai
     {
         warnings.push("Add a source in the role required by this mode.");
+    }
+    if registered_pixai {
+        if refs != 0 {
+            warnings.push("PixAI inpaint accepts registered media IDs only; do not attach raw references.");
+        }
+        if !params["baseImageMediaId"].is_string() {
+            warnings.push("Provide an existing PixAI baseImageMediaId.");
+        }
     }
     if mode.starts_with("text-") && refs > 0 {
         warnings.push("The selected text mode cannot silently discard your references.");
@@ -239,7 +254,9 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
     } else {
         None
     };
-    let reference_roles = if let Some(id) = selected
+    let reference_roles = if registered_pixai {
+        Vec::new()
+    } else if let Some(id) = selected
         && provider == Some("fal")
     {
         crate::media::fal::contract(id, &mode)
@@ -388,6 +405,9 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
 
 pub fn validate(row: &Model, request: &Request, params: &Value) -> Result<()> {
     row.require(&request.mode)?;
+    if super::wire::pixai_inpaint::registered(row) {
+        return super::wire::pixai_inpaint::validate_request(request, params);
+    }
     check_dimensions(row, params)?;
     let mut counts = [0u64; 4];
     let mut masks = 0;

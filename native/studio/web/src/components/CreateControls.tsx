@@ -224,6 +224,8 @@ export function CreateControls({ model, mode }: { model: ModelItem; mode: string
   const [duet, setDuet] = useState(false);
   const controls = model.controls ?? [];
   const roles = Object.keys(model.bindings ?? {}).filter((k) => k !== "prompt");
+  const registeredPixai =
+    model.provider === "pixai" && model.engine === "pixai-image" && model.id === "tsubaki-inpaint";
   return (
     <div className="space-y-4 text-xs">
       {controls.includes("speakers") && (
@@ -316,34 +318,51 @@ export function CreateControls({ model, mode }: { model: ModelItem; mode: string
           placeholder="{}"
         />
       </details>
-      <div className="space-y-2">
-        {roles.length > 0 && <p>Reference roles · {roles.join(", ")}</p>}
-        <datalist id="reference-roles">
-          {(roles.length > 0
-            ? roles
-            : ["image", "mask", "reference", "first_frame", "last_frame", "audio", "video", "mesh"]
-          ).map((r) => (
-            <option key={r} value={r} />
+      {registeredPixai ? (
+        <p className="rounded-lg border border-[var(--border)] p-3 text-[var(--fg-muted)]">
+          Existing PixAI media IDs only. Provide the base image ID; for outpaint or a masked edit,
+          supply both the mask ID and the gray-masked image ID. Omit both for a whole-image redraw.
+          Numera does not upload or verify the geometry of these registered images.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {roles.length > 0 && <p>Reference roles · {roles.join(", ")}</p>}
+          <datalist id="reference-roles">
+            {(roles.length > 0
+              ? roles
+              : [
+                  "image",
+                  "mask",
+                  "reference",
+                  "first_frame",
+                  "last_frame",
+                  "audio",
+                  "video",
+                  "mesh",
+                ]
+            ).map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+          {rows.map((id) => (
+            <ReferenceRow
+              key={id}
+              mode={mode}
+              model={model}
+              remove={() => setRows((prev) => prev.filter((r) => r !== id))}
+            />
           ))}
-        </datalist>
-        {rows.map((id) => (
-          <ReferenceRow
-            key={id}
-            mode={mode}
-            model={model}
-            remove={() => setRows((prev) => prev.filter((r) => r !== id))}
-          />
-        ))}
-        <button
-          className="btn"
-          type="button"
-          disabled={rows.length >= 50}
-          onClick={() => setRows((prev) => [...prev, crypto.randomUUID()])}
-        >
-          <Plus size={14} />
-          Add reference
-        </button>
-      </div>
+          <button
+            className="btn"
+            type="button"
+            disabled={rows.length >= 50}
+            onClick={() => setRows((prev) => [...prev, crypto.randomUUID()])}
+          >
+            <Plus size={14} />
+            Add reference
+          </button>
+        </div>
+      )}
     </div>
   );
 }

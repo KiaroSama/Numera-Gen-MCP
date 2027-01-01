@@ -6,6 +6,7 @@ mod image;
 pub(super) mod legacy_ext;
 mod media;
 mod novel;
+pub(super) mod pixai_inpaint;
 pub(super) mod realtime_ws;
 mod replicate;
 mod replies;
@@ -223,6 +224,9 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
     let Some(m) = model else {
         return PromptRule::Required;
     };
+    if pixai_inpaint::registered(m) {
+        return PromptRule::Optional;
+    }
     if m.engine == "replicate" {
         return replicate::prompt_rule(m);
     }
@@ -487,6 +491,9 @@ impl Input<'_> {
         super::plan::validate(self.model, self.request, self.parameters)?;
         if self.request.references.len() != self.refs.len() {
             return Err(invalid("The reference set changed during preparation."));
+        }
+        if pixai_inpaint::registered(self.model) {
+            return pixai_inpaint::prepare(self);
         }
         let engine = self.model.engine.as_str();
         if engine == "novel-image" || engine == "novel-tool" {
