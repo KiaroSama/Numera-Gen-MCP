@@ -135,3 +135,56 @@ async fn actual_native_menu_maintenance_and_invalid_http_flags_preserve_host_con
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn packaged_launcher_forwards_gflow_models_without_starting_studio() {
+    let workspace = Workspace::new();
+    let bin = workspace.0.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let source = std::path::Path::new(env!("CARGO_BIN_EXE_Numera-Gen"));
+    let executable = bin.join(source.file_name().unwrap());
+    if std::fs::hard_link(source, &executable).is_err() {
+        std::fs::copy(source, &executable).unwrap();
+    }
+    #[cfg(windows)]
+    let (launcher, script) = ("Run.ps1", include_str!("../../Run.ps1"));
+    #[cfg(unix)]
+    let (launcher, script) = ("run.sh", include_str!("../../run.sh"));
+    let script_path = workspace.0.join(launcher);
+    std::fs::write(&script_path, script).unwrap();
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("pwsh");
+        command.args(["-NoLogo", "-NoProfile", "-File"]);
+        command.creation_flags(0x08000000);
+        command
+    };
+    #[cfg(unix)]
+    let mut command = Command::new("sh");
+    command
+        .arg(&script_path)
+        .args(["gflow", "models"])
+        .current_dir(&workspace.0)
+        .env_remove("NUMERA_CONFIG")
+        .env_remove("NUMERA_PROJECT_ROOT")
+        .env("TEMP", &workspace.0)
+        .env("TMP", &workspace.0)
+        .env("TMPDIR", &workspace.0)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(15), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let report =
+        Value::parse_with_limit(&String::from_utf8(output.stdout).unwrap(), 65_536).unwrap();
+    assert_eq!(report["provider"], "flow");
+    assert!(
+        report["models"]
+            .as_array()
+            .is_some_and(|models| !models.is_empty())
+    );
+}
