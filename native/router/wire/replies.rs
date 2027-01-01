@@ -345,6 +345,28 @@ pub(super) fn parse(
 ) -> Result<Outcome> {
     let engine = row.engine.as_str();
     let kind = output(row)?;
+    if super::direct_fireworks_schnell(row, Some(base)) {
+        let obj = json_body(&response)?;
+        if obj["finishReason"] == "CONTENT_FILTERED" {
+            return Err(NumeraError::new("provider_rejection", "Fireworks filtered the generated image."));
+        }
+        if obj["finishReason"] != "SUCCESS" {
+            return Err(unexpected());
+        }
+        // The official schema describes base64 as a string; its example uses an
+        // array. Support both without allowing multiple outputs or remote URLs.
+        let raw = match &obj["base64"] {
+            Value::String(raw) => raw.as_str(),
+            Value::Array(items) if items.len() == 1 => items[0].as_str().ok_or_else(unexpected)?,
+            _ => return Err(unexpected()),
+        };
+        let raw = raw.strip_prefix("data:image/png;base64,").unwrap_or(raw);
+        let decoded = STANDARD.decode(raw).map_err(|_| unexpected())?;
+        if mime(kind, &decoded)? != "image/png" {
+            return Err(unexpected());
+        }
+        return Ok(Outcome::Complete(vec![bytes(kind, &decoded)?]));
+    }
     if engine == "openai-image"
         && response
             .mime
