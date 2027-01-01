@@ -442,7 +442,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     }
     if let Some(text) = input.request.prompt.as_ref() {
         obj["prompt"] = json!(text);
-    } else if engine != "openrouter-video" || input.model.limits["upscale_factor"].is_null() {
+    } else if !super::deep_wan_i2v(input.model)
+        && (engine != "openrouter-video" || input.model.limits["upscale_factor"].is_null())
+    {
         return Err(invalid("Provide a video prompt."));
     }
     match engine {
@@ -538,6 +540,32 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 obj["references"] = Value::Array(refs);
             }
             Ok(Operation::new(id.as_str(), obj))
+        }
+        "deep-video" if super::deep_wan_i2v(input.model) => {
+            if input.refs.is_empty() || input.refs.len() > 2 {
+                return Err(invalid("Choose a first frame and at most one last frame."));
+            }
+            for (index, reference) in input.refs.iter().enumerate() {
+                let key = clip_frame(reference, index)?;
+                obj[key] = json!(reference.url);
+            }
+            if let Some(duration) = obj.get("duration") {
+                let seconds = duration
+                    .as_u64()
+                    .or_else(|| duration.as_str()?.strip_suffix('s')?.parse().ok())
+                    .filter(|n| (2..=15).contains(n))
+                    .ok_or_else(|| invalid("Choose a duration from 2 to 15 seconds."))?;
+                obj["duration"] = json!(seconds);
+            }
+            if obj
+                .get("resolution")
+                .is_some_and(|v| !matches!(v.as_str(), Some("720P" | "1080P")))
+            {
+                return Err(invalid("Select 720P or 1080P."));
+            }
+            // The provider enables prompt rewriting by default. Preserve the user's prompt.
+            obj["prompt_extend"] = json!(false);
+            Ok(Operation::new(format!("inference/{id}"), obj))
         }
         "deep-video" => Ok(Operation::new(format!("inference/{id}"), obj)),
         "surplus-video" => {

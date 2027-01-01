@@ -683,3 +683,83 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn deepinfra_wan_27_uses_ordered_image_frames_not_text_generation() {
+    let cat = crate::router::catalog::get().unwrap();
+    let wan = cat.model("deepinfra", "Wan-AI/Wan2.7-I2V").unwrap();
+    let png = png_data();
+    let first = ref_item(Kind::Image, "first_frame", &png);
+    let last_url = "https://example.invalid/last.png";
+    let last = ref_item(Kind::Image, "last_frame", last_url);
+    let conn = cjson!({"baseUrl":"https://api.deepinfra.com/v1"});
+    assert!(wan.require("text-to-video").is_err());
+    assert!(wan.require("image-to-video").is_ok());
+    assert_eq!(super::prompt_rule(Some(wan)), super::PromptRule::Optional);
+
+    let r = req(
+        "image-to-video",
+        None,
+        json!({"duration":"5s","resolution":"720P","seed":12}),
+        vec![
+            input_ref(Kind::Image, "first_frame", &png),
+            input_ref(Kind::Image, "last_frame", last_url),
+        ],
+    );
+    let op = prep(wan, &r, &[first.clone(), last.clone()], &conn).unwrap();
+    assert_eq!(op.path, "inference/Wan-AI/Wan2.7-I2V");
+    assert_eq!(
+        op.data(),
+        &json!({
+            "first_frame":png,"last_frame":last_url,
+            "duration":5,"resolution":"720P","seed":12,"prompt_extend":false
+        })
+    );
+
+    for bad in [
+        json!({"duration":1}),
+        json!({"duration":16}),
+        json!({"resolution":"4K"}),
+        json!({"seed":2147483648u64}),
+        json!({"num_frames":12}),
+        json!({"prompt_extend":true}),
+    ] {
+        let r = req(
+            "image-to-video",
+            Some("animate"),
+            bad,
+            vec![input_ref(Kind::Image, "first_frame", &png)],
+        );
+        assert!(prep(wan, &r, std::slice::from_ref(&first), &conn).is_err());
+    }
+
+    for roles in [
+        vec!["last_frame"],
+        vec!["first_frame", "first_frame"],
+        vec!["first_frame", "last_frame", "last_frame"],
+        vec!["reference"],
+    ] {
+        let request_refs = roles
+            .iter()
+            .map(|role| input_ref(Kind::Image, role, &png))
+            .collect();
+        let refs = roles
+            .iter()
+            .map(|role| ref_item(Kind::Image, role, &png))
+            .collect::<Vec<_>>();
+        let r = req("image-to-video", Some("animate"), json!({}), request_refs);
+        assert!(prep(wan, &r, &refs, &conn).is_err());
+    }
+
+    let r = req(
+        "image-to-video",
+        Some("animate"),
+        json!({}),
+        vec![input_ref(Kind::Image, "first_frame", &png)],
+    );
+    let op = prep(wan, &r, &[first], &conn).unwrap();
+    assert_eq!(
+        op.data(),
+        &json!({"prompt":"animate","first_frame":png,"prompt_extend":false})
+    );
+}

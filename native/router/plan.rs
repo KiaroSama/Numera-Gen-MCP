@@ -439,6 +439,7 @@ pub fn validate(row: &Model, request: &Request, params: &Value) -> Result<()> {
         row.engine.as_str(),
         "venice-voice-changer" | "deep-bria-video" | "runway-upscale"
     ) || crate::router::wire::contracts_ext::prompt_optional(row)
+        || crate::router::wire::deep_wan_i2v(row)
         || (row.engine == "venice-video" && request.mode == "video-to-video");
     let prompt_ok = match &request.prompt {
         None => true,

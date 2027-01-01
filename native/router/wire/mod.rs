@@ -102,7 +102,16 @@ pub struct Input<'a> {
     pub connection: &'a ConfigValue,
 }
 
+pub(super) fn deep_wan_i2v(model: &Model) -> bool {
+    model.provider == "deepinfra"
+        && model.engine == "deep-video"
+        && model.id == "Wan-AI/Wan2.7-I2V"
+}
+
 fn allowed(model: &Model) -> &'static str {
+    if deep_wan_i2v(model) {
+        return "duration resolution negative_prompt seed";
+    }
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
@@ -240,6 +249,7 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
         || (matches!(m.engine.as_str(), "meshy" | "tripo")
             && m.modes.iter().any(|md| md == "image-to-3d"))
         || contracts_ext::prompt_optional(m)
+        || deep_wan_i2v(m)
         || (m.engine == "venice-video" && m.modes.iter().any(|md| md == "video-to-video"))
     {
         return PromptRule::Optional;
