@@ -73,16 +73,20 @@ fn checked_path(root: &Path, name: &str, create: bool) -> Result<PathBuf> {
     }
     Ok(path)
 }
-fn write_new(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+fn write_new(path: &Path, bytes: &[u8], member: &str) -> Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(if executable { 0o755 } else { 0o600 });
+        options.mode(if artifact::executable_member(member) {
+            0o755
+        } else {
+            0o600
+        });
     }
     #[cfg(not(unix))]
-    let _ = executable;
+    let _ = member;
     let mut file = options
         .open(path)
         .map_err(|_| invalid("Cannot stage an exclusive installation file."))?;
@@ -206,22 +210,14 @@ pub fn install(
         } else {
             None
         };
-        write_new(
-            &tree.path.join(format!("new-{index}")),
-            bytes,
-            name.starts_with("bin/"),
-        )?;
+        write_new(&tree.path.join(format!("new-{index}")), bytes, name)?;
         // Stage the previous bytes only when they differ. Every staged file is flushed and
         // virus-scanned, which dominated the Windows ARM update, and a reinstall of identical
         // bytes needs no rollback copy: the published file already holds them.
         if let Some(before) = &before
             && before != bytes
         {
-            write_new(
-                &tree.path.join(format!("old-{index}")),
-                before,
-                name.starts_with("bin/"),
-            )?;
+            write_new(&tree.path.join(format!("old-{index}")), before, name)?;
         }
         snapshots.push(before);
     }
@@ -286,4 +282,34 @@ pub fn install(
         return Err(error);
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn staging_applies_executable_policy_to_root_launcher_only() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".ci-work/native-tests")
+            .join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let result = std::panic::catch_unwind(|| {
+            for (index, member, executable) in [
+                (0, "bin/Numera-Gen", true),
+                (1, "run.sh", true),
+                (2, "docs/run.sh", false),
+                (3, "manifest.json", false),
+            ] {
+                let path = root.join(format!("new-{index}"));
+                write_new(&path, b"fixture", member).unwrap();
+                let mode = fs::metadata(&path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o100 != 0, executable, "{member}");
+                assert_eq!(fs::read(path).unwrap(), b"fixture");
+            }
+        });
+        fs::remove_dir_all(root).unwrap();
+        result.unwrap();
+    }
 }
