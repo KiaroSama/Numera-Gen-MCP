@@ -682,12 +682,11 @@ pub fn run_media_with_cancel(
                 "Sign in to Google Flow first with `Numera-Gen gflow login`.",
             ));
         }
-        let raw_detail: String = if stderr.is_empty() {
-            stdout.chars().take(240).collect()
-        } else {
-            stderr.chars().take(240).collect()
-        };
-        let redacted = crate::logging::redact_text(&raw_detail);
+        let raw_detail = if stderr.is_empty() { &stdout } else { &stderr };
+        let redacted: String = crate::logging::redact_text(raw_detail)
+            .chars()
+            .take(240)
+            .collect();
         return Err(NumeraError::new(
             "upstream_error",
             &format!("Google Flow CLI failed: {redacted}"),
