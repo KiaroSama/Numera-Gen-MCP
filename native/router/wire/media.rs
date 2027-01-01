@@ -395,6 +395,16 @@ fn audio(input: &Input<'_>) -> Result<Operation> {
             if !matches!(obj["output_format"].as_str(), Some("wav" | "mp3")) {
                 return Err(invalid("Choose MP3 or WAV."));
             }
+            if input.model.provider == "stability" && model == "stable-audio-2.5" {
+                if obj.get("duration").is_some_and(|v| !v.is_u64()) {
+                    return Err(invalid("Choose whole seconds for Stable Audio 2.5."));
+                }
+                obj["model"] = json!(model);
+                let mut op =
+                    Operation::new("v2beta/audio/stable-audio-2/text-to-audio", obj).multipart();
+                op.headers.insert("Accept".into(), "audio/*".into());
+                return Ok(op);
+            }
             Ok(Operation::new("v2beta/audio/stable-audio-2/text-to-audio", obj).multipart())
         }
         "deep-speech" => {

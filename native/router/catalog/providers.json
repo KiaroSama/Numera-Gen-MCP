@@ -276,7 +276,8 @@
     "name": "Stability AI",
     "docs": "https://docs.stability.ai/api-reference/stable-audio-2/text-to-audio",
     "base": "https://api.stability.ai",
-    "credential": "bearer"
+    "credential": "bearer",
+    "note": "Direct image and 3D APIs retired 2026-12-10; audio remains on Stability. Comfy requires its own connection and credentials."
   },
   {
     "id": "suno",

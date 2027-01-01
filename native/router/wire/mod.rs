@@ -9,6 +9,8 @@ mod novel;
 pub(super) mod realtime_ws;
 mod replicate;
 mod replies;
+#[cfg(test)]
+mod stable_audio_tests;
 mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
@@ -193,6 +195,9 @@ fn allowed(model: &Model) -> &'static str {
         "deep-speech" => "voice speed",
         "eleven" => {
             "voice_id output_format language_code stability similarity_boost style use_speaker_boost speed"
+        }
+        "stable-audio" if model.provider == "stability" && model.id == "stable-audio-2.5" => {
+            "duration seed steps output_format"
         }
         "stable-audio" => "duration seed output_format negative_prompt",
         "meshy" => "ai_model should_texture enable_pbr topology target_polycount",

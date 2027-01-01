@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
-    "api": 1606,
+    "api": 1607,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -344,8 +344,8 @@
       "local_workflow": 0
     },
     "stability": {
-      "total": 1,
-      "api": 1,
+      "total": 2,
+      "api": 2,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -8928,6 +8928,17 @@
       "engine": "stable-audio",
       "disposition": "api",
       "note": null,
+      "docs": "https://docs.stability.ai/api-reference/stable-audio-2/text-to-audio"
+    },
+    {
+      "provider": "stability",
+      "id": "stable-audio-2.5",
+      "modes": [
+        "text-to-audio"
+      ],
+      "engine": "stable-audio",
+      "disposition": "api",
+      "note": "Documented Stable Audio 2.5 synchronous text-to-audio; 8 credits per result at $0.01 per credit. Direct Stability image and 3D APIs retired 2026-12-10; use a separately configured alternative provider.",
       "docs": "https://docs.stability.ai/api-reference/stable-audio-2/text-to-audio"
     },
     {
