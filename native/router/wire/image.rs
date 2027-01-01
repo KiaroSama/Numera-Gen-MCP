@@ -12,6 +12,43 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             "Fireworks serverless FLUX supports 1 image per request (n=1).",
         ));
     }
+    if super::direct_fireworks_schnell(input.model, input.connection["baseUrl"].as_str()) {
+        // The direct Fireworks workflow is not an OpenAI Images endpoint.
+        if edit || !input.refs.is_empty() {
+            return Err(invalid("Fireworks Schnell is text-to-image only."));
+        }
+        let data = obj.as_object_mut().ok_or_else(|| invalid("Enter image parameters."))?;
+        if data.remove("n").is_some_and(|n| n != json!(1)) {
+            return Err(invalid("Fireworks Schnell generates one image per request."));
+        }
+        if data.remove("output_format").is_some_and(|f| f != json!("png")) {
+            return Err(invalid("Fireworks Schnell JSON returns PNG. Select PNG output."));
+        }
+        if let Some(size) = data.remove("size") {
+            if size != json!("1024x1024")
+                || data.get("aspect_ratio").is_some_and(|a| a != "1:1")
+            {
+                return Err(invalid("Use aspect_ratio instead of explicit dimensions for Fireworks Schnell."));
+            }
+            data.insert("aspect_ratio".into(), json!("1:1"));
+        }
+        if data.keys().any(|k| !matches!(
+            k.as_str(),
+            "aspect_ratio" | "guidance_scale" | "num_inference_steps" | "seed"
+        )) {
+            return Err(invalid("Choose only controls documented for Fireworks Schnell."));
+        }
+        if data.get("aspect_ratio").is_some_and(|a| !matches!(
+            a.as_str(),
+            Some("1:1" | "21:9" | "16:9" | "3:2" | "5:4" | "4:5" | "2:3" | "9:16" | "9:21" | "4:3" | "3:4")
+        )) {
+            return Err(invalid("Choose a documented Fireworks Schnell aspect ratio."));
+        }
+        data.insert("prompt".into(), json!(input.prompt()?));
+        let mut op = Operation::new(format!("workflows/{id}/text_to_image"), obj);
+        op.headers.insert("Accept".into(), "application/json".into());
+        return Ok(op);
+    }
     let path = if edit {
         "images/edits"
     } else {

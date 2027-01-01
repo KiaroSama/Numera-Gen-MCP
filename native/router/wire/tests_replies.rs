@@ -52,6 +52,26 @@ fn zip_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 #[test]
+fn fireworks_schnell_json_requires_success_and_one_png() {
+    let fw = model("fireworks", "accounts/fireworks/models/flux-1-schnell-fp8", "openai-image", &["text-to-image"]);
+    let base = "https://api.fireworks.ai/inference/v1";
+    let raw = STANDARD.encode(TINY_PNG);
+    let uri = format!("data:image/png;base64,{raw}");
+    for response in [json!({"finishReason":"SUCCESS","base64":raw}), json!({"finishReason":"SUCCESS","base64":[uri]})] {
+        let outcome = replies::parse(&fw, base, resp(200, response.to_string().into_bytes()), 1024).unwrap();
+        assert!(matches!(outcome, Outcome::Complete(items) if items.len() == 1));
+    }
+    for response in [
+        json!({"finishReason":"CONTENT_FILTERED","base64":raw}),
+        json!({"finishReason":"SUCCESS","base64":[raw,raw]}),
+        json!({"finishReason":"SUCCESS","base64":"https://example.com/image.png"}),
+        json!({"base64":raw}),
+    ] {
+        assert!(replies::parse(&fw, base, resp(200, response.to_string().into_bytes()), 1024).is_err());
+    }
+}
+
+#[test]
 fn replies_reject_invalid_payloads_archives_and_job_handles() {
     let b64_png = STANDARD.encode(TINY_PNG);
     let nai = model("novelai", "nai", "novel-image", &["text-to-image"]);

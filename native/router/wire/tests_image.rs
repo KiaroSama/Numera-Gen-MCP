@@ -24,6 +24,28 @@ fn call(
 }
 
 #[test]
+fn direct_fireworks_schnell_uses_documented_workflow_and_controls() {
+    let fw = model(
+        "fireworks",
+        "accounts/fireworks/models/flux-1-schnell-fp8",
+        "openai-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    let conn = cjson!({"baseUrl":"https://api.fireworks.ai/inference/v1"});
+    let op = call(&fw, "text-to-image", Some("p"), json!({"size":"1024x1024","n":1,"seed":7}), &[], &conn).unwrap();
+    assert_eq!(op.path, "workflows/accounts/fireworks/models/flux-1-schnell-fp8/text_to_image");
+    assert_eq!(op.data(), &json!({"prompt":"p","aspect_ratio":"1:1","seed":7}));
+    assert_eq!(op.headers["Accept"], "application/json");
+    for params in [json!({"quality":"high"}), json!({"aspect_ratio":"4:1"}), json!({"n":2})] {
+        assert!(call(&fw, "text-to-image", Some("p"), params, &[], &conn).is_err());
+    }
+    let relay = cjson!({"baseUrl":"https://relay.example/v1"});
+    assert_eq!(call(&fw, "text-to-image", Some("p"), json!({}), &[], &relay).unwrap().path,
+        "images/generations");
+}
+
+#[test]
 fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);

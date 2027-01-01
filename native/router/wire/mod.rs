@@ -102,7 +102,22 @@ pub struct Input<'a> {
     pub connection: &'a ConfigValue,
 }
 
+fn fireworks_schnell(model: &Model) -> bool {
+    model.provider == "fireworks"
+        && model.engine == "openai-image"
+        && model.id == "accounts/fireworks/models/flux-1-schnell-fp8"
+}
+
+fn direct_fireworks_schnell(model: &Model, base: Option<&str>) -> bool {
+    fireworks_schnell(model)
+        && base.map(|url| url.trim_end_matches('/'))
+            == Some("https://api.fireworks.ai/inference/v1")
+}
+
 fn allowed(model: &Model) -> &'static str {
+    if fireworks_schnell(model) {
+        return "size quality n background output_format output_compression moderation input_fidelity user aspect_ratio guidance_scale num_inference_steps seed";
+    }
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
