@@ -143,3 +143,66 @@ test("connection creation stays disabled if the existing connection list fails t
   ).toBeVisible();
   expect(posts).toBe(0);
 });
+
+test("a newer successful connection reload supersedes an older failed reload", async ({ page }) => {
+  const initial = ["first", "second", "remaining"].map((name) => ({
+    name,
+    provider: "fal",
+    routes: {},
+  }));
+  let finishPosts!: () => void;
+  const postsReady = new Promise<void>((resolve) => {
+    finishPosts = resolve;
+  });
+  let posts = 0;
+  let reloads = 0;
+  let finishOld!: () => void;
+  let finishNew!: () => void;
+  const oldReady = new Promise<void>((resolve) => {
+    finishOld = resolve;
+  });
+  const newReady = new Promise<void>((resolve) => {
+    finishNew = resolve;
+  });
+  await page.route("**/api/connections", async (route) => {
+    if (route.request().method() === "POST") {
+      posts += 1;
+      await postsReady;
+      await route.fulfill({ json: {} });
+    } else if (posts === 0) {
+      await route.fulfill({ json: { connections: initial } });
+    } else {
+      reloads += 1;
+      if (reloads === 1) {
+        await oldReady;
+        await route.fulfill({ status: 500, json: { error: "Older reload failed" } });
+      } else {
+        await newReady;
+        await route.fulfill({ json: { connections: initial.slice(2) } });
+      }
+    }
+  });
+  await page.route("**/api/providers", (route) =>
+    route.fulfill({
+      json: { providers: [{ id: "fal", name: "Fal", category: "api", total_models: 1 }] },
+    }),
+  );
+  await page.route("**/api/providers/fal", (route) =>
+    route.fulfill({ json: { models: [{ id: "fixture", name: "Fixture", availability: "api" }] } }),
+  );
+  await page.goto("/desk/connect00/connections");
+  await page.getByRole("button", { name: "Delete first" }).click();
+  await page.getByRole("button", { name: "Delete second" }).click();
+  await expect.poll(() => posts).toBe(2);
+  finishPosts();
+  await expect.poll(() => reloads).toBe(2);
+  const oldResponse = page.waitForResponse(
+    (response) => response.url().endsWith("/api/connections") && response.status() === 500,
+  );
+  finishOld();
+  await oldResponse;
+  finishNew();
+  await expect(page.getByRole("button", { name: "Delete remaining" })).toBeVisible();
+  await expect(page.getByText("Configured connections (1)")).toBeVisible();
+  await expect(page.getByText("Cannot load configured connections")).toHaveCount(0);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { isJson } from "@/lib/types";
 import { ProviderIcon } from "@/components/ProviderIcon";
@@ -18,7 +18,8 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
   const [connections, setConnections] = useState<Array<ConnectionItem>>([]);
   const [connectionsLoaded, setConnectionsLoaded] = useState(false);
   const [connectionsError, setConnectionsError] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
+  const reloadGeneration = useRef(0);
+  const mounted = useRef(false);
   const [providers, setProviders] = useState<Array<ProviderItem>>([]);
   const [models, setModels] = useState<Array<ModelItem>>([]);
   const [selected, setSelected] = useState<Array<string>>([]);
@@ -31,46 +32,47 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!mounted.current) {
+      return;
+    }
+    const generation = ++reloadGeneration.current;
     setConnectionsLoaded(false);
     setConnectionsError(false);
-    const [c, p] = await Promise.all([
-      apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
-      apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
-    ]).catch((error: unknown) => {
-      setConnectionsError(true);
-      throw error;
-    });
-    setConnections(c.connections);
-    onConnections(c.connections);
-    setProviders(p.providers);
-    setConnectionsLoaded(true);
-  };
+    try {
+      const [c, p] = await Promise.all([
+        apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
+        apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
+      ]);
+      if (generation !== reloadGeneration.current) {
+        return;
+      }
+      setConnections(c.connections);
+      onConnections(c.connections);
+      setProviders(p.providers);
+      setConnectionsError(false);
+      setConnectionsLoaded(true);
+    } catch {
+      if (generation === reloadGeneration.current) {
+        setConnectionsError(true);
+      }
+    }
+  }, [onConnections]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
-      apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
-    ])
-      .then(([c, p]) => {
-        if (!active) {
-          return;
-        }
-        setConnections(c.connections);
-        onConnections(c.connections);
-        setProviders(p.providers);
-        setConnectionsLoaded(true);
-      })
-      .catch(() => {
-        if (active) {
-          setConnectionsError(true);
-        }
-      });
+    mounted.current = true;
+    queueMicrotask(() => {
+      if (active) {
+        void load();
+      }
+    });
     return () => {
       active = false;
+      mounted.current = false;
+      reloadGeneration.current += 1;
     };
-  }, [onConnections, reloadToken]);
+  }, [load]);
 
   useEffect(() => {
     let active = true;
@@ -185,15 +187,7 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
             <p role="alert">
               Cannot load configured connections. Retry before adding a connection.
             </p>
-            <button
-              type="button"
-              className="btn mt-2"
-              onClick={() => {
-                setConnectionsLoaded(false);
-                setConnectionsError(false);
-                setReloadToken((value) => value + 1);
-              }}
-            >
+            <button type="button" className="btn mt-2" onClick={() => void load()}>
               Retry
             </button>
           </div>
