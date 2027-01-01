@@ -105,3 +105,145 @@ async fn targeted_comfy_cancel_requires_matching_terminal_confirmation_without_r
         result.unwrap();
     }
 }
+
+#[tokio::test]
+async fn existing_image_refresh_observes_cross_owner_cancellation_and_remains_recoverable() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream},
+        sync::oneshot,
+    };
+
+    async fn read_get(socket: &mut TcpStream) {
+        let mut bytes = Vec::new();
+        let mut buffer = [0u8; 1024];
+        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+            let size = socket.read(&mut buffer).await.unwrap();
+            assert!(size > 0);
+            bytes.extend_from_slice(&buffer[..size]);
+            assert!(bytes.len() <= 65536);
+        }
+        let headers = String::from_utf8(bytes).unwrap();
+        assert!(headers.starts_with("GET /v1/responses/original-job HTTP/1.1\r\n"));
+    }
+
+    let workspace = Workspace::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}/v1", listener.local_addr().unwrap());
+    let mut raw = workspace.config(&origin, "openai-responses");
+    raw["connections"]["test"]["requestTimeoutMs"] = json!(10000);
+    let config = Config::parse(
+        &raw.to_string(),
+        &workspace.0.join("config.json"),
+        &[],
+        &HashMap::new(),
+    )
+    .unwrap();
+    let runtime = RuntimePaths::new(&workspace.0).unwrap();
+    let (_, connection) = config.select(None).unwrap();
+    let pinned = snapshot_credentials(&connection, &HashMap::new(), &runtime)
+        .await
+        .unwrap();
+    let identity = connection_identity("test", &pinned).unwrap();
+    let mut store = Store::open(&workspace.0.join("state")).unwrap();
+    let (_, receipt) = store
+        .prepare(
+            Receipt::new(json!({
+                "request_id":"held-refresh","connection":"test","adapter":"openai-responses",
+                "operation":"generate","status":"running","generation_outcome":"running",
+                "upstream_job":{"id":"original-job","kind":"responses"},
+                "outputs":[],"errors":[],"warnings":[],"deviations":[]
+            })),
+            "existing",
+            &identity,
+        )
+        .unwrap();
+    store.release("held-refresh", Some(&receipt)).unwrap();
+    let generation = Generation {
+        config: Arc::new(config),
+        runtime,
+        store: Arc::new(Mutex::new(store)),
+        logger: Arc::new(Logger::new(&workspace.0.join("logs"), "ERROR")),
+        env: HashMap::new().into(),
+        active: Arc::new(Mutex::new(HashMap::new())),
+    };
+    // Separate Store and active-wait map: only the durable cancellation state is shared.
+    let other = Generation {
+        config: generation.config.clone(),
+        runtime: generation.runtime.clone(),
+        store: Arc::new(Mutex::new(
+            Store::open(&workspace.0.join("state")).unwrap(),
+        )),
+        logger: generation.logger.clone(),
+        env: generation.env.clone(),
+        active: Arc::new(Mutex::new(HashMap::new())),
+    };
+    let (ready, mut waiting) = oneshot::channel();
+    let server = async {
+        let (mut first, _) = listener.accept().await.unwrap();
+        read_get(&mut first).await;
+        ready.send(()).unwrap();
+        // Do not respond to the first request. Cancellation must return before its timeout.
+        let (mut next, _) = listener.accept().await.unwrap();
+        read_get(&mut next).await;
+        let body = r#"{"id":"original-job","status":"in_progress"}"#;
+        next.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+        drop(first);
+    };
+    let client = async {
+        let signal = CancellationToken::new();
+        let mut refresh = Box::pin(jobs::get(&generation, "held-refresh", true, &signal, None));
+        tokio::select! {
+            ready = &mut waiting => ready.unwrap(),
+            _ = &mut refresh => panic!("Refresh ended before the provider GET was held"),
+        }
+        assert!(generation.active.lock().unwrap().is_empty());
+        let cancellation = jobs::cancel(&other, "held-refresh", &signal)
+            .await
+            .unwrap();
+        assert_eq!(cancellation["local_wait_cancelled"], true);
+        assert_eq!(cancellation["upstream_requested"], false);
+        assert_eq!(cancellation["refund_verified"], false);
+        let stopped = tokio::time::timeout(Duration::from_secs(2), refresh)
+            .await
+            .expect("Durable cancellation must stop the held refresh")
+            .unwrap();
+        assert_eq!(stopped.status(), "running");
+        assert_eq!(stopped.value["upstream_job"]["id"], "original-job");
+        assert!(
+            stopped.value["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|error| error["code"] == "cancelled")
+        );
+        assert!(
+            generation
+                .store
+                .lock()
+                .unwrap()
+                .cancelled("held-refresh")
+                .unwrap()
+        );
+        // A subsequent explicit refresh reads only the original handle, despite prior cancellation.
+        let later = jobs::get(&generation, "held-refresh", true, &signal, None)
+            .await
+            .unwrap();
+        assert_eq!(later.status(), "running");
+        assert_eq!(later.value["upstream_job"], stopped.value["upstream_job"]);
+        assert!(later.value["outputs"].as_array().unwrap().is_empty());
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        tokio::join!(server, client);
+    })
+    .await
+    .unwrap();
+}
