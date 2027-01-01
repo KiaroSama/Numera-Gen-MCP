@@ -333,7 +333,7 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
             );
         }
         "deep-bria-video" => return single(kind, &obj["video_url"]),
-        "pixai-image" | "pixai-video" => {
+        "pixai-image" => {
             for item in values(&obj["outputs"]["mediaUrls"])? {
                 items.push(artifact(kind, item.as_str().ok_or_else(unexpected)?)?);
             }
@@ -372,6 +372,44 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
         _ => return Err(unexpected()),
     }
     Ok(Outcome::Complete(items))
+}
+
+fn pixai_video_artifact(media_id: &str, response: &Value) -> Result<Outcome> {
+    let mut matching = values(response)?
+        .iter()
+        .filter(|item| item["id"] == media_id);
+    let item = matching.next().ok_or_else(unexpected)?;
+    if matching.next().is_some() || item["type"] != "VIDEO" {
+        return Err(unexpected());
+    }
+    let url = item["fileUrl"]
+        .as_str()
+        .filter(|url| url.starts_with("https://"))
+        .ok_or_else(unexpected)?;
+    Ok(Outcome::Complete(vec![artifact(Kind::Video, url)?]))
+}
+
+async fn pixai_video(s: &Session<'_>, id: &str, obj: &Value) -> Result<Outcome> {
+    if obj["id"] != id {
+        return Err(unexpected());
+    }
+    // mediaUrls belongs to the generated poster; only videoMediaId identifies the MP4.
+    let media_id = obj["outputs"]["videoMediaId"]
+        .as_str()
+        .filter(|value| safe_id(value))
+        .ok_or_else(unexpected)?;
+    let response = s
+        .read(
+            Method::GET,
+            "media/batch",
+            json!({"ids":media_id}),
+            Value::Null,
+        )
+        .await?;
+    if response.status != 200 {
+        return Err(unexpected());
+    }
+    pixai_video_artifact(media_id, &json_body(&response)?)
 }
 
 pub async fn poll(
@@ -442,6 +480,9 @@ pub async fn poll(
     ) {
         return authenticated(&session, id, obj).await;
     }
+    if row.engine == "pixai-video" {
+        return pixai_video(&session, id, obj).await;
+    }
     finished(row, obj, handle)
 }
 
@@ -471,6 +512,10 @@ pub async fn cancel(
     session.read(method, &path, json!({}), Value::Null).await?;
     Ok(crate::compat::value::json!({"upstream_cancellation":"requested","refund_verified":false}))
 }
+
+#[cfg(test)]
+#[path = "pixai_video_poll_tests.rs"]
+mod pixai_video_poll_tests;
 
 #[cfg(test)]
 mod branch_tests {

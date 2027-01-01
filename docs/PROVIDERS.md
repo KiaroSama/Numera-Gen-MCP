@@ -101,6 +101,10 @@ Capabilities belong to the exact `(provider, model)` route rather than a family 
 Google Gemini and Vertex Nano Banana routes support `8K`, Venice Nano Banana caps at `4K`, and
 ComfyUI shows `Unlimited` because your local graph owns the canvas dimensions.
 
+### PixAI frame-video output
+
+Use previously registered image media IDs in `firstFrameMediaId` and, optionally, `lastFrameMediaId` on the Tsubaki frame-video route. The client does not upload images automatically. After the original task completes, `outputs.videoMediaId` is resolved through the authenticated [media batch endpoint](https://platform.pixai.art/en/docs/api-v2/media/batchGetMedia); the exact matching video item's `fileUrl` is the media output. Poster-image URLs from the task are not video files. This lookup is read-only and does not create another generation task.
+
 ## Free checks vs paid tests
 
 Clicking **Test** on any model row or running `check_route` uses read-only metadata endpoints or
