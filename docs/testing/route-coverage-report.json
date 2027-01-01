@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
-    "api": 1606,
+    "api": 1607,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -184,8 +184,8 @@
       "local_workflow": 0
     },
     "meshy": {
-      "total": 1,
-      "api": 1,
+      "total": 2,
+      "api": 2,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -8849,6 +8849,18 @@
       "engine": "meshy",
       "disposition": "api",
       "note": null,
+      "docs": "https://docs.meshy.ai/api/v2/quick-start"
+    },
+    {
+      "provider": "meshy",
+      "id": "meshy-7.5",
+      "modes": [
+        "text-to-3d",
+        "image-to-3d"
+      ],
+      "engine": "meshy",
+      "disposition": "api",
+      "note": "Pins Meshy 7.5 geometry; Meshy 7 texture by default, or an untextured mesh. One GLB only.",
       "docs": "https://docs.meshy.ai/api/v2/quick-start"
     },
     {

@@ -1,12 +1,12 @@
 {
   "schema_version": 2,
   "version": "3.1.0",
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
     "real_media": 10,
     "real_progress": 0,
     "status_only": 527,
-    "unknown": 1132
+    "unknown": 1133
   },
   "routes": [
     {
@@ -24818,6 +24818,41 @@
     {
       "provider": "meshy",
       "model": "meshy-v2",
+      "modes": [
+        "text-to-3d",
+        "image-to-3d"
+      ],
+      "engine": "meshy",
+      "disposition": "api",
+      "transport": "unverified",
+      "source_url": "https://docs.meshy.ai/api/v2/quick-start",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "No complete provider-native preview evidence chain for engine meshy and disposition api; show local job state and clearly labeled decorative feedback only.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "text-to-3d",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "image-to-3d",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
+      "provider": "meshy",
+      "model": "meshy-7.5",
       "modes": [
         "text-to-3d",
         "image-to-3d"
@@ -51975,5 +52010,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2125
 }

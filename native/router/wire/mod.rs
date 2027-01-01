@@ -195,6 +195,7 @@ fn allowed(model: &Model) -> &'static str {
             "voice_id output_format language_code stability similarity_boost style use_speaker_boost speed"
         }
         "stable-audio" => "duration seed output_format negative_prompt",
+        "meshy" if model.id == "meshy-7.5" => "should_texture enable_pbr",
         "meshy" => "ai_model should_texture enable_pbr topology target_polycount",
         "tripo" => "texture pbr face_limit geometry_preset texture_quality",
         "novel-tool" => novel::tool_fields(&model.id).unwrap_or(""),

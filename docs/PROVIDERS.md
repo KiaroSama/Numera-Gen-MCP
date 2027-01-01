@@ -1,12 +1,16 @@
 # Provider Profiles and Limits
 
-Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.1.0` ships **45 provider profiles** and **1,670 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
+per-route breakdown (`1,607` API, `22` discovery-only `needs_contract`, `29` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
 34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
 are discovery-only profiles. A model with the same name on another provider has its own
 contract and access rules. Check availability on the selected connection before submission.
+
+## Meshy 7.5 direct 3D generation
+
+`meshy-7.5` pins the geometry selector for [text-to-3D](https://docs.meshy.ai/en/api/v2/text-to-3d), [image-to-3D](https://docs.meshy.ai/en/api/v2/image-to-3d), and [multi-image-to-3D](https://docs.meshy.ai/en/api/v2/multi-image-to-3d). The route returns one GLB and uses `meshy-7` for texture (or `should_texture: false` for mesh only). PBR is optional for textured meshes. One input image uses the image endpoint, and two to four ordered images use the multi-image endpoint (front view first). Each inspected input must be JPEG, PNG or WebP, at least 32 pixels on each side, at most 20 MB and 178,956,970 pixels; local safety limits may be smaller. For text prompts the limit is 800 characters. The route does not expose remeshing, alternative geometry or texture selectors, or additional paid outputs. No fixed USD estimate is claimed. The existing `meshy-v2` selector is unchanged.
 
 ## Replicate prediction inputs
 

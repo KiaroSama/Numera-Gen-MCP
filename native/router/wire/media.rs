@@ -280,6 +280,18 @@ fn grok(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
 fn shape(input: &Input<'_>) -> Result<Operation> {
     let mut body = input.parameters.clone();
     let tripo = input.model.engine == "tripo";
+    if input.model.engine == "meshy" && input.model.id == "meshy-7.5" {
+        // Pin the selected geometry model rather than following Meshy's moving latest alias.
+        body["ai_model"] = json!("meshy-7.5");
+        if body["should_texture"] == false {
+            if body["enable_pbr"] == true {
+                return Err(invalid("PBR requires a textured Meshy model."));
+            }
+        } else {
+            body["should_texture"] = json!(true);
+            body["texture_model"] = json!("meshy-7");
+        }
+    }
     if tripo {
         body["model"] = json!(input.model.id);
     } else {

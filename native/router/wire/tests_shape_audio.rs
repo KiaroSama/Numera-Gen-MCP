@@ -709,3 +709,64 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         5_000
     );
 }
+
+#[test]
+fn meshy_75_catalog_model_pins_geometry_and_texture_without_model_override() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let row = catalog.model("meshy", "meshy-7.5").unwrap();
+    let conn = cjson!({});
+    let text = call(row, "text-to-3d", Some("chair"), json!({}), &[], &conn).unwrap();
+    assert_eq!(text.path, "text-to-3d");
+    assert_eq!(
+        text.data(),
+        &json!({"prompt":"chair","ai_model":"meshy-7.5","should_texture":true,
+            "texture_model":"meshy-7","target_formats":["glb"]})
+    );
+    let raw = call(
+        row,
+        "text-to-3d",
+        Some("chair"),
+        json!({"should_texture":false}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(raw.data()["ai_model"], "meshy-7.5");
+    assert_eq!(raw.data()["should_texture"], false);
+    assert!(raw.data().get("texture_model").is_none());
+    let images = [
+        ref_item(Kind::Image, "image", "https://example.com/front.png"),
+        ref_item(Kind::Image, "reference", "https://example.com/back.png"),
+    ];
+    let single = call(
+        row,
+        "image-to-3d",
+        None,
+        json!({"enable_pbr":true}),
+        &images[..1],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(single.path, "image-to-3d");
+    assert_eq!(single.data()["image_url"], images[0].url);
+    assert_eq!(single.data()["texture_model"], "meshy-7");
+    assert_eq!(single.data()["enable_pbr"], true);
+    let multi = call(row, "image-to-3d", None, json!({}), &images, &conn).unwrap();
+    assert_eq!(multi.path, "multi-image-to-3d");
+    assert_eq!(multi.data()["ai_model"], "meshy-7.5");
+    assert_eq!(
+        multi.data()["image_urls"],
+        json!(["https://example.com/front.png", "https://example.com/back.png"])
+    );
+    for bad in [
+        json!({"ai_model":"meshy-7.1"}),
+        json!({"target_polycount":4000}),
+        json!({"topology":"quad"}),
+        json!({"should_texture":false,"enable_pbr":true}),
+    ] {
+        assert!(call(row, "text-to-3d", Some("chair"), bad, &[], &conn).is_err());
+    }
+    assert!(call(row, "text-to-3d", Some(&"a".repeat(801)), json!({}), &[], &conn).is_err());
+    let too_many: [Reference; 5] = std::array::from_fn(|_| images[0].clone());
+    assert!(call(row, "image-to-3d", None, json!({}), &too_many, &conn).is_err());
+}

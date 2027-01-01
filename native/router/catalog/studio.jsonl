@@ -83,6 +83,7 @@
 {"provider": "xai", "id": "grok-imagine-video", "name": "Grok · Edit or extend", "modes": ["video-to-video"], "engine": "grok-edit", "limits": {"resolutions": ["480p", "720p"], "max_references": 1}}
 {"provider": "xai", "id": "tts", "name": "Grok speech", "modes": ["text-to-audio"], "engine": "grok-speech", "limits": {"formats": ["wav"], "max_prompt": 60000}}
 {"provider": "meshy", "id": "meshy-v2", "name": "Meshy V2", "modes": ["text-to-3d", "image-to-3d"], "engine": "meshy", "limits": {"formats": ["glb"], "max_references": 4}}
+{"provider": "meshy", "id": "meshy-7.5", "name": "Meshy 7.5", "modes": ["text-to-3d", "image-to-3d"], "engine": "meshy", "limits": {"formats": ["glb"], "max_references": 4, "max_images": 4, "max_outputs": 1, "max_prompt": 800}, "note": "Pins Meshy 7.5 geometry; Meshy 7 texture by default, or an untextured mesh. One GLB only."}
 {"provider": "tripo", "id": "v3.5-20261108", "name": "Tripo H", "modes": ["text-to-3d", "image-to-3d"], "engine": "tripo", "limits": {"formats": ["glb"], "max_references": 1, "public_urls": true}}
 {"provider": "ideogram", "id": "ideogram-4.6", "name": "Ideogram 4.6", "modes": ["text-to-image", "image-to-image"], "engine": "ideogram", "limits": {"max_references": 5, "mask": true}}
 {"provider": "elevenlabs", "id": "eleven_multilingual_v2", "name": "eleven multilingual v2", "modes": ["text-to-audio"], "engine": "eleven", "limits": {"formats": ["mp3", "wav"]}}
