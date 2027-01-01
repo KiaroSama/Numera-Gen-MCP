@@ -249,6 +249,9 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 body,
             ))
         }
+        "qwen-image" if super::qwen2_image::handles(input.model) => {
+            super::qwen2_image::prepare(input)
+        }
         "qwen-image" => {
             let mut params = json!({});
             copy_params(
