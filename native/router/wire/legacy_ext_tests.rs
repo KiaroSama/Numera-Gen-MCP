@@ -41,6 +41,90 @@ fn img_ref(role: &str) -> Reference {
 }
 
 #[test]
+fn minimax_speech_controls_use_documented_rates_and_numeric_volume() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let catalog = crate::router::catalog::get().unwrap();
+    for id in [
+        "speech-02-hd",
+        "speech-02-turbo",
+        "speech-2.6-hd",
+        "speech-2.6-turbo",
+        "speech-2.8-hd",
+        "speech-2.8-turbo",
+    ] {
+        let model = catalog.model("minimax", id).unwrap();
+        assert_eq!(model.engine, "minimax-speech");
+        let specs = super::super::control_specs(model);
+        assert_eq!(specs["sample_rate"]["type"], "integer");
+        assert_eq!(
+            specs["sample_rate"]["values"],
+            json!([8000, 16000, 22050, 24000, 32000, 44100])
+        );
+        assert_eq!(specs["bit_rate"]["type"], "integer");
+        assert_eq!(specs["bit_rate"]["values"], json!([32, 64, 128, 256]));
+        assert_eq!(specs["vol"]["type"], "number");
+        for key in ["vol", "sample_rate", "bit_rate", "output_format", "voice_id"] {
+            assert!(super::super::controls(model).iter().any(|c| c == key));
+        }
+        let request = req("text-to-audio", "offline fixture");
+        let build = |parameters: &Value| {
+            Input {
+                model,
+                request: &request,
+                refs: &[],
+                parameters,
+                connection: &conn,
+            }
+            .prepare()
+        };
+        let default_op = build(&json!({})).unwrap();
+        let default = default_op.data();
+        assert_eq!(default["model"], id);
+        assert_eq!(default["voice_setting"]["vol"], 1.0);
+        assert_eq!(default["audio_setting"]["sample_rate"], 32000);
+        assert_eq!(default["audio_setting"]["bitrate"], 128000);
+        assert_eq!(default["audio_setting"]["format"], "mp3");
+        for rate in [8000, 16000, 22050, 24000, 32000, 44100] {
+            let op = build(&json!({"sample_rate":rate})).unwrap();
+            assert_eq!(op.path, "t2a_v2");
+            assert_eq!(op.data()["audio_setting"]["sample_rate"], rate);
+        }
+        for kbps in [32, 64, 128, 256] {
+            for supplied in [kbps, kbps * 1000] {
+                let op = build(&json!({"bit_rate":supplied,"vol":0.5})).unwrap();
+                assert_eq!(op.data()["audio_setting"]["bitrate"], kbps * 1000);
+                assert_eq!(op.data()["voice_setting"]["vol"], 0.5);
+            }
+        }
+        let wav_op = build(&json!({"output_format":"wav","vol":10})).unwrap();
+        let wav = wav_op.data();
+        assert_eq!(wav["audio_setting"]["format"], "wav");
+        assert!(wav["audio_setting"].get("bitrate").is_none());
+        assert_eq!(wav["voice_setting"]["vol"], 10.0);
+        for invalid in [
+            json!({"sample_rate":12000}),
+            json!({"sample_rate":48000}),
+            json!({"sample_rate":"32000"}),
+            json!({"sample_rate":null}),
+            json!({"bit_rate":16}),
+            json!({"bit_rate":512000}),
+            json!({"bit_rate":"128"}),
+            json!({"bit_rate":null}),
+            json!({"output_format":"wav","bit_rate":128}),
+            json!({"output_format":"wav","bit_rate":128000}),
+            json!({"output_format":null}),
+            json!({"vol":0}),
+            json!({"vol":-1}),
+            json!({"vol":10.1}),
+            json!({"vol":"0.5"}),
+            json!({"vol":null}),
+        ] {
+            assert!(build(&invalid).is_err(), "{id}: {invalid}");
+        }
+    }
+}
+
+#[test]
 fn legacy_ext_encodes_all_official_contracts() {
     let conn = ConfigValue::from_serde(&json!({"project": "demo-proj", "location": "us-central1"}))
         .unwrap();
@@ -539,88 +623,4 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     );
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
-}
-
-#[test]
-fn minimax_speech_controls_use_documented_rates_and_numeric_volume() {
-    let conn = ConfigValue::from_serde(&json!({})).unwrap();
-    let catalog = crate::router::catalog::get().unwrap();
-    for id in [
-        "speech-02-hd",
-        "speech-02-turbo",
-        "speech-2.6-hd",
-        "speech-2.6-turbo",
-        "speech-2.8-hd",
-        "speech-2.8-turbo",
-    ] {
-        let model = catalog.model("minimax", id).unwrap();
-        assert_eq!(model.engine, "minimax-speech");
-        let specs = super::super::control_specs(model);
-        assert_eq!(specs["sample_rate"]["type"], "integer");
-        assert_eq!(
-            specs["sample_rate"]["values"],
-            json!([8000, 16000, 22050, 24000, 32000, 44100])
-        );
-        assert_eq!(specs["bit_rate"]["type"], "integer");
-        assert_eq!(specs["bit_rate"]["values"], json!([32, 64, 128, 256]));
-        assert_eq!(specs["vol"]["type"], "number");
-        for key in ["vol", "sample_rate", "bit_rate", "output_format", "voice_id"] {
-            assert!(super::super::controls(model).iter().any(|c| c == key));
-        }
-        let request = req("text-to-audio", "offline fixture");
-        let build = |parameters: &Value| {
-            Input {
-                model,
-                request: &request,
-                refs: &[],
-                parameters,
-                connection: &conn,
-            }
-            .prepare()
-        };
-        let default_op = build(&json!({})).unwrap();
-        let default = default_op.data();
-        assert_eq!(default["model"], id);
-        assert_eq!(default["voice_setting"]["vol"], 1.0);
-        assert_eq!(default["audio_setting"]["sample_rate"], 32000);
-        assert_eq!(default["audio_setting"]["bitrate"], 128000);
-        assert_eq!(default["audio_setting"]["format"], "mp3");
-        for rate in [8000, 16000, 22050, 24000, 32000, 44100] {
-            let op = build(&json!({"sample_rate":rate})).unwrap();
-            assert_eq!(op.path, "t2a_v2");
-            assert_eq!(op.data()["audio_setting"]["sample_rate"], rate);
-        }
-        for kbps in [32, 64, 128, 256] {
-            for supplied in [kbps, kbps * 1000] {
-                let op = build(&json!({"bit_rate":supplied,"vol":0.5})).unwrap();
-                assert_eq!(op.data()["audio_setting"]["bitrate"], kbps * 1000);
-                assert_eq!(op.data()["voice_setting"]["vol"], 0.5);
-            }
-        }
-        let wav_op = build(&json!({"output_format":"wav","vol":10})).unwrap();
-        let wav = wav_op.data();
-        assert_eq!(wav["audio_setting"]["format"], "wav");
-        assert!(wav["audio_setting"].get("bitrate").is_none());
-        assert_eq!(wav["voice_setting"]["vol"], 10.0);
-        for invalid in [
-            json!({"sample_rate":12000}),
-            json!({"sample_rate":48000}),
-            json!({"sample_rate":"32000"}),
-            json!({"sample_rate":null}),
-            json!({"bit_rate":16}),
-            json!({"bit_rate":512000}),
-            json!({"bit_rate":"128"}),
-            json!({"bit_rate":null}),
-            json!({"output_format":"wav","bit_rate":128}),
-            json!({"output_format":"wav","bit_rate":128000}),
-            json!({"output_format":null}),
-            json!({"vol":0}),
-            json!({"vol":-1}),
-            json!({"vol":10.1}),
-            json!({"vol":"0.5"}),
-            json!({"vol":null}),
-        ] {
-            assert!(build(&invalid).is_err(), "{id}: {invalid}");
-        }
-    }
 }
