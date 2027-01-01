@@ -222,21 +222,17 @@ pub(crate) async fn run_bound(
         "requested_model":model,"icon_url":persisted_icon,"status":"prepared","outputs":[],"errors":[],"warnings":["Provider retention and billing are independent of local waiting; no refund is implied."],"deviations":[],
         "generation_outcome":"not_submitted","storage_outcome":"not_started","another_submission_may_charge":false,
         "output_requirements":{"output_subdirectory":request.output_subdirectory.as_deref().unwrap_or(&now[..10]),"filename_prefix":request.filename_prefix,"media":expected_media},"created_at":now,"updated_at":now});
-    let mut initial = Receipt::new(initial_json);
+    let initial = Receipt::new(initial_json);
     let config = &generation.config.value;
     let est = crate::router::usage::estimate_cost(
         crate::router::usage::lookup_catalog_model_for(&persisted_brand, &model),
         &model,
         &effective,
     );
-    if let Some(budget_warning) = crate::router::usage::check_budget_opt(
-        &*locked(&generation.store)?,
+    let budget = crate::jobs::BudgetAdmission {
         config,
-        est.estimated_usd,
-    )? && let Some(arr) = initial.value["warnings"].as_array_mut()
-    {
-        arr.push(json!(budget_warning));
-    }
+        estimated_usd: est.estimated_usd,
+    };
     let limits = crate::jobs::SubmissionLimits {
         queued: config["maxQueuedRequests"].as_u64().unwrap_or(16) as usize,
         global: config["maxConcurrentRequests"].as_u64().unwrap_or(4) as usize,
@@ -248,8 +244,13 @@ pub(crate) async fn run_bound(
             .as_i64()
             .unwrap_or(256 * 1024 * 1024),
     };
-    let prepared =
-        locked(&generation.store)?.prepare_submission(initial, &hash, &identity, limits)?;
+    let prepared = locked(&generation.store)?.prepare_budgeted_submission(
+        initial,
+        &hash,
+        &identity,
+        limits,
+        Some(budget),
+    )?;
     let mut receipt = prepared.receipt;
     if !prepared.fresh {
         super::admission::persisted(&receipt);
@@ -282,12 +283,20 @@ pub(crate) async fn run_bound(
             if cancel.is_cancelled() {
                 return Err(super::generation::cancelled());
             }
-            admitted = locked(&generation.store)?.admit_submission(&mut receipt, limits)?;
+            admitted = locked(&generation.store)?.admit_budgeted_submission(
+                &mut receipt,
+                limits,
+                Some(budget),
+            )?;
             if !admitted {
                 super::generation::wait(&cancel, 50).await?;
             }
         }
         if cancel.is_cancelled() {
+            // Admission succeeded but no provider submission has started.
+            receipt.value["status"] = json!("cancelled");
+            receipt.value["generation_outcome"] = json!("not_submitted");
+            locked(&generation.store)?.update(&mut receipt)?;
             return Err(super::generation::cancelled());
         }
         generation.logger.log(

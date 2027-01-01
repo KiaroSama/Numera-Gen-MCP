@@ -409,13 +409,10 @@ impl Generation {
             model_str,
             &req_serde,
         );
-        if let Some(budget_warning) = crate::router::usage::check_budget_opt(
-            &*locked(&self.store)?,
+        let budget = crate::jobs::BudgetAdmission {
             config,
-            est.estimated_usd,
-        )? {
-            warnings.push(json!(budget_warning));
-        }
+            estimated_usd: est.estimated_usd,
+        };
         let persisted_icon = c["iconUrl"]
             .as_str()
             .filter(|s| crate::config::managed::check_icon_url(s).is_ok());
@@ -439,8 +436,13 @@ impl Generation {
                 .as_i64()
                 .unwrap_or(256 * 1024 * 1024),
         };
-        let prepared =
-            locked(&self.store)?.prepare_submission(initial, &hash, &identity, limits)?;
+        let prepared = locked(&self.store)?.prepare_budgeted_submission(
+            initial,
+            &hash,
+            &identity,
+            limits,
+            Some(budget),
+        )?;
         let prepare_ms = preparing.elapsed().as_millis() as u64;
         let mut receipt = prepared.receipt;
         if !prepared.fresh {
@@ -476,6 +478,7 @@ impl Generation {
                 prepare_ms,
                 admission: prepared.admission,
                 limits,
+                budget,
             }),
         )
         .await;
