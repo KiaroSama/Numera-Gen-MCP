@@ -14788,8 +14788,8 @@
       ],
       "engine": "vidu-video",
       "disposition": "api",
-      "note": "Vidu reference-to-video selector.",
-      "docs": "https://platform.vidu.com/docs/introduction"
+      "note": "Vidu Q3 ordered public image reference-to-video; provider default synchronized audio.",
+      "docs": "https://platform.vidu.com/docs/api-reference/video-models/vidu-q3/reference-to-video"
     },
     {
       "provider": "minimax",

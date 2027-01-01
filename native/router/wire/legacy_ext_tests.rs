@@ -373,6 +373,86 @@ fn req_with_urls(mode: &str, prompt: &str, urls: &[&str]) -> Request {
 }
 
 #[test]
+fn vidu_q3_direct_uses_ordered_reference_video_contract() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let row = catalog.model("vidu", "viduq3").unwrap();
+    let direct =
+        ConfigValue::from_serde(&json!({"baseUrl":"https://api.vidu.com/ent/v2/"})).unwrap();
+    let relay =
+        ConfigValue::from_serde(&json!({"baseUrl":"https://relay.example.invalid/v1"})).unwrap();
+    let urls = ["https://example.invalid/first.png", "https://example.invalid/second.png"];
+    let refs = urls.map(|url| Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: url.into(),
+    });
+    let r = req_with_urls("image-to-video", "scene", &urls);
+    let build = |parameters: &Value| {
+        Input {
+            model: row,
+            request: &r,
+            refs: &refs,
+            parameters,
+            connection: &direct,
+        }
+        .prepare()
+    };
+    let op = build(&json!({"duration":"5s","resolution":"720p","aspect_ratio":"16:9"}))
+        .unwrap();
+    assert_eq!(op.path, "reference2video");
+    assert_eq!(op.data(), &json!({
+        "model":"viduq3","prompt":"scene","duration":5,"resolution":"720p",
+        "aspect_ratio":"16:9","images":urls
+    }));
+    for bad in [
+        json!({"duration":2}),
+        json!({"duration":17}),
+        json!({"resolution":"4K"}),
+        json!({"aspect_ratio":"2:1"}),
+        json!({"style":"anime"}),
+        json!({"seed":"bad"}),
+    ] {
+        assert!(build(&bad).is_err(), "{bad}");
+    }
+    for count in [0, 1, 7, 8] {
+        let urls = vec!["https://example.invalid/subject.png"; count];
+        let request = req_with_urls("image-to-video", "scene", &urls);
+        let refs = urls
+            .iter()
+            .map(|url| Reference {
+                kind: Kind::Image,
+                role: "image".into(),
+                url: (*url).into(),
+            })
+            .collect::<Vec<_>>();
+        let op = Input {
+            model: row,
+            request: &request,
+            refs: &refs,
+            parameters: &json!({}),
+            connection: &direct,
+        }
+        .prepare();
+        assert_eq!(op.is_ok(), (1..=7).contains(&count));
+    }
+    for (model_row, connection) in [
+        (row, &relay),
+        (catalog.model("vidu", "viduq3-turbo").unwrap(), &direct),
+    ] {
+        let op = Input {
+            model: model_row,
+            request: &r,
+            refs: &refs,
+            parameters: &json!({}),
+            connection,
+        }
+        .prepare()
+        .unwrap();
+        assert_eq!(op.path, "img2video");
+    }
+}
+
+#[test]
 fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     let conn = ConfigValue::from_serde(&json!({})).unwrap();
     let pub_ref = Reference {

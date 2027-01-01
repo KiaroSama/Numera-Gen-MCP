@@ -200,6 +200,53 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(op)
         }
         "vidu-video" => {
+            if input.model.provider == "vidu"
+                && input.model.id == "viduq3"
+                && input.connection["baseUrl"]
+                    .as_str()
+                    .is_some_and(|base| base.trim_end_matches('/') == "https://api.vidu.com/ent/v2")
+            {
+                if mode != "image-to-video" || !(1..=7).contains(&input.refs.len()) {
+                    return Err(invalid("Vidu Q3 requires one to seven image references."));
+                }
+                let params = p
+                    .as_object()
+                    .ok_or_else(|| invalid("Use model parameters."))?;
+                if params.keys().any(|key| {
+                    !matches!(key.as_str(), "duration" | "aspect_ratio" | "resolution" | "seed")
+                }) {
+                    return Err(invalid("Unsupported Vidu Q3 reference-to-video parameter."));
+                }
+                let mut body = json!({"model": input.model.id, "prompt": input.prompt()?});
+                copy_params(&mut body, p, &["aspect_ratio", "resolution", "seed"]);
+                if let Some(duration) = p.get("duration") {
+                    let seconds = duration
+                        .as_u64()
+                        .or_else(|| duration.as_str()?.strip_suffix('s')?.parse().ok())
+                        .filter(|n| (3..=16).contains(n))
+                        .ok_or_else(|| invalid("Vidu Q3 duration must be 3 to 16 seconds."))?;
+                    body["duration"] = json!(seconds);
+                }
+                if p.get("seed").is_some_and(|seed| seed.as_u64().is_none()) {
+                    return Err(invalid("Use a nonnegative integer seed."));
+                }
+                let mut images = Vec::new();
+                for (index, reference) in input.refs.iter().enumerate() {
+                    if reference.kind != Kind::Image
+                        || !matches!(
+                            reference.role.as_str(),
+                            "image" | "reference" | "base" | "first_frame"
+                        )
+                    {
+                        return Err(invalid(
+                            "Vidu Q3 uses image references, not start/end frame pairs.",
+                        ));
+                    }
+                    images.push(input.public(index)?);
+                }
+                body["images"] = json!(images);
+                return Ok(Operation::new("reference2video", body));
+            }
             let mut body = json!({"model": input.model.id, "prompt": input.prompt()?});
             copy_params(
                 &mut body,
