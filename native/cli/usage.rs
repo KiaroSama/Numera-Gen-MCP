@@ -95,11 +95,17 @@ pub async fn run(
 
     let config = config::load_config(&passthrough, env, root)?;
     if set_daily.is_some() || set_monthly.is_some() || set_enforce.is_some() {
+        if !config::managed::is_managed(&config, &runtime.root) {
+            return Err(NumeraError::new(
+                "permission_denied",
+                "Open the managed router to change its spending caps.",
+            ));
+        }
         let cur = &config.value["budget"];
         let daily = set_daily.unwrap_or_else(|| cur["dailyLimitUsd"].as_f64());
         let monthly = set_monthly.unwrap_or_else(|| cur["monthlyLimitUsd"].as_f64());
         let enforce = set_enforce.unwrap_or_else(|| cur["enforce"].as_bool().unwrap_or(false));
-        let saved = usage::save_budget(root, daily, monthly, enforce)?;
+        let saved = usage::save_budget(&runtime.root, daily, monthly, enforce)?;
         return serde_json::to_string_pretty(&saved).map_err(|_| NumeraError::runtime());
     }
 
