@@ -92,6 +92,32 @@ fn recover_published(receipt: &mut Receipt) -> Result<()> {
             .is_some_and(|id| published.iter().any(|saved| saved == id))
     })
 }
+fn report_missing_originals(receipt: &mut Receipt, journaled: &[u32]) -> Result<()> {
+    let count = crate::error::array(&receipt.value["media_items"]).len();
+    if count > 64 {
+        return Err(NumeraError::storage());
+    }
+    for index in 0..count as u32 {
+        if !journaled.contains(&index)
+            && !crate::error::array(&receipt.value["errors"])
+                .iter()
+                .any(|existing| existing["artifact_index"].as_u64() == Some(u64::from(index)))
+        {
+            error(
+                receipt,
+                NumeraError::new(
+                    "output_file_error",
+                    "The completed response described an original that was not retained; no new generation was submitted.",
+                )
+                .stage("storage"),
+                index,
+                None,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn finalize(
     generation: &Generation,
     mut receipt: Receipt,
@@ -267,6 +293,8 @@ pub async fn finalize(
             })?;
         }
     }
+    let journaled = locked(&generation.store)?.journaled_indexes(&id)?;
+    report_missing_originals(&mut receipt, &journaled)?;
     media_requirements::reconcile_count(&mut receipt)?;
     let pending = locked(&generation.store)?.has_pending(&id)?;
     let count = crate::error::array(&receipt.value["outputs"]).len();
@@ -349,6 +377,33 @@ mod tests {
         let previous = receipt.value.clone();
         recover_published(&mut receipt).unwrap();
         assert_eq!(receipt.value, previous);
+    }
+
+    #[test]
+    fn missing_original_errors_preserve_indexed_failures_and_are_idempotent() {
+        let mut receipt = Receipt::new(json!({
+            "errors":[],
+            "media_items":vec![json!({"kind":"audio","role":"audio"});4]
+        }));
+        error(
+            &mut receipt,
+            NumeraError::new("invalid_response", "Malformed sibling."),
+            1,
+            None,
+        )
+        .unwrap();
+        // Index 0 was committed before interruption; index 2 was retained.
+        report_missing_originals(&mut receipt, &[0, 2]).unwrap();
+        assert_eq!(crate::error::array(&receipt.value["errors"]).len(), 2);
+        assert_eq!(receipt.value["errors"][0]["artifact_index"], 1);
+        assert_eq!(receipt.value["errors"][0]["code"], "invalid_response");
+        assert_eq!(receipt.value["errors"][1]["artifact_index"], 3);
+        assert_eq!(receipt.value["errors"][1]["code"], "output_file_error");
+        let previous = receipt.value.clone();
+        report_missing_originals(&mut receipt, &[0, 2]).unwrap();
+        assert_eq!(receipt.value, previous);
+        receipt.value["media_items"] = json!(vec![Value::Null; 65]);
+        assert!(report_missing_originals(&mut receipt, &[]).is_err());
     }
 
     #[test]

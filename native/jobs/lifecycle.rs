@@ -23,6 +23,7 @@ impl Store {
                     receipt.value["status"] = json!("failed");
                     receipt.value["generation_outcome"] = json!("not_submitted");
                 } else if !retained
+                    && !receipt.completed_media_manifest_without_handle()
                     && receipt.value["outputs"]
                         .as_array()
                         .is_none_or(Vec::is_empty)

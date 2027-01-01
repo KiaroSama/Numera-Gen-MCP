@@ -208,6 +208,20 @@ fn sixty_four_media_originals_share_fences_capacity_and_stable_restart_publicati
 
 #[tokio::test]
 async fn cancelled_media_overflow_recovers_originals_locally_without_a_connection() {
+    recover_incomplete_media_manifest(11).await;
+}
+
+#[tokio::test]
+async fn interrupted_media_retention_reports_missing_declared_originals() {
+    recover_incomplete_media_manifest(10).await;
+}
+
+#[tokio::test]
+async fn completed_media_manifest_without_retained_bytes_is_not_left_finalizing() {
+    recover_incomplete_media_manifest(0).await;
+}
+
+async fn recover_incomplete_media_manifest(retained: u32) {
     use numera_gen_mcp::{
         config::Config,
         logging::Logger,
@@ -216,7 +230,10 @@ async fn cancelled_media_overflow_recovers_originals_locally_without_a_connectio
     };
     use std::{
         collections::HashMap,
-        sync::{Arc, Mutex},
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicI64, Ordering},
+        },
     };
     use tokio_util::sync::CancellationToken;
     let work = Workspace::new();
@@ -225,14 +242,19 @@ async fn cancelled_media_overflow_recovers_originals_locally_without_a_connectio
         "logging":{"directory":work.0.join("logs").to_str().unwrap()},
         "connections":{"original":{"adapter":"openai-images","baseUrl":"https://example.invalid/v1","auth":{"type":"none"}}}
     }).to_string(), &work.0.join("config.json"), &[], &HashMap::new()).unwrap();
-    let mut store = Store::open(&work.0.join("state")).unwrap();
+    let clock = Arc::new(AtomicI64::new(1000));
+    let lease_clock = clock.clone();
+    let mut store = Store::open_with_lease_clock(&work.0.join("state"), move || {
+        lease_clock.load(Ordering::SeqCst)
+    })
+    .unwrap();
     let (_, owner) = store.prepare(Receipt::new(json!({"request_id":"local-overflow","operation":"media",
         "connection":"original","status":"finalizing","outputs":[],"errors":[],"warnings":[],"deviations":[],
-        "generation_outcome":"not_submitted","media_items":vec![json!({"kind":"audio","role":"audio"});11]})),
+        "generation_outcome":"completed","media_items":vec![json!({"kind":"audio","role":"audio"});11]})),
         "original-effective-request", "original-account").unwrap();
     store.reserve("local-overflow", 1024, 2048).unwrap();
     let bytes = wav();
-    for index in 0..11 {
+    for index in 0..retained {
         store
             .retain("local-overflow", index, &bytes, Some(&owner))
             .unwrap();
@@ -244,7 +266,13 @@ async fn cancelled_media_overflow_recovers_originals_locally_without_a_connectio
         .map(|item| item.output_id.clone())
         .collect::<Vec<_>>();
     store.cancel("local-overflow").unwrap();
-    store.release("local-overflow", Some(&owner)).unwrap();
+    // A lost writer (rather than a graceful release) exercises lease expiry before
+    // recovery. In particular a manifest with no journal items is still observed completion.
+    if retained == 11 {
+        store.release("local-overflow", Some(&owner)).unwrap();
+    } else {
+        clock.store(1000 + Store::LEASE_MS, Ordering::SeqCst);
+    }
     config.value["connections"] = json!({});
     config
         .value
@@ -277,9 +305,31 @@ async fn cancelled_media_overflow_recovers_originals_locally_without_a_connectio
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(recovered.status(), "completed");
+    assert_eq!(
+        recovered.status(),
+        match retained {
+            11 => "completed",
+            0 => "failed",
+            _ => "partial",
+        }
+    );
+    assert_eq!(recovered.value["generation_outcome"], "completed");
+    assert_eq!(
+        recovered.value["storage_outcome"],
+        if retained == 11 {
+            "completed"
+        } else {
+            "partial_or_failed"
+        }
+    );
     let outputs = recovered.value["outputs"].as_array().unwrap();
-    assert_eq!(outputs.len(), 11);
+    assert_eq!(outputs.len(), retained as usize);
+    let errors = recovered.value["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), (11 - retained) as usize);
+    for (error, index) in errors.iter().zip(retained..11) {
+        assert_eq!(error["artifact_index"], index);
+        assert_eq!(error["code"], "output_file_error");
+    }
     for (index, output) in outputs.iter().enumerate() {
         assert_eq!(output["output_id"], ids[index].as_str());
         assert_eq!(
@@ -295,4 +345,13 @@ async fn cancelled_media_overflow_recovers_originals_locally_without_a_connectio
             .has_pending("local-overflow")
             .unwrap()
     );
+    let repeat = media_jobs::get(
+        &generation,
+        "local-overflow",
+        true,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(repeat.value, recovered.value);
 }
