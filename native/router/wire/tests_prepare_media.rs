@@ -683,3 +683,53 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn muse_video_direct_text_to_video_contract() {
+    use super::media::MUSE_VIDEO;
+    let catalog = crate::router::catalog::get().unwrap();
+    let row = catalog.model("higgsfield", MUSE_VIDEO).unwrap();
+    let conn = cjson!({});
+    let req_default = req("text-to-video", Some("A synthetic scene"), json!({}), vec![]);
+    let operation = prep(row, &req_default, &[], &conn).unwrap();
+    assert_eq!(operation.path, MUSE_VIDEO);
+    assert_eq!(operation.data(), &json!({"prompt":"A synthetic scene"}));
+    for duration in [4, 10, 30] {
+        for aspect in ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"] {
+            let params = json!({"duration":duration,"resolution":"720p","aspect_ratio":aspect});
+            let r = req("text-to-video", Some("Scene"), params.clone(), vec![]);
+            let op = prep(row, &r, &[], &conn).unwrap();
+            assert_eq!(op.path, MUSE_VIDEO);
+            assert_eq!(op.data()["duration"], params["duration"]);
+            assert_eq!(op.data()["resolution"], "720p");
+            assert_eq!(op.data()["aspect_ratio"], aspect);
+        }
+    }
+    for invalid in [
+        json!({"duration":3}),
+        json!({"duration":31}),
+        json!({"duration":"10s"}),
+        json!({"duration":10.5}),
+        json!({"resolution":"1080p"}),
+        json!({"aspect_ratio":"2:1"}),
+        json!({"camera_movement":"pan"}),
+        json!({"generate_audio":true}),
+    ] {
+        assert!(
+            prep(row, &req("text-to-video", Some("Scene"), invalid, vec![]), &[], &conn).is_err()
+        );
+    }
+    for invalid_prompt in [None, Some(""), Some(" ")] {
+        assert!(
+            prep(row, &req("text-to-video", invalid_prompt, json!({}), vec![]), &[], &conn).is_err()
+        );
+    }
+    let long = "a".repeat(32_001);
+    assert!(
+        prep(row, &req("text-to-video", Some(&long), json!({}), vec![]), &[], &conn).is_err()
+    );
+    let source = "https://example.invalid/source.png";
+    let refs = [ref_item(Kind::Image, "image", source)];
+    let r = req("text-to-video", Some("Scene"), json!({}), vec![input_ref(Kind::Image, "image", source)]);
+    assert!(prep(row, &r, &refs, &conn).is_err());
+}
