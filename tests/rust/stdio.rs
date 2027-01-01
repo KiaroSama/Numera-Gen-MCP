@@ -179,3 +179,48 @@ fn bridge_runs_without_launcher_from_foreign_cwd_and_closes_on_eof() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+fn bridge_rejects_malformed_local_gif_requests_before_output_lookup() {
+    let mut host = Host::start();
+    let _ = host.rpc(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"native-ci","version":"1"}}}));
+    writeln!(
+        host.child.stdin.as_mut().unwrap(),
+        "{}",
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+    )
+    .unwrap();
+    let reference = json!({"kind":"image","role":"frame","output_id":"123e4567-e89b-12d3-a456-426614174000"});
+    for (index, parameters) in [
+        json!({"fps":65542}),
+        json!({"fps":"6"}),
+        json!({"loop_count":65536}),
+        json!({"max_width":4294967328u64}),
+        json!({"columns":4294967298u64,"rows":2}),
+        json!({"columns":null,"rows":2}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let response = host.rpc(json!({"jsonrpc":"2.0","id":index+2,"method":"tools/call","params":{"name":"generate_media","arguments":{"mode":"image-to-gif","references":[reference.clone(),reference.clone()],"parameters":parameters}}}));
+        assert_eq!(response["result"]["isError"], true, "{parameters}");
+        assert_eq!(
+            response["result"]["structuredContent"]["error"]["code"],
+            "invalid_input",
+            "{parameters}"
+        );
+        assert!(
+            response["result"]["structuredContent"]["error"]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("GIF "),
+            "{parameters}"
+        );
+    }
+    let response = host.rpc(json!({"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"generate_media","arguments":{"mode":"image-to-gif","references":[{"kind":"image","output_id":"123e4567-e89b-12d3-a456-426614174000"}]}}}));
+    assert_eq!(response["result"]["isError"], true);
+    assert_eq!(
+        response["result"]["structuredContent"]["error"]["message"],
+        "Media request does not match its public schema."
+    );
+}
