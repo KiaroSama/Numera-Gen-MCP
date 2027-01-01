@@ -182,10 +182,12 @@ fn veo(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
             if r.kind != Kind::Image
                 || instance.get("image").is_some()
                 || obj["duration"] != 8
-                || input.model.id.contains("fast")
+                || (input.model.id.contains("fast")
+                    && !(input.model.provider == "vertex"
+                        && input.model.id == "veo-3.1-fast-generate-001"))
             {
                 return Err(invalid(
-                    "Use an eight-second standard Veo clip for subject references. Keep frame and reference modes separate.",
+                    "Use an eight-second clip on a Veo model supporting subject references. Keep frame and reference modes separate.",
                 ));
             }
             references.push(json!({"image":frame,"referenceType":"asset"}));
