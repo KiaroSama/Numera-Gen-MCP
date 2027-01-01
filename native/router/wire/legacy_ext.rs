@@ -117,6 +117,12 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 body["duration"] = duration_str(d);
             }
             if mode == "image-to-video" {
+                if input.refs.len() > 2 {
+                    return Err(invalid("Luma video accepts at most two image keyframes."));
+                }
+                if input.refs.len() == 2 && p["loop"] == true {
+                    return Err(invalid("Luma video cannot loop between two image keyframes."));
+                }
                 let first = input.public(0)?;
                 let mut keyframes = json!({"frame0": {"type": "image", "url": first}});
                 if input.refs.len() > 1 {
