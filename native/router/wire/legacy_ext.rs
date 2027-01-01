@@ -513,10 +513,20 @@ pub fn parse_sync(engine: &str, kind: Kind, obj: &Value) -> Result<Vec<super::Ar
             }
         }
         "eleven-voice-design" => {
-            let b64 = obj["previews"][0]["audio_base_64"]
-                .as_str()
+            let previews = obj["previews"]
+                .as_array()
+                .filter(|rows| (1..=3).contains(&rows.len()))
                 .ok_or_else(unexpected)?;
-            Ok(vec![encoded(Kind::Audio, b64)?])
+            previews
+                .iter()
+                .map(|preview| {
+                    let b64 = preview["audio_base_64"]
+                        .as_str()
+                        .filter(|audio| !audio.starts_with("data:"))
+                        .ok_or_else(unexpected)?;
+                    encoded(Kind::Audio, b64)
+                })
+                .collect()
         }
         "openrouter-audio" => {
             let b64 = obj["choices"][0]["message"]["audio"]["data"]
