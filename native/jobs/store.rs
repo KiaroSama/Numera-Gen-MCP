@@ -424,13 +424,14 @@ impl Store {
             .or_else(|| v["cost_source"].as_str())
             .unwrap_or("")
             .to_owned();
-        if cost.is_none() && !model.is_empty() {
+        let priced_model = crate::router::usage::receipt_priced_model(&v, &model);
+        if cost.is_none() && !priced_model.is_empty() {
             let est = crate::router::usage::estimate_cost(
                 crate::router::usage::lookup_catalog_model_for(
                     v["provider"].as_str().unwrap_or(""),
-                    &model,
+                    priced_model,
                 ),
-                &model,
+                priced_model,
                 &serde_json::json!({}),
             );
             if let Some(usd) = est.estimated_usd {
@@ -645,15 +646,17 @@ impl Store {
                     {
                         out["cost_source"] = json!(src);
                     }
-                    if out.get("cost_usd").is_none()
-                        && let Some(m) = out["model"].as_str()
-                    {
+                    let priced_model = crate::router::usage::receipt_priced_model(
+                        &r,
+                        out["model"].as_str().unwrap_or(""),
+                    );
+                    if out.get("cost_usd").is_none() && !priced_model.is_empty() {
                         let est = crate::router::usage::estimate_cost(
                             crate::router::usage::lookup_catalog_model_for(
                                 out["provider"].as_str().unwrap_or(""),
-                                m,
+                                priced_model,
                             ),
-                            m,
+                            priced_model,
                             &serde_json::json!({}),
                         );
                         if let Some(usd) = est.estimated_usd {

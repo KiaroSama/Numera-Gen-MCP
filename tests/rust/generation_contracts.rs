@@ -649,3 +649,84 @@ async fn edit_routes_to_the_edit_model_while_generate_keeps_the_named_model() {
     action.await;
     server.close().await;
 }
+
+#[tokio::test]
+async fn image_edit_budget_and_receipt_use_the_resolved_model_price() {
+    let workspace = Workspace::new();
+    let bytes = image_fixture::original();
+    let encoded = STANDARD.encode(&bytes);
+    let call = std::sync::atomic::AtomicUsize::new(0);
+    let server = Server::new(move |_| {
+        let mut value = json!({"data":[{"b64_json":encoded}]});
+        if call.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0 {
+            value["usage"] = json!({"cost":0.02});
+        }
+        Reply {
+            status: 200,
+            value,
+            bytes: None,
+        }
+    })
+    .await;
+    let action = async {
+        let mut raw = edit_config(&workspace, &server.origin);
+        let connection = &mut raw["connections"]["test"];
+        connection["provider"] = json!("recraft");
+        connection["defaultModel"] = json!("recraftv3");
+        connection["allowedModels"] = json!(["recraftv3", "recraftv4", "opaque/edit"]);
+        connection["modelOverrides"] = json!({
+            "recraftv3": {"defaults":{}, "capabilities":{}, "editModel":"recraftv4"}
+        });
+        raw["budget"] = json!({"dailyLimitUsd":0.05,"enforce":true});
+        let signal = CancellationToken::new();
+        let edit = json!({
+            "prompt":"Synthetic edit fixture",
+            "request_id":"priced-edit",
+            "reference_images":[data_source(&bytes)]
+        });
+        let generation = make_generation(&workspace, &raw);
+        // Existing catalog prices are $0.04 for v3 and $0.06 for v4.
+        assert_eq!(
+            error(generation.run(edit.clone(), "edit", &signal).await),
+            "budget_exceeded"
+        );
+        assert!(server.requests.lock().unwrap().is_empty());
+        drop(generation);
+        raw["connections"]["test"]["modelOverrides"]["recraftv3"]["editModel"] =
+            json!("opaque/edit");
+        let generation = make_generation(&workspace, &raw);
+        assert_eq!(
+            error(generation.run(edit.clone(), "edit", &signal).await),
+            "budget_exceeded"
+        );
+        assert!(server.requests.lock().unwrap().is_empty());
+        drop(generation);
+        raw["connections"]["test"]["modelOverrides"]["recraftv3"]["editModel"] =
+            json!("recraftv4");
+        raw["budget"]["dailyLimitUsd"] = json!(0.2);
+        let generation = make_generation(&workspace, &raw);
+        let receipt = generation.run(edit.clone(), "edit", &signal).await.unwrap();
+        saved(&receipt, &bytes);
+        assert_eq!(receipt.value["requested_model"], "recraftv3");
+        assert_eq!(receipt.value["wire_model"], "recraftv4");
+        assert_eq!(receipt.value["cost_usd"].as_f64(), Some(0.06));
+        assert_eq!(receipt.value["cost_source"], "unit_estimate");
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+        let summary = numera_gen_mcp::router::usage::summarize_usage(
+            &generation.store.lock().unwrap(),
+            &generation.config.value,
+        )
+        .unwrap();
+        assert_eq!(summary.daily_cost_usd, 0.06);
+        let mut reported_edit = edit;
+        reported_edit["request_id"] = json!("provider-reported-edit");
+        let reported = generation.run(reported_edit, "edit", &signal).await.unwrap();
+        saved(&reported, &bytes);
+        assert_eq!(reported.value["cost_usd"].as_f64(), Some(0.02));
+        assert_eq!(reported.value["cost_source"], "provider_reported");
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
+    };
+    let result = tokio::time::timeout(Duration::from_secs(8), action).await;
+    server.close().await;
+    result.unwrap();
+}

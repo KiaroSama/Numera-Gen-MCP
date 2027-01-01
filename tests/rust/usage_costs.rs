@@ -168,6 +168,54 @@ fn cost_estimation_actual_resolution_and_provider_inference() {
 }
 
 #[test]
+fn wire_model_is_authoritative_for_receipt_estimates_without_rewriting_history() {
+    let dir = TempDir::new("wire-model-pricing");
+    let mut store = Store::open(&dir.path.join("state")).unwrap();
+    let today = numera_gen_mcp::time_utc::rfc3339_millis();
+    for (id, wire, stored, expected) in [
+        ("override", Some("recraftv4"), None, Some(0.06)),
+        ("unknown-override", Some("opaque/edit"), None, None),
+        ("legacy", None, None, Some(0.04)),
+        ("reported", Some("recraftv4"), Some(0.02), Some(0.02)),
+    ] {
+        let mut value = cjson!({
+            "request_id": id, "connection": "test", "provider": "recraft",
+            "adapter": "openai-images", "requested_model": "recraftv3",
+            "status": "completed", "outputs": [{"output_id": id}],
+            "created_at": today, "updated_at": today
+        });
+        if let Some(wire) = wire {
+            value["wire_model"] = cjson!(wire);
+        }
+        if let Some(stored) = stored {
+            value["cost_usd"] = cjson!(stored);
+            value["cost_source"] = cjson!("provider_reported");
+        }
+        store.prepare(Receipt::new(value), id, "account").unwrap();
+        let (model, _, cost, _) = store.receipt_meta_for_request(id).unwrap();
+        assert_eq!(model, "recraftv3");
+        assert_eq!(cost, expected, "{id}");
+        store
+            .add_output(&cjson!({"output_id":id,"request_id":id}))
+            .unwrap();
+    }
+    let summary = summarize_usage(&store, &cjson!({})).unwrap();
+    assert_eq!(summary.total_cost_usd, 0.12);
+    assert_eq!(summary.costed_requests, 3);
+    let rows = store.list_outputs_enriched(0, 10).unwrap();
+    for (id, expected) in [
+        ("override", Some(0.06)),
+        ("unknown-override", None),
+        ("legacy", Some(0.04)),
+        ("reported", Some(0.02)),
+    ] {
+        let row = rows.iter().find(|row| row["output_id"] == id).unwrap();
+        assert_eq!(row["model"], "recraftv3");
+        assert_eq!(row["cost_usd"].as_f64(), expected, "{id}");
+    }
+}
+
+#[test]
 fn budget_caps_summary_and_save_budget_roundtrip() {
     let dir = TempDir::new("budget");
     let cfg_dir = dir.path.join("config");

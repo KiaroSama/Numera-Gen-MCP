@@ -302,10 +302,11 @@ pub async fn finalize(
     }
     let count = crate::error::array(&receipt.value["outputs"]).len();
     if count > 0 || receipt.value.get("usage").is_some() {
-        let model_id = receipt.value["requested_model"]
+        let requested = receipt.value["requested_model"]
             .as_str()
             .or_else(|| receipt.value["upstream_model"].as_str())
             .unwrap_or("");
+        let model_id = crate::router::usage::receipt_priced_model(&receipt.value, requested);
         let usage_serde = receipt.value.get("usage").and_then(|u| u.to_serde().ok());
         let req_serde = request.to_serde().unwrap_or(serde_json::json!({}));
         let model_ref = crate::router::usage::lookup_catalog_model_for(

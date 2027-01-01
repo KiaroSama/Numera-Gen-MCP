@@ -381,7 +381,7 @@ impl Generation {
                 .into_iter()
                 .map(|value| Value::String(value.into())),
         );
-        let model_str = model.checked_str().unwrap_or("");
+        let model_str = wire_model.checked_str().unwrap_or("");
         let persisted_brand = crate::router::brand::resolve_serving_provider(
             c["provider"].as_str().unwrap_or(""),
             c["adapter"].as_str().unwrap_or(""),
@@ -422,7 +422,10 @@ impl Generation {
         let initial_json = json!({"request_id":id,"connection":name,"provider":persisted_brand,"adapter":c["adapter"],"operation":operation,"status":"prepared","requested_model":model,
             "icon_url":persisted_icon,"upstream_model":null,"outputs":[],"warnings":warnings,"deviations":[],"errors":[],"generation_outcome":"not_submitted","storage_outcome":"not_started",
             "another_submission_may_charge":true,"output_requirements":required,"created_at":now,"updated_at":now});
-        let initial = Receipt::new(initial_json);
+        let mut initial = Receipt::new(initial_json);
+        if wire_model != model {
+            initial.value["wire_model"] = json!(wire_model);
+        }
         let preparing = std::time::Instant::now();
         let limits = crate::jobs::SubmissionLimits {
             queued: config["maxQueuedRequests"].as_u64().unwrap_or(16) as usize,
