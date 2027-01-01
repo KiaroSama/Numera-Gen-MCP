@@ -487,6 +487,21 @@ pub fn validate_request_args(
     Ok((is_video, alias))
 }
 
+/// Omni's end-frame mode is capped at 10 seconds; longer clips use only the start frame.
+pub(crate) fn validate_end_frame_duration(
+    alias: &str,
+    duration: Option<u64>,
+    has_end_frame: bool,
+) -> Result<()> {
+    if alias == "omni-1.2-flash" && has_end_frame && duration.is_some_and(|d| d > 10) {
+        return Err(NumeraError::new(
+            "invalid_input",
+            "Google Flow Omni 1.2 accepts at most 10 seconds with an end frame.",
+        ));
+    }
+    Ok(())
+}
+
 /// Build safe, shell-free argv for executing a Google Flow model (including `i2i`/`i2v` refs).
 #[allow(clippy::too_many_arguments)]
 pub fn build_media_args_with_refs(
@@ -516,6 +531,7 @@ pub fn build_media_args_with_refs(
                 "Google Flow image-to-video accepts at most 2 frames (initial and optional end frame).",
             ));
         }
+        validate_end_frame_duration(alias, duration, is_i2v && refs.len() == 2)?;
         let mut v = vec![
             "video".to_owned(),
             if is_i2v { "i2v" } else { "t2v" }.to_owned(),

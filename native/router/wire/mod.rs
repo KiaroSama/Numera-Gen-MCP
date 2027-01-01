@@ -548,7 +548,7 @@ impl Input<'_> {
                 body["resolution"] = res.clone();
             }
             // Validate gflow alias, aspect ratio, and reference roles offline before spawning any child process.
-            let _ = crate::services::gflow::validate_request_args(
+            let (_, alias) = crate::services::gflow::validate_request_args(
                 &self.model.id,
                 &self.request.mode,
                 prompt,
@@ -583,6 +583,11 @@ impl Input<'_> {
                         "Google Flow image-to-video accepts at most 2 frames (initial and optional end frame).",
                     ));
                 }
+                crate::services::gflow::validate_end_frame_duration(
+                    alias,
+                    self.parameters["duration"].as_u64(),
+                    !last.is_empty(),
+                )?;
                 first.extend(last);
                 first
             } else {

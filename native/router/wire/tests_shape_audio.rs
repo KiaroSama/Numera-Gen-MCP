@@ -338,6 +338,45 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
     assert!(vmop.path.ends_with(":predict"));
     assert_eq!(vmop.data["instances"][0]["negative_prompt"], "noise");
 
+    let omni = model(
+        "flow",
+        "omni-1.2-flash",
+        "gflow",
+        &["text-to-video", "image-to-video"],
+        json!({}),
+    );
+    let start = ref_item(Kind::Image, "first_frame", "data:image/png;base64,AA==");
+    let end = ref_item(Kind::Image, "last_frame", "data:image/png;base64,BB==");
+    for seconds in [10, 11, 15] {
+        let result = call(
+            &omni,
+            "image-to-video",
+            Some("pan"),
+            json!({"duration": seconds}),
+            &[end.clone(), start.clone()],
+            &conn,
+        );
+        if seconds == 10 {
+            let op = result.unwrap();
+            assert_eq!(op.data()["references"], json!([start.url, end.url]));
+        } else {
+            let error = result.err().expect("end frame over 10 seconds must fail");
+            assert_eq!(error.code, "invalid_input");
+            assert!(error.message.contains("10 seconds"));
+        }
+        assert!(
+            call(
+                &omni,
+                "image-to-video",
+                Some("pan"),
+                json!({"duration": seconds}),
+                std::slice::from_ref(&start),
+                &conn,
+            )
+            .is_ok()
+        );
+    }
+
     let oa = model(
         "openai",
         "gpt-audio-1.5",

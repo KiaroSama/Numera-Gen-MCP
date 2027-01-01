@@ -261,6 +261,31 @@ fn unix_fake_gflow_and_uv_cover_runtime_branches() {
 }
 
 #[test]
+fn omni_end_frame_duration_respects_upstream_limit() {
+    let refs = ["start.png", "end.png"].map(std::path::PathBuf::from);
+    let build = |duration, refs: &[std::path::PathBuf]| {
+        build_media_args_with_refs(
+            "omni-1.2-flash",
+            "image-to-video",
+            "pan",
+            Path::new("out.mp4"),
+            None,
+            duration,
+            None,
+            refs,
+        )
+    };
+    assert!(build(Some(10), &refs).is_ok());
+    assert!(build(None, &refs).is_ok());
+    for seconds in [11, 12, 15] {
+        let error = build(Some(seconds), &refs).unwrap_err();
+        assert_eq!(error.code, "invalid_input");
+        assert!(error.message.contains("10 seconds"));
+        assert!(build(Some(seconds), &refs[..1]).is_ok());
+    }
+}
+
+#[test]
 fn build_media_args_and_missing_run_media_cover_branches() {
     let out = Path::new("out");
     let i1 = build_media_args("nano-banana-2", "text-to-image", "cat", out, Some("16:9")).unwrap();
