@@ -161,7 +161,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         "openai-speech" | "relay-speech" | "openai-audio" | "gemini-speech" | "together-speech"
         | "qwen-speech" | "eleven-sfx" | "eleven-music" | "venice-speech" | "surplus-speech"
         | "grok-speech" | "deep-speech" | "eleven" | "stable-audio" | "venice-music"
-        | "surplus-music" => mode == "text-to-audio",
+        | "surplus-music" | "vidu-audio" => mode == "text-to-audio",
         "meshy" | "tripo" => is_3d,
         "gflow" => is_img || matches!(mode, "text-to-video" | "image-to-video"),
         "comfy" | "cookie" => true,

@@ -443,6 +443,7 @@ pub(super) fn parse(
         eng if super::contracts_ext::handles(eng) => {
             super::contracts_ext::parse_sync_or_pending(row, kind, &obj)
         }
+        "vidu-audio" => super::vidu_audio::parse_submit(&obj),
         "deep-video" => single(Kind::Video, &obj["video_url"]),
         _ => Ok(Outcome::Pending(job(row, base, &obj)?)),
     }

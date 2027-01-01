@@ -165,7 +165,7 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
                 .await;
         }
         "topaz-image" => format!("status/{id}"),
-        "vidu-video" => format!("tasks/{id}/creations"),
+        "vidu-video" | "vidu-audio" => format!("tasks/{id}/creations"),
         "pika-video" => format!("media/jobs/{id}"),
         "qwen-image" | "qwen-video" => format!("tasks/{id}"),
         "replicate" => format!("predictions/{id}"),
@@ -405,6 +405,9 @@ pub async fn poll(
         return Ok(Outcome::Complete(vec![file]));
     }
     let data = json_body(&response)?;
+    if row.engine == "vidu-audio" {
+        return super::vidu_audio::parse_poll(id, &data);
+    }
     if let Some(outcome) = super::contracts_ext::parse_poll(row, &data)? {
         return Ok(outcome);
     }
