@@ -30,7 +30,9 @@ system browser window.
 ## Security controls
 
 - Loopback listener (`127.0.0.1`) with strict `Host` and `Origin` checks.
-- Random per-session cookie plus a CSRF token on every state-changing `POST`.
+- Random per-session cookie plus a CSRF token on every state-changing `POST` and `DELETE`.
+  Job detail `GET` is read-only; use the protected `POST api/jobs/{id}/refresh` to check a provider.
+  Writes reject conflicting security headers and require the exact requested loopback origin.
 - Content Security Policy (`script-src 'self'; connect-src 'self'; img-src 'self' https: data: blob:; media-src 'self' blob:`)
   with `form-action 'self'`. The frontend is a static-exported Next.js 16 + React 19 + TypeScript
   app (`native/studio/web/`), linted with Oxlint (`@cloudflare/oxlint-config`) and formatted with
