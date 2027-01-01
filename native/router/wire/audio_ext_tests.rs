@@ -184,10 +184,11 @@ fn prepare_audio_covers_gemini_openai_together_eleven_and_qwen_branches() {
     assert!(run(&t_other, json!({}), &[]).is_err());
 
     // ElevenLabs sfx & music.
-    let sfx = mk_model("elevenlabs", "sfx-v1", "eleven-sfx");
+    let sfx = mk_model("elevenlabs", "eleven_text_to_sound_v3", "eleven-sfx");
+    let sfx_op = run(&sfx, json!({"duration": 4}), &[]).unwrap();
     assert_eq!(
-        run(&sfx, json!({"duration": 4}), &[]).unwrap().data()["duration_seconds"],
-        4
+        sfx_op.data(),
+        &json!({"text": "Hello world", "model_id": "eleven_text_to_sound_v3", "duration_seconds": 4})
     );
     let mus = mk_model("elevenlabs", "music-v1", "eleven-music");
     assert_eq!(
