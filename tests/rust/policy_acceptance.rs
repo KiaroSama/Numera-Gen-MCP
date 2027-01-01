@@ -84,6 +84,30 @@ fn all_six_source_reserved_option_names_reject_at_the_nested_boundary() {
 }
 
 #[test]
+fn provider_options_cannot_bypass_the_native_output_count_contract() {
+    for key in [
+        "count",
+        "n",
+        "num_images",
+        "number_of_images",
+        "variants",
+        "batchSize",
+        "n_samples",
+        "num_outputs",
+    ] {
+        let profile = connection("openai-images", json!({"providerOptionKeys": [key]}));
+        let mut options = json!({});
+        options[key] = json!(4);
+        let result = effective_request(
+            &profile,
+            &input(json!({"count": 1, "provider_options": options})),
+            &"model".into(),
+        );
+        assert_eq!(result.unwrap_err().code, "unsupported_parameter", "{key}");
+    }
+}
+
+#[test]
 fn exact_scalar_allowlist_array_object_and_depth_limits_preserve_the_source_options_contract() {
     let value = json!({"strength": 0.5, "choices": [1, "two", null], "nested": {"enabled": false}});
     assert_eq!(

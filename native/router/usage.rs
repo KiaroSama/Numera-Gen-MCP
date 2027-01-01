@@ -100,6 +100,9 @@ pub struct ProviderBalance {
 fn round6(v: f64) -> f64 {
     if !v.is_finite() || v < 0.0 {
         0.0
+    } else if v >= f64::MAX / 1_000_000.0 {
+        // Large finite amounts already have less than six decimal places of precision.
+        v
     } else {
         (v * 1_000_000.0).round() / 1_000_000.0
     }
@@ -121,41 +124,62 @@ pub fn infer_provider(conn_provider: &str, adapter: &str, _model_id: &str) -> St
     crate::router::brand::resolve_serving_provider(conn_provider, adapter, "", "")
 }
 
+pub(crate) const OUTPUT_COUNT_FIELDS: &[&str] = &[
+    "count", "n", "num_images", "number_of_images", "variants", "batchSize", "n_samples",
+    "num_outputs",
+];
+
+/// Quantity aliases must agree; never treat an explicitly invalid value as one output.
+fn estimate_count(params: &Value) -> Option<u64> {
+    let mut count = None;
+    for field in OUTPUT_COUNT_FIELDS {
+        if let Some(value) = params.get(*field) {
+            let quantity = value.as_u64().filter(|v| *v > 0)?;
+            if count.is_some_and(|v| v != quantity) {
+                return None;
+            }
+            count = Some(quantity);
+        }
+    }
+    Some(count.unwrap_or(1))
+}
+
+fn unknown_estimate(detail: &str) -> CostEstimate {
+    CostEstimate {
+        estimated_usd: None,
+        source: "unknown".to_owned(),
+        breakdown: detail.to_owned(),
+    }
+}
+
 pub fn estimate_cost(model: Option<&Model>, model_id: &str, params: &Value) -> CostEstimate {
-    let count = params["n"]
-        .as_u64()
-        .or_else(|| params["num_images"].as_u64())
-        .or_else(|| params["number_of_images"].as_u64())
-        .or_else(|| params["variants"].as_u64())
-        .or_else(|| params["batchSize"].as_u64())
-        .or_else(|| params["n_samples"].as_u64())
-        .or_else(|| params["num_outputs"].as_u64())
-        .unwrap_or(1)
-        .max(1) as f64;
+    let Some(count) = estimate_count(params) else {
+        return unknown_estimate("Output quantity is invalid or ambiguous.");
+    };
     if let Some(unit) = model
         .filter(|m| m.id == model_id)
         .and_then(|m| m.limits["unit_usd"].as_f64())
         && unit.is_finite()
         && unit >= 0.0
     {
+        let total = unit * count as f64;
+        if !total.is_finite() {
+            return unknown_estimate("Output quantity exceeds the representable cost estimate.");
+        }
         return CostEstimate {
-            estimated_usd: Some(round6(unit * count)),
+            estimated_usd: Some(round6(total)),
             source: "catalog_unit_usd".to_owned(),
-            breakdown: format!("${unit:.4} × {count:.0} output(s)"),
+            breakdown: format!("${unit:.4} × {count} output(s)"),
         };
     }
-    CostEstimate {
-        estimated_usd: None,
-        source: "unknown".to_owned(),
-        breakdown: "No rate card published for this model yet.".to_owned(),
-    }
+    unknown_estimate("No rate card published for this model yet.")
 }
 
 pub fn resolve_actual_cost(
     usage: Option<&Value>,
     model: Option<&Model>,
     model_id: &str,
-    params: &Value,
+    _params: &Value,
     outputs_count: usize,
 ) -> CostRecord {
     let input_tokens = usage.and_then(|u| {
@@ -205,13 +229,7 @@ pub fn resolve_actual_cost(
         }
     }
     // Only completed outputs can support an output-count estimate.
-    let mut scaled_params = params.clone();
-    scaled_params["n"] = json!(outputs_count);
-    let est = if outputs_count == 0 {
-        estimate_cost(None, model_id, &scaled_params)
-    } else {
-        estimate_cost(model, model_id, &scaled_params)
-    };
+    let est = estimate_cost(model, model_id, &json!({"count": outputs_count}));
     CostRecord {
         cost_usd: est.estimated_usd,
         source: if est.estimated_usd.is_some() {
