@@ -99,3 +99,47 @@ test("saved silent audio decodes a real seekable waveform and a self-contained G
   await expect(wireframe).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Invalid GLB/)).toHaveCount(0);
 });
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test("a delayed jobs refresh cannot overwrite a newer status filter", async ({ page }) => {
+  await page.goto("/desk/jobsrace1/jobs");
+  await expect(page.getByText("fixture-image", { exact: true })).toBeVisible();
+
+  const refreshGate = deferred();
+  const refreshStarted = deferred();
+  await page.route("**/api/jobs", async (route) => {
+    refreshStarted.resolve();
+    await refreshGate.promise;
+    await route.fulfill({
+      json: { jobs: [{ request_id: "obsolete-refresh", status: "running", model: "Old list" }] },
+    });
+  });
+  await page.route("**/api/jobs?status=failed", (route) =>
+    route.fulfill({
+      json: { jobs: [{ request_id: "filtered-failure", status: "failed", model: "New list" }] },
+    }),
+  );
+
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await refreshStarted.promise;
+  await page.getByRole("button", { name: "failed", exact: true }).click();
+  await expect(page.getByText("filtered-failure", { exact: true })).toBeVisible();
+  const stale = page.waitForResponse((response) => response.url().endsWith("/api/jobs"));
+  refreshGate.resolve();
+  await stale;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+  await expect(page.getByText("filtered-failure", { exact: true })).toBeVisible();
+  await expect(page.getByText("obsolete-refresh", { exact: true })).toHaveCount(0);
+});

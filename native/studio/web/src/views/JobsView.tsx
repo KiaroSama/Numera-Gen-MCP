@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { JobPreview } from "@/components/JobPreview";
 import { modalityFromMode } from "@/lib/preview-contract";
@@ -15,35 +15,30 @@ export function JobsView() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<JsonObject | null>(null);
 
-  const load = async () => {
+  const listVersion = useRef(0);
+  const load = useCallback(() => {
+    const version = ++listVersion.current;
     const qs = statusFilter === "all" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-    try {
-      const res = await apiGet<{ jobs: Array<JobItem> }>(`api/jobs${qs}`);
-      setJobs(res.jobs);
-      setError(null);
-    } catch {
-      setError("Could not load local jobs. Try refreshing the list.");
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    const qs = statusFilter === "all" ? "" : `?status=${encodeURIComponent(statusFilter)}`;
-    apiGet<{ jobs: Array<JobItem> }>(`api/jobs${qs}`)
+    return apiGet<{ jobs: Array<JobItem> }>(`api/jobs${qs}`)
       .then((res) => {
-        if (active) {
+        if (version === listVersion.current) {
           setJobs(res.jobs);
+          setError(null);
         }
       })
       .catch(() => {
-        if (active) {
+        if (version === listVersion.current) {
           setError("Could not load local jobs. Try refreshing the list.");
         }
       });
-    return () => {
-      active = false;
-    };
   }, [statusFilter]);
+
+  useEffect(() => {
+    void load();
+    return () => {
+      listVersion.current += 1;
+    };
+  }, [load]);
 
   const inspect = async (id: string, refresh = false) => {
     const path = refresh
@@ -73,7 +68,12 @@ export function JobsView() {
               <button
                 key={st}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => {
+                  if (st !== statusFilter) {
+                    listVersion.current += 1;
+                    setStatusFilter(st);
+                  }
+                }}
                 className={`btn !px-3 !py-1.5 !text-xs ${statusFilter === st ? "btn-primary" : ""}`}
               >
                 {st.replace("_", " ")}
