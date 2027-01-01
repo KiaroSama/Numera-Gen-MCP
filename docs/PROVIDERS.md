@@ -2,7 +2,7 @@
 
 Numera Gen `3.1.0` ships **45 provider profiles** and **1,671 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `31` offline/retired,
+per-route breakdown (`1,604` API, `22` discovery-only `needs_contract`, `33` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
 34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
 are discovery-only profiles. A model with the same name on another provider has its own
@@ -116,6 +116,9 @@ audio-to-audio input requires local PCM16 mono 24 kHz WAV, with no hidden resamp
 The retired Realtime preview model IDs remain visible as offline entries. Direct `gpt-realtime` and
 `gpt-realtime-mini` shut down on 2027-01-20 according to the
 [OpenAI deprecation schedule](https://developers.openai.com/api/docs/deprecations).
+Separately, the direct Chat Completions audio previews `gpt-4o-audio-preview` and
+`gpt-4o-mini-audio-preview` shut down on 2026-05-07. `gpt-audio` and `gpt-audio-mini`
+shut down on 2027-01-20; select `gpt-audio-1.5` explicitly, not the Realtime Speech successor.
 Date-based availability is evaluated at submission and catalog lookup; packaged route counts
 describe the static contract snapshot, not a guarantee that a model is still available.
 No automatic model substitution or live provider verification is implied.

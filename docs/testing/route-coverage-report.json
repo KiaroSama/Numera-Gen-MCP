@@ -4,9 +4,9 @@
   "provider_count": 45,
   "route_count": 1671,
   "summary": {
-    "api": 1606,
+    "api": 1604,
     "needs_contract": 22,
-    "offline": 31,
+    "offline": 33,
     "website": 1,
     "local_workflow": 2,
     "cookie": 3,
@@ -245,9 +245,9 @@
     },
     "openai": {
       "total": 25,
-      "api": 21,
+      "api": 19,
       "needs_contract": 0,
-      "offline": 4,
+      "offline": 6,
       "cookie": 0,
       "gflow": 0,
       "website": 0,
@@ -15492,8 +15492,8 @@
       ],
       "engine": "openai-audio",
       "disposition": "api",
-      "note": "OpenAI Chat Completions audio model.",
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+      "note": "OpenAI Chat Completions audio model; sunset 2027-01-20. Select gpt-audio-1.5 explicitly.",
+      "docs": "https://developers.openai.com/api/docs/deprecations"
     },
     {
       "provider": "openai",
@@ -15503,8 +15503,8 @@
       ],
       "engine": "openai-audio",
       "disposition": "api",
-      "note": "Fast, low-cost OpenAI Chat Completions audio model.",
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+      "note": "OpenAI Chat Completions audio model; sunset 2027-01-20. Select gpt-audio-1.5 explicitly.",
+      "docs": "https://developers.openai.com/api/docs/deprecations"
     },
     {
       "provider": "openai",
@@ -15512,10 +15512,10 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "openai-audio",
-      "disposition": "api",
-      "note": "OpenAI GPT-4o audio preview via Chat Completions.",
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+      "engine": "offline",
+      "disposition": "offline",
+      "note": "OpenAI shut down this Chat Completions audio preview on 2026-05-07; select gpt-audio-1.5 explicitly.",
+      "docs": "https://developers.openai.com/api/docs/deprecations"
     },
     {
       "provider": "openai",
@@ -15523,10 +15523,10 @@
       "modes": [
         "text-to-audio"
       ],
-      "engine": "openai-audio",
-      "disposition": "api",
-      "note": "OpenAI GPT-4o mini audio preview via Chat Completions.",
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+      "engine": "offline",
+      "disposition": "offline",
+      "note": "OpenAI shut down this Chat Completions audio preview on 2026-05-07; select gpt-audio-1.5 explicitly.",
+      "docs": "https://developers.openai.com/api/docs/deprecations"
     },
     {
       "provider": "openai",

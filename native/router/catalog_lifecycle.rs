@@ -12,6 +12,7 @@ impl Model {
                 (self.engine.as_str(), self.id.as_str(), self.limits["sunset"].as_str()),
                 ("openai-speech", "tts-1" | "tts-1-hd" | "gpt-4o-mini-tts", Some("2027-01-06"))
                     | ("openai-realtime", "gpt-realtime" | "gpt-realtime-mini", Some("2027-01-20"))
+                    | ("openai-audio", "gpt-audio" | "gpt-audio-mini", Some("2027-01-20"))
             )
             && self.limits["sunset"].as_str().is_some_and(|date| today >= date)
     }
@@ -32,7 +33,7 @@ impl Model {
         if self.retired_on(today) {
             return Err(NumeraError::new(
                 "manual_step",
-                "This direct OpenAI speech or Realtime route has reached its sunset date. Select an active model explicitly; no automatic substitution is made.",
+                "This direct OpenAI audio route has reached its sunset date. Select an active model explicitly; no automatic substitution is made.",
             ));
         }
         Ok(())
@@ -86,4 +87,35 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn direct_chat_audio_lifecycle_is_distinct_from_speech() -> Result<()> {
+        let cat = get()?;
+        for id in ["gpt-4o-audio-preview", "gpt-4o-mini-audio-preview"] {
+            let model = cat.model("openai", id)?;
+            assert_eq!(model.availability_on("2027-01-01"), "unavailable");
+            assert!(model.require("text-to-audio").is_err());
+            assert!(model.note.as_deref().unwrap().contains("gpt-audio-1.5"));
+        }
+        for id in ["gpt-audio", "gpt-audio-mini"] {
+            let model = cat.model("openai", id)?;
+            assert_eq!(model.availability_on("2027-01-19"), "api");
+            assert!(model.require_lifecycle_on("2027-01-19").is_ok());
+            assert_eq!(model.availability_on("2027-01-20"), "unavailable");
+            assert!(model.require_lifecycle_on("2027-01-20").is_err());
+            let relay = Model {
+                provider: "relay".into(),
+                id: id.into(),
+                name: id.into(),
+                modes: vec!["text-to-audio".into()],
+                engine: "openai-audio".into(),
+                limits: json!({"sunset":"2027-01-20"}),
+                note: None,
+            };
+            assert_eq!(relay.availability_on("2027-01-20"), "api");
+        }
+        let active = cat.model("openai", "gpt-audio-1.5")?;
+        assert_eq!(active.availability_on("2027-01-20"), "api");
+        assert_eq!(active.engine, "openai-audio");
+        Ok(())
+    }
 }
