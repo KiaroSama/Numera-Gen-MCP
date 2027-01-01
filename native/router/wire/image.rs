@@ -314,8 +314,21 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         }
         "firefly-image" => {
             obj["modelId"] = json!("firefly_image");
+            // Image5 accepts exactly one variation and a single-element seeds array.
+            obj["numVariations"] = json!(1);
+            if let Some(seed) = obj.as_object_mut().and_then(|m| m.remove("seed")) {
+                obj["seeds"] = json!([seed]);
+            }
             rename(&mut obj, "resolution", "resolutionLevel");
             rename(&mut obj, "aspect_ratio", "aspectRatio");
+            if let Some(ratio) = obj.get("aspectRatio")
+                && !matches!(
+                    ratio.as_str(),
+                    Some("1:1" | "4:3" | "3:4" | "16:9" | "9:16" | "auto")
+                )
+            {
+                return Err(invalid("Choose a supported Firefly Image5 aspect ratio."));
+            }
             if edit {
                 input.one(Kind::Image, &["image", "base", "reference"])?;
                 if obj.get("aspectRatio").is_some() && obj["aspectRatio"] != "auto" {
