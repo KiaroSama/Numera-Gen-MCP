@@ -182,6 +182,12 @@ async fn settle(
         Outcome::Complete(artifacts) => {
             media_finalization::finalize(g, receipt, Some(artifacts), cancel, observe_cancel).await
         }
+        Outcome::CompleteWithUsage(artifacts, usage) => {
+            receipt.value["usage"] = Value::from_serde(&usage)?;
+            // Report provider charges even if subsequent local artifact storage fails.
+            locked(&g.store)?.update(&mut receipt)?;
+            media_finalization::finalize(g, receipt, Some(artifacts), cancel, observe_cancel).await
+        }
         Outcome::Draft(artifacts, draft) => {
             receipt.value["draft_id"] = json!(draft);
             media_finalization::finalize(g, receipt, Some(artifacts), cancel, observe_cancel).await
