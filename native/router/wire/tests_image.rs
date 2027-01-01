@@ -477,3 +477,98 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn direct_civitai_klein_keeps_documented_create_image_contract() {
+    let row = crate::router::catalog::get()
+        .unwrap()
+        .model("civitai", "flux2/klein")
+        .unwrap();
+    let conn = cjson!({});
+    let run = |params: Value, prompt: &str| {
+        call(row, "text-to-image", Some(prompt), params, &[], &conn)
+    };
+    let default = run(json!({}), "a plain square").unwrap();
+    assert_eq!(default.path, "consumer/workflows");
+    assert_eq!(default.data["steps"][0]["$type"], "imageGen");
+    assert_eq!(
+        default.data["steps"][0]["input"],
+        json!({
+            "engine":"flux2", "model":"klein", "operation":"createImage",
+            "modelVersion":"4b", "width":1024, "height":1024, "cfgScale":5,
+            "steps":20, "prompt":"a plain square"
+        })
+    );
+    for version in ["4b", "9b"] {
+        for (width, height, scale, steps) in [(512, 2048, 1, 4), (2048, 512, 20, 50)] {
+            let op = run(
+                json!({
+                    "width":width, "height":height, "modelVersion":version,
+                    "cfgScale":scale, "steps":steps, "seed":17,
+                    "engine":"flux2", "model":"klein", "operation":"createImage"
+                }),
+                "a plain square",
+            )
+            .unwrap();
+            let input = &op.data["steps"][0]["input"];
+            assert_eq!(input["modelVersion"], version);
+            assert_eq!(input["width"], width);
+            assert_eq!(input["height"], height);
+            assert_eq!(input["cfgScale"], scale);
+            assert_eq!(input["steps"], steps);
+            assert_eq!(input["seed"], 17);
+        }
+    }
+    for params in [
+        json!({"width":512,"height":513}),
+        json!({"width":496,"height":512}),
+        json!({"width":2064,"height":512}),
+        json!({"width":512}),
+        json!({"cfgScale":0}),
+        json!({"cfgScale":21}),
+        json!({"cfgScale":"5"}),
+        json!({"steps":3}),
+        json!({"steps":51}),
+        json!({"steps":4.5}),
+        json!({"modelVersion":"bogus"}),
+        json!({"modelVersion":"4b-base"}),
+        json!({"modelVersion":"9b-base"}),
+        json!({"modelVersion":"9b-kv"}),
+        json!({"engine":"sdcpp"}),
+        json!({"model":"pro"}),
+        json!({"operation":"editImage"}),
+        json!({"quantity":2}),
+    ] {
+        assert!(run(params.clone(), "a plain square").is_err(), "{params}");
+    }
+    assert!(run(json!({}), &"a".repeat(1000)).is_ok());
+    assert!(run(json!({}), &"a".repeat(1001)).is_err());
+    assert_eq!(super::max_output_count(Some(row)), 1);
+    assert_eq!(
+        super::control_specs(row)["modelVersion"]["values"],
+        json!(["4b", "9b"])
+    );
+    assert!(!super::controls(row).contains(&"engine".to_owned()));
+    let reference = ref_item(Kind::Image, "image", &png_data());
+    assert!(
+        call(
+            row,
+            "text-to-image",
+            Some("a plain square"),
+            json!({}),
+            &[reference],
+            &conn,
+        )
+        .is_err()
+    );
+
+    // The unverified Civitai.red alias is not reconfigured by this correction.
+    let red = crate::router::catalog::get()
+        .unwrap()
+        .model("civitai-red", "flux2/klein")
+        .unwrap();
+    let red_default = call(red, "text-to-image", Some("a plain square"), json!({}), &[], &conn)
+        .unwrap();
+    assert_eq!(red_default.data, default.data);
+    assert!(red.limits["max_outputs"].is_null());
+}

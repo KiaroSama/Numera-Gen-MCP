@@ -8712,7 +8712,7 @@
       ],
       "engine": "civitai",
       "disposition": "api",
-      "note": null,
+      "note": "Direct Klein createImage via Civitai orchestration. Select the 4b or 9b generation tier; one image, no references.",
       "docs": "https://developer.civitai.com/orchestration/guide/"
     },
     {
