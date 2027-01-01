@@ -77,6 +77,10 @@ Changing the configuration invalidates earlier reviews. The HTTP request limit i
   `$env:CIVITAI_BASE_URL = "https://civitai.red"` (no browser cookies).
 - **Optional `gflow-cli` (`gflow`):** Google Flow connects via the optional `ffroliva/gflow-cli`
   submodule (`integrations/gflow-cli`) with `Numera-Gen gflow install|update|login|status`.
+  For text-to-video and image-to-video, set optional integer `parameters.max_credits` (0–4294967295)
+  to pass `--max-credits` to the CLI. This is a per-command Flow credit ceiling checked against
+  the provider's quote before submission, not a USD budget. Omitting it preserves gflow's
+  configured cap or default; an explicit value overrides that default. Images do not use it.
 - **Local (`local_workflow`):** local ComfyUI API-format workflow server (`http://127.0.0.1:8188`)
   with **no artificial resolution cap** (limits come strictly from your GPU and workflow).
 - **Keyless (`none`):** public free-tier routes such as Pollinations (`https://image.pollinations.ai`).

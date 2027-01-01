@@ -13,6 +13,8 @@ mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
+mod tests_gflow_credits;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;
@@ -200,7 +202,7 @@ fn allowed(model: &Model) -> &'static str {
         "novel-tool" => novel::tool_fields(&model.id).unwrap_or(""),
         "novel-image" => novel::FIELDS,
         "gflow" if model.modes.iter().any(|m| m.ends_with("-video")) => {
-            "aspect_ratio duration resolution"
+            "aspect_ratio duration resolution max_credits"
         }
         "gflow" => "aspect_ratio resolution",
         "pollinations-image" => "width height seed response_format n",
@@ -264,6 +266,9 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
+        "gflow" if model.modes.iter().any(|m| m.ends_with("-video")) => {
+            json!({"max_credits":{"type":"integer","min":0,"max":u32::MAX}})
+        }
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
             "resolution":{"type":"string","values":model.limits["resolutions"]},
@@ -317,7 +322,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
                         .is_some_and(|n| (1..=86400).contains(&n))
                 })
         }
-        "seed" | "extra_noise_seed" => int(0, u32::MAX.into()),
+        "seed" | "extra_noise_seed" | "max_credits" => int(0, u32::MAX.into()),
         "output_compression" | "output_quality" => int(0, 100),
         "width" | "height" => int(1, 32768),
         "n" | "num_outputs" | "variants" | "n_samples" => int(1, 10),
@@ -546,6 +551,12 @@ impl Input<'_> {
             }
             if let Some(res) = self.parameters.get("resolution") {
                 body["resolution"] = res.clone();
+            }
+            if let Some(cap) = self.parameters.get("max_credits") {
+                if !matches!(self.request.mode.as_str(), "text-to-video" | "image-to-video") {
+                    return Err(invalid("Google Flow credit limits apply to video only."));
+                }
+                body["max_credits"] = cap.clone();
             }
             // Validate gflow alias, aspect ratio, and reference roles offline before spawning any child process.
             let _ = crate::services::gflow::validate_request_args(

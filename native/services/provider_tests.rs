@@ -467,3 +467,91 @@ fn gflow_mime_sniff_and_dir_containment() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&outside);
 }
+
+#[cfg(unix)]
+#[test]
+fn flow_video_credit_limit_is_passed_to_the_owned_child() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".ci-work")
+        .join(format!("numera-gflow-credit-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _guard = TempDirGuard(dir.clone());
+    let bin = dir.join("gflow-credit");
+    std::fs::write(
+        &bin,
+        r#"#!/bin/sh
+[ "$1" = "video" ] || exit 2
+mode="$2"; prompt="$3"; shift 3
+cap=missing
+out=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --max-credits)
+      [ "$cap" = missing ] || exit 2
+      shift
+      cap="$1"
+      ;;
+    --no-max-credits) exit 2 ;;
+    --out-file)
+      shift
+      out="$1"
+      ;;
+  esac
+  shift
+done
+case "$mode:$prompt:$cap" in
+  t2v:zero:0|i2v:cap:17|t2v:default:missing) ;;
+  *) exit 45 ;;
+esac
+[ -n "$out" ] || exit 2
+printf '\000\000\000\030ftypmp42' > "$out"
+echo '{}'
+"#,
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&bin).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&bin, perms).unwrap();
+    let bin = bin.to_string_lossy();
+    let tok = CancellationToken::new();
+    let refs = ["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".to_owned()];
+    for (mode, prompt, cap, images) in [
+        ("text-to-video", "zero", Some(0), &[] as &[String]),
+        ("image-to-video", "cap", Some(17), refs.as_slice()),
+        ("text-to-video", "default", None, &[] as &[String]),
+    ] {
+        let result = run_gflow_artifact_with_credit_limit(
+            Some(bin.as_ref()),
+            "veo-lite",
+            mode,
+            Some(prompt),
+            None,
+            None,
+            None,
+            images,
+            &tok,
+            cap,
+        )
+        .unwrap();
+        assert_eq!(result.kind, Kind::Video);
+        assert!(result.url.starts_with("data:video/mp4;base64,"));
+    }
+    assert_eq!(
+        run_gflow_artifact_with_credit_limit(
+            None,
+            "nano-banana-2",
+            "text-to-image",
+            Some("fixture"),
+            None,
+            None,
+            None,
+            &[],
+            &tok,
+            Some(0),
+        )
+        .unwrap_err()
+        .code,
+        "invalid_input"
+    );
+}
