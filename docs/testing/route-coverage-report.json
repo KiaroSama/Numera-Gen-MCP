@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1671,
   "summary": {
-    "api": 1606,
+    "api": 1608,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -124,8 +124,8 @@
       "local_workflow": 0
     },
     "higgsfield": {
-      "total": 1,
-      "api": 1,
+      "total": 3,
+      "api": 3,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -8106,6 +8106,28 @@
       "disposition": "api",
       "note": "Reference clips by their numbered tags. Only public media URLs work here.",
       "docs": "https://docs.higgsfield.ai/docs/models/cinema-studio-4/generate"
+    },
+    {
+      "provider": "higgsfield",
+      "id": "meta/muse-image-2.0/text-to-image",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "higgsfield",
+      "disposition": "api",
+      "note": "Defaults to 2k and 9:16.",
+      "docs": "https://docs.higgsfield.ai/docs/models/muse-image-2-0/text-to-image"
+    },
+    {
+      "provider": "higgsfield",
+      "id": "meta/muse-image-2.0/edit",
+      "modes": [
+        "image-to-image"
+      ],
+      "engine": "higgsfield",
+      "disposition": "api",
+      "note": "Supply 1–10 ordered public HTTPS image URLs. Defaults to 2k and 9:16.",
+      "docs": "https://docs.higgsfield.ai/docs/models/muse-image-2-0/edit"
     },
     {
       "provider": "openai",

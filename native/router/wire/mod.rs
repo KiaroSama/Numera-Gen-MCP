@@ -13,6 +13,8 @@ mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
+mod tests_higgsfield;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;
@@ -150,6 +152,14 @@ fn allowed(model: &Model) -> &'static str {
         "uncensored-image" => "image_width image_height",
         "kling" => "resolution duration aspect_ratio prompt_mode",
         "kling-draft" => "draft_id",
+        "higgsfield"
+            if matches!(
+                model.id.as_str(),
+                "meta/muse-image-2.0/text-to-image" | "meta/muse-image-2.0/edit"
+            ) =>
+        {
+            "resolution aspect_ratio"
+        }
         "higgsfield" => {
             "duration resolution aspect_ratio generate_audio camera_movement camera_lens camera_aperture camera_model era genre pacing light color_palette"
         }

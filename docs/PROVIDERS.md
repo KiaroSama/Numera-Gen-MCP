@@ -1,8 +1,8 @@
 # Provider Profiles and Limits
 
-Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.1.0` ships **45 provider profiles** and **1,671 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
+per-route breakdown (`1,608` API, `22` discovery-only `needs_contract`, `29` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
 34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
 are discovery-only profiles. A model with the same name on another provider has its own
@@ -34,6 +34,16 @@ through the reference pipeline. Do not supply credentials or file fields as scal
 - A listed model or a successful read-only probe does not establish generation access.
   The offline dispatch matrix checks request preparation. Actual permissions, quotas, billing,
   model-specific cross-field constraints and downloadable results still depend on the service.
+
+## Higgsfield Muse Image 2.0
+
+The production [text-to-image](https://docs.higgsfield.ai/docs/models/muse-image-2-0/text-to-image)
+and [edit](https://docs.higgsfield.ai/docs/models/muse-image-2-0/edit) endpoints use the
+existing Higgsfield key-pair connection and asynchronous request lifecycle.
+Select `1k` or `2k` and an advertised aspect ratio; the service defaults to `2k` and `9:16`.
+Editing accepts 1–10 ordered public HTTPS image references, without automatic uploads.
+The documented price is USD $0.01 per output image for either resolution. Account access,
+billing and live generation are not verified by offline fixtures.
 
 ## Other media engines
 
