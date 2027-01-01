@@ -30,7 +30,7 @@ case "$1" in
             exec "$BIN" studio --open "$@"
         fi
         ;;
-    bridge|http|call|readiness|diagnose|menu|register|setup|protect-secret|identity|bounded|cloudflare-relay|usage|gif|--version|version|--logo|--help|help)
+    bridge|http|call|readiness|diagnose|menu|register|setup|protect-secret|identity|bounded|cloudflare-relay|usage|gif|gflow|--version|version|--logo|--help|help)
         exec "$BIN" "$@"
         ;;
     *)

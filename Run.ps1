@@ -16,7 +16,7 @@ $exitCode = 1
 $knownSubcommands = @(
     'bridge', 'http', 'call', 'readiness', 'diagnose', 'menu', 'register',
     'setup', 'protect-secret', 'identity', 'bounded', 'cloudflare-relay',
-    'usage', 'gif', '--version', 'version', '--logo', '--help', 'help'
+    'usage', 'gif', 'gflow', '--version', 'version', '--logo', '--help', 'help'
 )
 try {
     if (-not $env:NUMERA_PROJECT_ROOT) { $env:NUMERA_PROJECT_ROOT = $PSScriptRoot }
