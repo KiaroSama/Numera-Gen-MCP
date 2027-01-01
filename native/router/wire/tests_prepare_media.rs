@@ -683,3 +683,70 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn pixai_frame_video_soundtrack_controls_use_provider_types_and_preserve_defaults() {
+    let pv = model(
+        "pixai",
+        "tbkv1.0.1",
+        "pixai-video",
+        &["image-to-video"],
+        json!({"min_duration":5,"max_duration":15}),
+    );
+    let conn = cjson!({});
+    let build = |fields| {
+        prep(
+            &pv,
+            &req("image-to-video", Some("pan"), fields, vec![]),
+            &[],
+            &conn,
+        )
+    };
+    let default = build(json!({"firstFrameMediaId":"m1","duration":5})).unwrap();
+    assert_eq!(default.path, "frame-video/create");
+    assert!(default.data().get("generateAudio").is_none());
+    assert!(default.data().get("audioLanguage").is_none());
+
+    let silent = build(json!({
+        "firstFrameMediaId":"m1","lastFrameMediaId":"m2","duration":5,
+        "generateAudio":false,"audioLanguage":"none"
+    }))
+    .unwrap();
+    assert_eq!(silent.data()["generateAudio"], false);
+    assert_eq!(silent.data()["audioLanguage"], "none");
+    assert_eq!(silent.data()["firstFrameMediaId"], "m1");
+    assert_eq!(silent.data()["lastFrameMediaId"], "m2");
+
+    for language in ["none", "chinese", "english", "japanese", "korean"] {
+        let voiced = build(json!({
+            "firstFrameMediaId":"m1","duration":5,
+            "generateAudio":true,"audioLanguage":language
+        }))
+        .unwrap();
+        assert_eq!(voiced.data()["generateAudio"], true);
+        assert_eq!(voiced.data()["audioLanguage"], language);
+    }
+    let unspecified = build(json!({
+        "firstFrameMediaId":"m1","duration":5,"audioLanguage":null
+    }))
+    .unwrap();
+    assert!(unspecified.data()["audioLanguage"].is_null());
+    assert!(unspecified.data().get("generateAudio").is_none());
+
+    for invalid in [
+        json!({"firstFrameMediaId":"m1","duration":5,"generateAudio":"false"}),
+        json!({"firstFrameMediaId":"m1","duration":5,"generateAudio":0}),
+        json!({"firstFrameMediaId":"m1","duration":5,"audioLanguage":"EN"}),
+        json!({"firstFrameMediaId":"m1","duration":5,"audioLanguage":false}),
+        json!({"firstFrameMediaId":"m1","duration":5,"generateAudio":false,"audioLanguage":"english"}),
+    ] {
+        assert!(build(invalid).is_err());
+    }
+
+    let controls = super::controls(&pv);
+    assert!(controls.iter().any(|field| field == "generateAudio"));
+    assert!(controls.iter().any(|field| field == "audioLanguage"));
+    let specs = super::control_specs(&pv);
+    assert_eq!(specs["generateAudio"]["type"], "boolean");
+    assert_eq!(specs["audioLanguage"]["type"], "string");
+}
