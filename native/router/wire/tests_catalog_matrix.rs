@@ -375,12 +375,18 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     output_subdirectory: None,
                     filename_prefix: None,
                 };
+                let luma_conn = ConfigValue::from_serde(&json!({
+                    "provider":"luma-agents","adapter":"generator",
+                    "baseUrl":"https://agents.lumalabs.ai/v1",
+                    "auth":{"type":"bearer","origin":"https://agents.lumalabs.ai",
+                            "secretEnv":"LUMA_AGENTS_API_KEY"}
+                })).unwrap();
                 let input = Input {
                     model,
                     request: &req,
                     refs: &refs,
                     parameters: &params,
-                    connection: &conn,
+                    connection: if model.provider == "luma-agents" { &luma_conn } else { &conn },
                 };
                 if let Err(err) = input.prepare() {
                     failures.push(format!(

@@ -96,10 +96,11 @@ fn auth(provider: &catalog::Provider, base: &str) -> Result<Value> {
         header => json!({"type":"header","header":header}),
     };
     auth["origin"] = json!(super::validate::url_origin(base)?);
-    auth["secretEnv"] = json!(format!(
-        "NUMERA_{}_API_KEY",
-        provider.id.to_ascii_uppercase()
-    ));
+    auth["secretEnv"] = if provider.id == "luma-agents" {
+        json!("LUMA_AGENTS_API_KEY")
+    } else {
+        json!(format!("NUMERA_{}_API_KEY", provider.id.to_ascii_uppercase()))
+    };
     Ok(auth)
 }
 
@@ -564,10 +565,34 @@ pub fn is_managed(config: &Config, root: &Path) -> bool {
         .is_ok_and(|file| file == path(root))
 }
 
+/// The Agents API owns its own destination and credential. Never route its key
+/// through the old Dream Machine profile or an alternate gateway.
+pub(crate) fn validate_luma_agents_profile(connection: &Compat) -> Result<()> {
+    if connection["provider"] != "luma-agents"
+        || connection["adapter"] != "generator"
+        || connection["baseUrl"] != "https://agents.lumalabs.ai/v1"
+        || connection["baseUrlMode"].as_str().is_some_and(|v| v != "api-prefix")
+        || connection["auth"]["type"] != "bearer"
+        || connection["auth"]["origin"] != "https://agents.lumalabs.ai"
+        || connection["auth"]["secretEnv"].as_str().is_some_and(|v| v != "LUMA_AGENTS_API_KEY")
+        || connection.get("proxy").is_some()
+        || connection.get("gateway").is_some()
+        || ["query", "paths"].iter().any(|key| {
+            connection[*key].as_object().is_some_and(|o| !o.is_empty())
+        })
+    {
+        return Err(invalid("Use a separate direct Luma Agents API connection and credential."));
+    }
+    Ok(())
+}
+
 pub fn validate_provider(connection: &Compat) -> Result<()> {
     let provider = connection["provider"]
         .as_str()
         .ok_or_else(|| invalid("Select a provider for this generator."))?;
+    if provider == "luma-agents" {
+        validate_luma_agents_profile(connection)?;
+    }
     let info = catalog::get()?.provider(provider)?;
     if info.base.is_none()
         || info.base.as_deref() != connection["baseUrl"].as_str()

@@ -1,11 +1,10 @@
 # Provider Profiles and Limits
 
-Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.1.0` ships **46 provider profiles** and **1,671 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
+per-route breakdown (`1,608` API, `22` discovery-only `needs_contract`, `29` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
-34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
-are discovery-only profiles. A model with the same name on another provider has its own
+The route report distinguishes active API contracts from discovery-only routes. A model with the same name on another provider has its own
 contract and access rules. Check availability on the selected connection before submission.
 
 ## Replicate prediction inputs
@@ -81,11 +80,11 @@ Changing the configuration invalidates earlier reviews. The HTTP request limit i
   with **no artificial resolution cap** (limits come strictly from your GPU and workflow).
 - **Keyless (`none`):** public free-tier routes such as Pollinations (`https://image.pollinations.ai`).
 
-## Included providers (45)
+## Included providers (46)
 
 | Group | Providers |
 | --- | --- |
-| Core & image studios | OpenAI, NovelAI, Black Forest Labs, Adobe Firefly, Ideogram, Recraft, PixAI, Meta Muse, xAI · Grok |
+| Core & image studios | Luma Agents, OpenAI, NovelAI, Black Forest Labs, Adobe Firefly, Ideogram, Recraft, PixAI, Meta Muse, xAI · Grok |
 | Video studios | Kling AI, Runway, Luma Dream Machine, MiniMax · Hailuo, Pika, Vidu, Higgsfield, Google Flow |
 | Gateways & open weights | fal, OpenRouter, **Relay Fast**, Surplus Intelligence, DeepInfra, Hugging Face, Replicate, Together AI, Fireworks AI, Nebius AI Studio, Pollinations, Venice, Uncensored.com |
 | Google & Alibaba | Google Gemini, Google Cloud Vertex AI, Qwen · Wan (DashScope) |
@@ -106,3 +105,7 @@ ComfyUI shows `Unlimited` because your local graph owns the canvas dimensions.
 Clicking **Test** on any model row or running `check_route` uses read-only metadata endpoints or
 local route validation without spending generation credits. A live paid test still requires the
 explicit single-use `test_id` and `confirm_cost: true`.
+
+### Luma Agents image generation
+
+Use the separate `luma-agents` profile and an Agents API key (`LUMA_AGENTS_API_KEY` or a separately supplied managed secret). Its pinned base is `https://agents.lumalabs.ai/v1`; Dream Machine remains unchanged. Uni-1 and Uni-1-Max support one text-to-image generation with aspect ratio, auto/manga style and PNG/JPEG output. Manga requires a portrait ratio or omission. This route does not support proxies, references, edits, video, web search, or remote cancellation. Provider pricing is 14 or 34 credits per 2K image, respectively; USD estimates remain unknown. See [generation](https://docs.agents.lumalabs.ai/guides/images/generation/) and [pricing](https://docs.agents.lumalabs.ai/guides/pricing/).

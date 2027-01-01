@@ -4,6 +4,7 @@ pub(super) mod contracts_ext;
 mod gemini_speech;
 mod image;
 pub(super) mod legacy_ext;
+mod luma_agents;
 mod media;
 mod novel;
 pub(super) mod realtime_ws;
@@ -150,6 +151,7 @@ fn allowed(model: &Model) -> &'static str {
         "uncensored-image" => "image_width image_height",
         "kling" => "resolution duration aspect_ratio prompt_mode",
         "kling-draft" => "draft_id",
+        "luma-agents-image" => "aspect_ratio style output_format",
         "higgsfield" => {
             "duration resolution aspect_ratio generate_audio camera_movement camera_lens camera_aperture camera_model era genre pacing light color_palette"
         }
@@ -494,6 +496,9 @@ impl Input<'_> {
         }
         if engine == "replicate" {
             return replicate::prediction(self);
+        }
+        if engine == luma_agents::ENGINE {
+            return luma_agents::prepare(self);
         }
         if legacy_ext::handles(engine) {
             return legacy_ext::prepare(self);

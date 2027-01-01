@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "version": "3.1.0",
-  "provider_count": 45,
-  "route_count": 1669,
+  "provider_count": 46,
+  "route_count": 1671,
   "summary": {
-    "api": 1606,
+    "api": 1608,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -176,6 +176,16 @@
     "luma": {
       "total": 4,
       "api": 4,
+      "needs_contract": 0,
+      "offline": 0,
+      "cookie": 0,
+      "gflow": 0,
+      "website": 0,
+      "local_workflow": 0
+    },
+    "luma-agents": {
+      "total": 2,
+      "api": 2,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -14962,6 +14972,28 @@
       "disposition": "api",
       "note": "Luma image model; catalog details only.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
+    },
+    {
+      "provider": "luma-agents",
+      "id": "uni-1",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "luma-agents-image",
+      "disposition": "api",
+      "note": "Direct Luma Agents text-to-image only. 14 provider credits per 2K image; USD depends on account plan.",
+      "docs": "https://docs.agents.lumalabs.ai/guides/images/generation/"
+    },
+    {
+      "provider": "luma-agents",
+      "id": "uni-1-max",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "luma-agents-image",
+      "disposition": "api",
+      "note": "Direct Luma Agents text-to-image only. 34 provider credits per 2K image; USD depends on account plan.",
+      "docs": "https://docs.agents.lumalabs.ai/guides/images/generation/"
     },
     {
       "provider": "meta",

@@ -381,6 +381,9 @@ pub async fn poll(
     max: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
+    if row.engine == super::luma_agents::ENGINE {
+        return super::luma_agents::poll(row, handle, pinned, max, cancel).await;
+    }
     let session = Session {
         model: row,
         pinned,
