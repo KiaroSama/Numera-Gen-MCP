@@ -441,6 +441,17 @@ pub fn delete_owned_output(config: &Value, store: &Store, id: &str) -> Result<Va
         if let Ok((_checked, resolved)) = resolve_owned_path(raw, &root)
             && resolved.is_file()
         {
+            // A path can have been reused after the original was moved or replaced.
+            // Require the recorded original bytes before removing the filesystem entry.
+            let bytes = read_bytes(&resolved, config)?;
+            if output["sha256"].as_str() != Some(crate::compat::hash::sha256(&bytes).as_str())
+                || output["bytes"].as_u64() != Some(bytes.len() as u64)
+            {
+                return Err(NumeraError::new(
+                    "output_file_error",
+                    "Owned output bytes changed; the file and record were not removed.",
+                ));
+            }
             fs::remove_file(&resolved).map_err(|_| NumeraError::storage())?;
             file_removed = true;
         }
@@ -568,6 +579,16 @@ mod v24_path_tests {
         assert_eq!(enriched[0]["connection"].as_str(), Some("oa"));
         assert_eq!(enriched[0]["cost_usd"].as_f64(), Some(0.04));
         assert_eq!(enriched[0]["cost_source"].as_str(), Some("stored"));
+        // A different file at the recorded path is not the owned original.
+        // Same length deliberately isolates hash validation from a size check.
+        fs::write(&file_path, b"swap").unwrap();
+        assert_eq!(
+            delete_owned_output(&cfg, &store, &id1).unwrap_err().code,
+            "output_file_error"
+        );
+        assert_eq!(fs::read(&file_path).unwrap(), b"swap");
+        assert_eq!(store.output(&id1).unwrap()["output_id"], id1);
+        fs::write(&file_path, b"tiny").unwrap();
         let del1 = delete_owned_output(&cfg, &store, &id1).unwrap();
         assert_eq!(del1["deleted"], true);
         assert_eq!(del1["file_removed"], true);
