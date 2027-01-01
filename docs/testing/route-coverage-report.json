@@ -13948,8 +13948,7 @@
       "provider": "qwen",
       "id": "wan2.5-t2i-preview",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -13960,7 +13959,6 @@
       "provider": "qwen",
       "id": "wan2.5-i2i-preview",
       "modes": [
-        "text-to-image",
         "image-to-image"
       ],
       "engine": "qwen-image",
@@ -13972,8 +13970,7 @@
       "provider": "qwen",
       "id": "wan2.2-t2i-plus",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -13984,8 +13981,7 @@
       "provider": "qwen",
       "id": "wan2.2-t2i-flash",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -13996,8 +13992,7 @@
       "provider": "qwen",
       "id": "wan2.1-t2i-plus",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -14008,8 +14003,7 @@
       "provider": "qwen",
       "id": "wan2.1-t2i-turbo",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -14020,7 +14014,6 @@
       "provider": "qwen",
       "id": "wanx2.1-imageedit",
       "modes": [
-        "text-to-image",
         "image-to-image"
       ],
       "engine": "qwen-image",
@@ -14032,8 +14025,7 @@
       "provider": "qwen",
       "id": "z-image-turbo",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",

@@ -731,3 +731,23 @@ fn gemini_38_sends_verbatim_turns_and_rejects_ambiguous_speaker_labels() {
         json!({"text":"Hello","speech_metadata":{"style":"slow"}})
     );
 }
+
+#[test]
+fn wan_single_mode_models_reject_unsupported_direction() {
+    let cat = catalog::get().unwrap();
+    for (id, supported, unsupported) in [
+        ("wan2.5-t2i-preview", "text-to-image", "image-to-image"),
+        ("wan2.2-t2i-plus", "text-to-image", "image-to-image"),
+        ("wan2.2-t2i-flash", "text-to-image", "image-to-image"),
+        ("wan2.1-t2i-plus", "text-to-image", "image-to-image"),
+        ("wan2.1-t2i-turbo", "text-to-image", "image-to-image"),
+        ("z-image-turbo", "text-to-image", "image-to-image"),
+        ("wan2.5-i2i-preview", "image-to-image", "text-to-image"),
+        ("wanx2.1-imageedit", "image-to-image", "text-to-image"),
+    ] {
+        let model = cat.model("qwen", id).unwrap();
+        assert_eq!(model.modes, vec![supported.to_owned()], "{id}");
+        model.require(supported).unwrap();
+        assert!(model.require(unsupported).is_err(), "{id}");
+    }
+}

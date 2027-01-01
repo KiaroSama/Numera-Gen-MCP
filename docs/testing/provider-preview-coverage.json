@@ -38584,8 +38584,7 @@
       "provider": "qwen",
       "model": "wan2.5-t2i-preview",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38601,13 +38600,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -38619,7 +38611,6 @@
       "provider": "qwen",
       "model": "wan2.5-i2i-preview",
       "modes": [
-        "text-to-image",
         "image-to-image"
       ],
       "engine": "qwen-image",
@@ -38634,13 +38625,6 @@
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
-        {
-          "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
         {
           "mode": "image-to-image",
           "transport": "unverified",
@@ -38654,8 +38638,7 @@
       "provider": "qwen",
       "model": "wan2.2-t2i-plus",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38671,13 +38654,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -38689,8 +38665,7 @@
       "provider": "qwen",
       "model": "wan2.2-t2i-flash",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38706,13 +38681,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -38724,8 +38692,7 @@
       "provider": "qwen",
       "model": "wan2.1-t2i-plus",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38741,13 +38708,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -38759,8 +38719,7 @@
       "provider": "qwen",
       "model": "wan2.1-t2i-turbo",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38776,13 +38735,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -38794,7 +38746,6 @@
       "provider": "qwen",
       "model": "wanx2.1-imageedit",
       "modes": [
-        "text-to-image",
         "image-to-image"
       ],
       "engine": "qwen-image",
@@ -38809,13 +38760,6 @@
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
-        {
-          "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
         {
           "mode": "image-to-image",
           "transport": "unverified",
@@ -38829,8 +38773,7 @@
       "provider": "qwen",
       "model": "z-image-turbo",
       "modes": [
-        "text-to-image",
-        "image-to-image"
+        "text-to-image"
       ],
       "engine": "qwen-image",
       "disposition": "api",
@@ -38846,13 +38789,6 @@
       "contracts": [
         {
           "mode": "text-to-image",
-          "transport": "unverified",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
-        {
-          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
@@ -51975,5 +51911,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2115
 }
