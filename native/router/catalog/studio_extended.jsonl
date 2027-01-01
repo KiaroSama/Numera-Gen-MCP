@@ -425,7 +425,7 @@
 {"provider": "minimax", "id": "speech-2.6-hd", "name": "Speech 2.6 HD", "modes": ["text-to-audio"], "engine": "minimax-speech", "limits": {}, "note": "MiniMax documented speech model."}
 {"provider": "minimax", "id": "speech-2.6-turbo", "name": "Speech 2.6 Turbo", "modes": ["text-to-audio"], "engine": "minimax-speech", "limits": {}, "note": "MiniMax documented speech model."}
 {"provider": "minimax", "id": "speech-02-turbo", "name": "Speech 02 Turbo", "modes": ["text-to-audio"], "engine": "minimax-speech", "limits": {}, "note": "MiniMax documented speech model."}
-{"provider": "xai", "id": "grok-imagine-video-1.5-lite", "name": "Grok Imagine Video 1.5 Lite", "modes": ["text-to-video", "image-to-video"], "engine": "grok-video", "limits": {}, "note": "xAI Grok video model."}
+{"provider": "xai", "id": "grok-imagine-video-1.5-lite", "name": "Grok Imagine Video 1.5 Lite", "modes": ["text-to-video", "image-to-video"], "engine": "grok-video", "limits": {"min_duration": 1, "max_duration": 15, "resolutions": ["480p", "720p", "1080p"], "aspect_ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2"], "max_references": 1}, "note": "xAI Grok video model."}
 {"provider": "luma", "id": "ray-flash-2", "name": "Ray Flash 2", "modes": ["text-to-video", "image-to-video"], "engine": "luma-video", "limits": {}, "note": "Luma Dream Machine documented selector."}
 {"provider": "luma", "id": "photon-flash-1", "name": "Photon Flash 1", "modes": ["text-to-image", "image-to-image"], "engine": "luma-image", "limits": {}, "note": "Luma image model; catalog details only."}
 {"provider": "meta", "id": "muse-image-1.0", "name": "Muse Image 1.0", "modes": ["text-to-image"], "engine": "meta-image", "limits": {}, "note": "Meta documented media selector."}

@@ -683,3 +683,56 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn grok_lite_only_accepts_text_or_one_starting_image() {
+    let model = crate::router::catalog::get()
+        .unwrap()
+        .group("xai")
+        .find(|m| m.id == "grok-imagine-video-1.5-lite")
+        .unwrap();
+    let conn = cjson!({});
+    let png = png_data();
+    let prepare = |mode: &str, roles: &[&str], params| {
+        let refs: Vec<_> = roles
+            .iter()
+            .map(|role| ref_item(Kind::Image, role, &png))
+            .collect();
+        let inputs = roles
+            .iter()
+            .map(|role| input_ref(Kind::Image, role, &png))
+            .collect();
+        prep(model, &req(mode, Some("move"), params, inputs), &refs, &conn)
+    };
+    let t2v = prepare(
+        "text-to-video",
+        &[],
+        json!({"duration":15,"resolution":"1080p","aspect_ratio":"21:9"}),
+    )
+    .unwrap();
+    assert_eq!(t2v.path, "videos/generations");
+    assert_eq!(t2v.data["model"], "grok-imagine-video-1.5-lite");
+    let i2v = prepare(
+        "image-to-video",
+        &["first_frame"],
+        json!({"duration":1,"resolution":"480p"}),
+    )
+    .unwrap();
+    assert_eq!(i2v.data["image"]["url"], png);
+    assert!(i2v.data.get("last_frame").is_none());
+    for roles in [
+        &["reference"][..],
+        &["last_frame"][..],
+        &["first_frame", "last_frame"][..],
+        &["image", "image"][..],
+    ] {
+        assert!(prepare("image-to-video", roles, json!({})).is_err());
+    }
+    for params in [
+        json!({"duration":16}),
+        json!({"resolution":"4k"}),
+        json!({"aspect_ratio":"2:1"}),
+    ] {
+        assert!(prepare("text-to-video", &[], params).is_err());
+    }
+}
