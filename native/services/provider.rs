@@ -103,6 +103,17 @@ impl Geometry {
                 ));
             }
 
+            if row.engine == "meshy"
+                && row.id == "meshy-7.5"
+                && (!matches!(info.mime.as_str(), "image/jpeg" | "image/png" | "image/webp")
+                    || w.min(h) < 32
+                    || w.saturating_mul(h) > 178_956_970
+                    || bytes > 20_000_000)
+            {
+                return Err(invalid(
+                    "Meshy 7.5 accepts JPEG, PNG or WebP references of at least 32 pixels per side, at most 20 MB and 178,956,970 pixels.",
+                ));
+            }
             if row.provider == "adobe" && bytes > 10 * 1024 * 1024 {
                 return Err(invalid(
                     "Firefly reference images must fit the 10 MB limit.",

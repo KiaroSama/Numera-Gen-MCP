@@ -467,3 +467,29 @@ fn gflow_mime_sniff_and_dir_containment() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&outside);
 }
+
+#[test]
+fn meshy_75_geometry_checks_each_inspected_reference() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let row = catalog.model("meshy", "meshy-7.5").unwrap();
+    let check = |mime: &str, w: u64, h: u64, bytes: usize| {
+        Geometry::default().check(
+            row,
+            &Inspected {
+                kind: Kind::Image,
+                mime: mime.into(),
+                format: "fixture".into(),
+                metadata: sjson!({"width":w,"height":h}),
+            },
+            "image",
+            bytes,
+        )
+    };
+    for mime in ["image/jpeg", "image/png", "image/webp"] {
+        assert!(check(mime, 32, 32, 20_000_000).is_ok());
+    }
+    assert!(check("image/gif", 32, 32, 100).is_err());
+    assert!(check("image/png", 31, 32, 100).is_err());
+    assert!(check("image/png", 32, 32, 20_000_001).is_err());
+    assert!(check("image/png", 20_000, 20_000, 100).is_err());
+}
