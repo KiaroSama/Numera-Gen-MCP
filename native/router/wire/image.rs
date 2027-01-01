@@ -298,14 +298,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("image/upscale", obj))
         }
         "pixai-image" => {
-            if id == "tsubaki-inpaint" {
-                let img = input.one(Kind::Image, &["image", "base"])?;
-                obj["image"] = json!(img.url);
-                if let Some(mask) = input.refs.iter().find(|r| r.role == "mask") {
-                    obj["mask"] = json!(mask.url);
-                }
-                return Ok(Operation::new("image/inpaint", obj));
-            }
             obj["modelVersionId"] = json!(id);
             if obj.get("batchSize").is_none() {
                 obj["batchSize"] = json!(1);

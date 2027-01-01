@@ -213,6 +213,12 @@ fn validate_poll(base: &str, path: &str, url: &str) -> Result<()> {
 }
 
 pub(super) fn job(row: &Model, base: &str, obj: &Value) -> Result<Value> {
+    if super::pixai_inpaint::registered(row)
+        && (!super::pixai_inpaint::direct_base(base)
+            || obj.get("taskKind").is_some_and(|kind| kind != "inpaint"))
+    {
+        return Err(unexpected());
+    }
     let engine = row.engine.as_str();
     let mut detail = json!({});
     let raw = match engine {

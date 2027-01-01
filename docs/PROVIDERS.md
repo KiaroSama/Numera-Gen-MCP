@@ -67,6 +67,14 @@ Changing the configuration invalidates earlier reviews. The HTTP request limit i
   inputs to the prediction's `images` array. Existing connection declarations need
   the new mode enabled before it appears in Create.
 
+- [PixAI registered inpaint/outpaint](https://platform.pixai.art/en/docs/api-v2/image/createInpaint)
+  uses preset v1 and existing media IDs (base, plus the mask and gray-masked image
+  together for masked edits). Numera does not upload the inputs or verify their
+  geometry. An unmasked redraw can omit the prompt, and a completed inpaint
+  resolves its single returned image via the documented [task](https://platform.pixai.art/en/docs/api-v2/task/getTask)
+  and [media lookup](https://platform.pixai.art/en/docs/api-v2/media/batchGetMedia) contracts.
+  This is not provider-native preview support.
+
 ## Auth and availability modes
 
 - **API Key (`api`):** documented HTTP endpoint using a Bearer token, `Key` token, or provider

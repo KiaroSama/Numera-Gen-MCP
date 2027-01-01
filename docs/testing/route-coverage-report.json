@@ -8973,7 +8973,7 @@
       ],
       "engine": "pixai-image",
       "disposition": "api",
-      "note": "Uses POST /v2/image/inpaint for inpaint, outpaint, or redraw.",
+      "note": "Direct PixAI v2 gen-task/inpaint, preset v1: existing registered media IDs only. Masked edits and outpaint require both maskMediaId and maskedImageMediaId; omit both for redraw. No automatic upload or local geometry verification.",
       "docs": "https://platform.pixai.art/en/docs/api-v2/image/createImage"
     },
     {

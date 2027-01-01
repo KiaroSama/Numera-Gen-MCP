@@ -32,6 +32,94 @@ test("partial receipts render all per-output media kinds and allow fallback down
   await expect(page.getByText("Partial result", { exact: true })).toHaveCount(4);
 });
 
+test("registered PixAI inpaint plans with media IDs and no raw attachments or prompt", async ({
+  page,
+}) => {
+  await page.route("**/api/bootstrap", async (route) => {
+    const response = await route.fetch();
+    const fixture: unknown = await response.json();
+    if (typeof fixture !== "object" || fixture === null) {
+      throw new Error("Invalid bootstrap fixture");
+    }
+    await route.fulfill({
+      response,
+      json: {
+        ...fixture,
+        connections: [
+          { name: "pixai-fixture", provider: "pixai", configured: true, enabled: true },
+        ],
+      },
+    });
+  });
+  await page.route("**/api/models?*", (route) =>
+    route.fulfill({
+      json: {
+        models: [
+          {
+            provider: "pixai",
+            id: "tsubaki-inpaint",
+            name: "Tsubaki Inpaint / Outpaint",
+            modes: ["image-to-image"],
+            engine: "pixai-image",
+            availability: "api",
+            prompt_rule: "optional",
+            controls: [
+              "fillType",
+              "baseImageMediaId",
+              "maskMediaId",
+              "maskedImageMediaId",
+              "strength",
+              "seed",
+            ],
+            required: ["fillType", "baseImageMediaId"],
+            parameters: {
+              fillType: { type: "string", values: ["inpaint", "outpaint"] },
+              baseImageMediaId: { type: "string" },
+              maskMediaId: { type: "string" },
+              maskedImageMediaId: { type: "string" },
+              strength: { type: "number", min: 0, max: 1 },
+              seed: { type: "integer", min: 0, max: 4_294_967_295 },
+            },
+          },
+          {
+            provider: "pixai",
+            id: "fixture-ordinary",
+            name: "Ordinary image edit",
+            modes: ["image-to-image"],
+            engine: "pixai-image",
+            availability: "api",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/desk/pixai001/create?mode=image-to-image&model=tsubaki-inpaint");
+  await expect(page.getByText(/Existing PixAI media IDs only/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add reference" })).toHaveCount(0);
+  await expect(page.getByLabel("Prompt", { exact: true })).toHaveValue("");
+  await page.locator('[name="param.fillType"]').selectOption("inpaint");
+  await page.locator('[name="param.baseImageMediaId"]').fill("1943547603237249965");
+  await page.locator('[name="param.strength"]').fill("0.25");
+  const planned = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/api/create/plan"),
+  );
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  const submitted: unknown = (await planned).postDataJSON();
+  expect(submitted).toMatchObject({
+    connection: "pixai-fixture",
+    provider: "pixai",
+    model: "tsubaki-inpaint",
+    mode: "image-to-image",
+    parameters: { fillType: "inpaint", baseImageMediaId: "1943547603237249965", strength: 0.25 },
+  });
+  expect(submitted).not.toHaveProperty("references");
+  expect(submitted).not.toHaveProperty("prompt");
+  await expect(page.getByRole("button", { name: "Send request", exact: true })).toBeVisible();
+  // The fixture plan is never sent to a provider.
+  await page.goto("/desk/pixai002/create?mode=image-to-image&model=fixture-ordinary");
+  await expect(page.getByRole("button", { name: "Add reference" })).toBeVisible();
+});
+
 test("cancellation remains pending while the persisted provider job is running", async ({
   page,
 }) => {

@@ -387,6 +387,11 @@ pub async fn poll(
         cancel,
         max,
     };
+    if super::pixai_inpaint::registered(row)
+        && !super::pixai_inpaint::direct_base(session.base()?)
+    {
+        return Err(unexpected());
+    }
     let id = identifier(row, handle)?;
     let response = match fetch(&session, id, handle).await {
         Err(e) if e.http_status == Some(404) && row.provider == "pixai" => {
@@ -405,6 +410,17 @@ pub async fn poll(
         return Ok(Outcome::Complete(vec![file]));
     }
     let data = json_body(&response)?;
+    if super::pixai_inpaint::registered(row) {
+        use super::pixai_inpaint;
+        pixai_inpaint::validate_task(id, &data)?;
+        if let Some(state) = status(&data)? {
+            return Ok(state);
+        }
+        if data["status"] != "completed" {
+            return Err(unexpected());
+        }
+        return pixai_inpaint::finish_completed(&session, &data).await;
+    }
     if let Some(outcome) = super::contracts_ext::parse_poll(row, &data)? {
         return Ok(outcome);
     }
