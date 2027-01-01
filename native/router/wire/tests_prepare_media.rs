@@ -377,9 +377,20 @@ fn media_video_audio_and_3d_engines_prepare_and_validate() {
     );
     let ri = req("image-to-3d", None, json!({}), vec![https_3d_in]);
     assert_eq!(
-        prep(&tripo, &ri, &[https_3d], &conn).unwrap().path,
+        prep(&tripo, &ri, &[https_3d.clone()], &conn).unwrap().path,
         "generation/image-to-model"
     );
+    let ri = req(
+        "image-to-3d",
+        None,
+        json!({}),
+        vec![
+            input_ref(Kind::Image, "image", "https://example.com/a.png"),
+            input_ref(Kind::Image, "image", "https://example.com/b.png"),
+        ],
+    );
+    let second = ref_item(Kind::Image, "image", "https://example.com/b.png");
+    assert!(prep(&tripo, &ri, &[https_3d, second], &conn).is_err());
 }
 
 #[test]

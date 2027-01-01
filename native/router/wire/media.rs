@@ -300,6 +300,11 @@ fn shape(input: &Input<'_>) -> Result<Operation> {
         }
         let images = input.images()?;
         if tripo {
+            if images.len() != 1 {
+                return Err(invalid(
+                    "Tripo image-to-model accepts exactly one source image.",
+                ));
+            }
             body["input"] = json!(input.public(0)?);
             "generation/image-to-model"
         } else if images.len() == 1 {
