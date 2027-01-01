@@ -11891,11 +11891,11 @@
       "provider": "deepinfra",
       "id": "Wan-AI/Wan2.7-I2V",
       "modes": [
-        "text-to-video"
+        "image-to-video"
       ],
       "engine": "deep-video",
       "disposition": "api",
-      "note": "DeepInfra video inference model.",
+      "note": "DeepInfra first-frame and optional last-frame animation; driving audio and clip continuation are not implemented.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
     {

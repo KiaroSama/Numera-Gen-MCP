@@ -279,3 +279,33 @@ fn replies_bfl_venice_firefly_veo_and_fallback_clauses() {
         .is_ok()
     );
 }
+
+#[test]
+fn deepinfra_wan_27_video_response_uses_documented_url() {
+    let cat = crate::router::catalog::get().unwrap();
+    let row = cat.model("deepinfra", "Wan-AI/Wan2.7-I2V").unwrap();
+    let url = "https://example.invalid/clip.mp4";
+    let reply = json!({"video_url":url,"request_id":"req1","inference_status":{"output_length":5}});
+    let result = replies::parse(
+        row,
+        "https://api.deepinfra.com/v1",
+        resp(reply.to_string().into_bytes()),
+        1024,
+    )
+    .unwrap();
+    let super::Outcome::Complete(items) = result else {
+        panic!("expected a synchronous video result");
+    };
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, crate::media::Kind::Video);
+    assert_eq!(items[0].url, url);
+    assert!(
+        replies::parse(
+            row,
+            "https://api.deepinfra.com/v1",
+            resp(json!({"request_id":"req1"}).to_string().into_bytes()),
+            1024,
+        )
+        .is_err()
+    );
+}

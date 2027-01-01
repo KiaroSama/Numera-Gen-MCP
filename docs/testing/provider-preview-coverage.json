@@ -33108,7 +33108,7 @@
       "provider": "deepinfra",
       "model": "Wan-AI/Wan2.7-I2V",
       "modes": [
-        "text-to-video"
+        "image-to-video"
       ],
       "engine": "deep-video",
       "disposition": "api",
@@ -33123,7 +33123,7 @@
       "conditions": [],
       "contracts": [
         {
-          "mode": "text-to-video",
+          "mode": "image-to-video",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",
