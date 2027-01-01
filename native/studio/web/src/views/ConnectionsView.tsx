@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { isJson } from "@/lib/types";
 import { ProviderIcon } from "@/components/ProviderIcon";
@@ -16,6 +16,10 @@ interface ConnectionsViewProps {
 
 export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewProps) {
   const [connections, setConnections] = useState<Array<ConnectionItem>>([]);
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false);
+  const [connectionsError, setConnectionsError] = useState(false);
+  const reloadGeneration = useRef(0);
+  const mounted = useRef(false);
   const [providers, setProviders] = useState<Array<ProviderItem>>([]);
   const [models, setModels] = useState<Array<ModelItem>>([]);
   const [selected, setSelected] = useState<Array<string>>([]);
@@ -28,35 +32,47 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    const [c, p] = await Promise.all([
-      apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
-      apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
-    ]);
-    setConnections(c.connections);
-    onConnections(c.connections);
-    setProviders(p.providers);
-  };
+  const load = useCallback(async () => {
+    if (!mounted.current) {
+      return;
+    }
+    const generation = ++reloadGeneration.current;
+    setConnectionsLoaded(false);
+    setConnectionsError(false);
+    try {
+      const [c, p] = await Promise.all([
+        apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
+        apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
+      ]);
+      if (generation !== reloadGeneration.current) {
+        return;
+      }
+      setConnections(c.connections);
+      onConnections(c.connections);
+      setProviders(p.providers);
+      setConnectionsError(false);
+      setConnectionsLoaded(true);
+    } catch {
+      if (generation === reloadGeneration.current) {
+        setConnectionsError(true);
+      }
+    }
+  }, [onConnections]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      apiGet<{ connections: Array<ConnectionItem> }>("api/connections"),
-      apiGet<{ providers: Array<ProviderItem> }>("api/providers"),
-    ])
-      .then(([c, p]) => {
-        if (!active) {
-          return;
-        }
-        setConnections(c.connections);
-        onConnections(c.connections);
-        setProviders(p.providers);
-      })
-      .catch(() => {});
+    mounted.current = true;
+    queueMicrotask(() => {
+      if (active) {
+        void load();
+      }
+    });
     return () => {
       active = false;
+      mounted.current = false;
+      reloadGeneration.current += 1;
     };
-  }, [onConnections]);
+  }, [load]);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +115,7 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
       setError("Enter a connection name.");
       return;
     }
-    if (saving || selected.length === 0) {
+    if (!connectionsLoaded || saving || selected.length === 0) {
       return;
     }
     if (connections.some((c) => c.name === name.trim())) {
@@ -166,7 +182,20 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
         <div className="border-b border-[var(--border)] px-4 py-3 text-sm font-semibold">
           Configured connections ({connections.length})
         </div>
-        {connections.length === 0 ? (
+        {connectionsError ? (
+          <div className="p-4 text-xs">
+            <p role="alert">
+              Cannot load configured connections. Retry before adding a connection.
+            </p>
+            <button type="button" className="btn mt-2" onClick={() => void load()}>
+              Retry
+            </button>
+          </div>
+        ) : !connectionsLoaded ? (
+          <p className="p-4 text-xs" role="status">
+            Loading configured connections…
+          </p>
+        ) : connections.length === 0 ? (
           <p className="py-12 text-center text-xs text-[var(--fg-soft)]">
             No connections configured yet. Add one on the right.
           </p>
@@ -364,7 +393,7 @@ export function ConnectionsView({ onNavigate, onConnections }: ConnectionsViewPr
         )}
         <button
           type="submit"
-          disabled={saving || !selected.length}
+          disabled={!connectionsLoaded || saving || !selected.length}
           className="btn btn-primary w-full"
         >
           <Plus size={14} /> Save connection
