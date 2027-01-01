@@ -658,3 +658,78 @@ fn exact_enabled_connection_selection_preserves_the_source_failure_messages() {
         .expect_err("source missing default must reject");
     assert!(error.message.contains("enabled"));
 }
+
+#[cfg(unix)]
+#[test]
+fn special_config_and_credential_file_paths_fail_without_waiting_for_a_writer() {
+    use numera_gen_mcp::config::{read_config_text, resolve_proxy_auth};
+    use std::{
+        ffi::CString,
+        fs::{self, OpenOptions},
+        os::unix::{
+            ffi::OsStrExt,
+            fs::{OpenOptionsExt, PermissionsExt, symlink},
+        },
+        sync::mpsc,
+    };
+
+    let workspace = Workspace::new();
+    let fifo = workspace.0.join("fixture-config.fifo");
+    let name = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: name is a live, NUL-terminated path in the test workspace.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let link = workspace.0.join("fixture-link");
+    symlink(&fifo, &link).unwrap();
+    for path in [&fifo, &link] {
+        for config in [true, false] {
+            let (tx, rx) = mpsc::channel();
+            let path = path.to_path_buf();
+            let worker = std::thread::spawn(move || {
+                let code = if config {
+                    read_config_text(&path).unwrap_err().code
+                } else {
+                    resolve_proxy_auth(
+                        &json!({"proxy":{"secretFile":path.to_str().unwrap()}}),
+                        &HashMap::new(),
+                    )
+                    .unwrap_err()
+                    .code
+                };
+                let _ = tx.send(code);
+            });
+            let result = rx.recv_timeout(Duration::from_secs(2));
+            if result.is_err() {
+                // Release an old implementation blocked in open without introducing
+                // another blocking open in the test's failure/cleanup path.
+                let _ = OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&fifo);
+            }
+            assert_eq!(
+                result.expect("special input must fail without a FIFO writer"),
+                if config {
+                    "invalid_configuration"
+                } else {
+                    "missing_credentials"
+                }
+            );
+            worker.join().unwrap();
+        }
+    }
+    let ordinary = workspace.0.join("fixture-ordinary");
+    fs::write(&ordinary, b"  fixture-secret  ").unwrap();
+    fs::set_permissions(&ordinary, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink(&ordinary, &link).unwrap();
+    assert_eq!(read_config_text(&link).unwrap(), "  fixture-secret  ");
+    assert_eq!(
+        resolve_proxy_auth(
+            &json!({"proxy":{"secretFile":link.to_str().unwrap()}}),
+            &HashMap::new(),
+        )
+        .unwrap()
+        .as_deref(),
+        Some("fixture-secret")
+    );
+}

@@ -3,7 +3,6 @@ use crate::compat::value::{Object, Value, json};
 use crate::error::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fs::File,
     io::Read,
     path::Path,
 };
@@ -12,10 +11,7 @@ pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
 pub fn read_config_text(file: &Path) -> Result<String> {
     let read = || -> std::io::Result<String> {
-        let file = File::open(file)?;
-        if !file.metadata()?.is_file() {
-            return Err(std::io::Error::other("Not a file"));
-        }
+        let file = super::regular_file::open(file)?;
         let mut bytes = Vec::new();
         file.take((MAX_CONFIG_BYTES + 1) as u64)
             .read_to_end(&mut bytes)?;
