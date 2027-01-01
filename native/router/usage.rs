@@ -239,6 +239,17 @@ pub fn lookup_catalog_model_for(provider: &str, model_id: &str) -> Option<&'stat
     cat.model(p, model_id).ok()
 }
 
+/// New receipts remember the submitted model separately from the public requested model.
+pub(crate) fn receipt_priced_model<'a>(
+    receipt: &'a crate::compat::value::Value,
+    fallback: &'a str,
+) -> &'a str {
+    match receipt.get("wire_model") {
+        Some(model) => model.as_str().unwrap_or(""),
+        None => fallback,
+    }
+}
+
 pub fn summarize_usage(
     store: &Store,
     config: &crate::compat::value::Value,
@@ -307,11 +318,12 @@ pub fn summarize_usage(
             )
         } else if outputs > 0 || r.get("usage").is_some() {
             let usage_serde = r.get("usage").and_then(|u| u.to_serde().ok());
-            let model_ref = lookup_catalog_model_for(&provider, &model_id);
+            let priced_model = receipt_priced_model(r, &model_id);
+            let model_ref = lookup_catalog_model_for(&provider, priced_model);
             let rec = resolve_actual_cost(
                 usage_serde.as_ref(),
                 model_ref,
-                &model_id,
+                priced_model,
                 &json!({}),
                 outputs as usize,
             );
