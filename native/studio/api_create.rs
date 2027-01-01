@@ -136,7 +136,10 @@ fn validated_plan(snapshot: &Arc<Generation>, body: &Value) -> Result<(Uuid, Pla
     let row = probe::eligible(&c, &model)?;
     let mut metadata =
         json!({"provider": c["provider"].as_str(), "adapter": c["adapter"].as_str()});
-    super::api_providers::enrich_connection(&mut metadata);
+    super::api_providers::enrich_connection(
+        &mut metadata,
+        c["baseUrl"].as_str().unwrap_or(""),
+    );
     let provider_id = &metadata["provider"];
     if body["provider"]
         .as_str()

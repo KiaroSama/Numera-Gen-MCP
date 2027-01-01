@@ -10,24 +10,43 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub(super) fn enrich_connection(c: &mut Value) {
-    let explicit = c["provider"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let pid = match explicit {
-        Some(p) => p.to_owned(),
-        None => match c["adapter"].as_str().map(str::trim).unwrap_or("") {
-            "fal-queue" => "fal".to_owned(),
-            "comfyui" => "comfyui".to_owned(),
-            "openai-images" | "openai-responses" => "openai".to_owned(),
-            "google-gemini" => "google".to_owned(),
-            other if !other.is_empty() => other.to_owned(),
-            _ => "generic".to_owned(),
-        },
+// Keep the selected provider identity for validation, but resolve its displayed
+// brand using the configured endpoint instead of mistaking a wire protocol for
+// a provider. Do not expose private base URLs in Studio response metadata.
+fn studio_identity(provider: &str, adapter: &str, base_url: &str) -> (String, String) {
+    use crate::router::brand;
+    let explicit = provider.trim();
+    let adapter = adapter.trim();
+    let resolved = brand::resolve_serving_provider(explicit, adapter, base_url, "");
+    let pid = if !explicit.is_empty() {
+        explicit.to_owned()
+    } else if resolved != "generic" || !base_url.trim().is_empty() {
+        resolved.clone()
+    } else {
+        match adapter {
+            "openai-responses" => "openai",
+            "google-gemini" => "google",
+            "" => "generic",
+            other => other,
+        }
+        .to_owned()
     };
+    let icon_id = if explicit.eq_ignore_ascii_case("custom") {
+        resolved
+    } else {
+        icons::canonical_id(&pid).to_owned()
+    };
+    (pid, icon_id)
+}
+
+pub(super) fn enrich_connection(c: &mut Value, base_url: &str) {
+    let (pid, icon_id) = studio_identity(
+        c["provider"].as_str().unwrap_or(""),
+        c["adapter"].as_str().unwrap_or(""),
+        base_url,
+    );
     c["provider"] = json!(pid);
-    c["icon"] = icons::icon_meta(&pid);
+    c["icon"] = icons::icon_meta(&icon_id);
 }
 
 pub(super) fn configured_models(
@@ -36,6 +55,11 @@ pub(super) fn configured_models(
     mode: Option<&str>,
 ) -> Vec<Value> {
     use crate::router::{probe, wire};
+    let (_, icon_id) = studio_identity(
+        c["provider"].as_str().unwrap_or(""),
+        c["adapter"].as_str().unwrap_or(""),
+        c["baseUrl"].as_str().unwrap_or(""),
+    );
     crate::error::array(&c["configuredModels"])
         .iter()
         .filter_map(|entry| {
@@ -60,7 +84,7 @@ pub(super) fn configured_models(
                 "bindings":row.and_then(|r|r.limits.get("bindings")),
                 "public_urls":row.is_some_and(|r|r.limits["public_urls"]==true),
                 "parameters":row.map(wire::control_specs),
-                "icon":icons::icon_meta(provider),
+                "icon":icons::icon_meta(&icon_id),
             }))
         })
         .collect()
@@ -250,7 +274,7 @@ impl Studio {
             let (_, c) = self.app.current()?.config.select(Some(name))?;
             let mut meta =
                 json!({"provider":c["provider"].as_str(),"adapter":c["adapter"].as_str()});
-            enrich_connection(&mut meta);
+            enrich_connection(&mut meta, c["baseUrl"].as_str().unwrap_or(""));
             let models = configured_models(
                 &c,
                 meta["provider"].as_str().unwrap_or("generic"),
@@ -318,10 +342,17 @@ impl Studio {
         let mut v = typed(&res)?;
         if let Some(arr) = v["connections"].as_array_mut() {
             for c in arr {
-                enrich_connection(c);
-                if let Some(name) = c["name"].as_str()
-                    && let Ok((_, cfg)) = snap.config.select(Some(name))
-                {
+                let selected = c["name"]
+                    .as_str()
+                    .and_then(|name| snap.config.select(Some(name)).ok());
+                enrich_connection(
+                    c,
+                    selected
+                        .as_ref()
+                        .and_then(|(_, cfg)| cfg["baseUrl"].as_str())
+                        .unwrap_or(""),
+                );
+                if let Some((_, cfg)) = selected {
                     let routes =
                         configured_models(&cfg, c["provider"].as_str().unwrap_or("generic"), None);
                     c["routes"] = Value::Object(
@@ -511,9 +542,30 @@ mod tests {
             if let Some(p) = provider {
                 c["provider"] = json!(p);
             }
-            enrich_connection(&mut c);
+            enrich_connection(&mut c, "");
             assert_eq!(c["provider"], expected);
             assert!(c["icon"].is_object());
         }
     }
+    #[test]
+    fn studio_brand_uses_endpoint_for_unbranded_compatible_connections() {
+        for adapter in ["openai-images", "openai-responses"] {
+            for (provider, base, expected_provider, expected_icon) in [
+                ("", "https://example.org/v1", "generic", "generic"),
+                ("", "https://api.openai.com.example.org/v1", "generic", "generic"),
+                ("", "https://api.openai.com/v1", "openai", "openai"),
+                ("", "https://openrouter.ai/api/v1", "openrouter", "openrouter"),
+                ("custom", "https://example.org/v1", "custom", "generic"),
+                ("custom", "https://openrouter.ai/api/v1", "custom", "openrouter"),
+                ("openai", "https://example.org/v1", "openai", "openai"),
+            ] {
+                let mut metadata = json!({"provider": provider, "adapter": adapter});
+                enrich_connection(&mut metadata, base);
+                assert_eq!(metadata["provider"], expected_provider);
+                assert_eq!(metadata["icon"]["provider_id"], expected_icon);
+                assert!(metadata.get("baseUrl").is_none());
+            }
+        }
+    }
+
 }
