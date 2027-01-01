@@ -328,6 +328,21 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(op)
         }
         "civitai" => {
+            if input.model.provider == "civitai" && id == "flux2/klein" {
+                // The selected route represents direct Klein createImage, not
+                // an arbitrary workflow (which can have different costs and inputs).
+                for (field, expected) in [
+                    ("engine", "flux2"),
+                    ("model", "klein"),
+                    ("operation", "createImage"),
+                ] {
+                    if let Some(value) = obj.get(field)
+                        && value.as_str() != Some(expected)
+                    {
+                        return Err(invalid("Select a matching Civitai Klein createImage route."));
+                    }
+                }
+            }
             let (default_engine, default_model) = match id.split_once('/') {
                 Some(("flux1", _)) => ("flux1", "dev"),
                 Some(("sdxl", _)) => ("sdxl", "base"),
