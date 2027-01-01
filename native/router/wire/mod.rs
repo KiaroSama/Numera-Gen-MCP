@@ -11,6 +11,8 @@ mod replicate;
 mod replies;
 mod tasks;
 #[cfg(test)]
+mod tests_bfl_klein;
+#[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
 mod tests_image;
@@ -124,6 +126,9 @@ fn allowed(model: &Model) -> &'static str {
         "gemini-image" => "resolution aspect_ratio seed temperature",
         "vertex-imagen" => {
             "aspect_ratio n negative_prompt seed enhance_prompt person_generation output_format"
+        }
+        "bfl-image" if model.provider == "bfl" && model.id == "flux-2-klein-4b" => {
+            "width height seed output_format safety_tolerance"
         }
         "bfl-image" if model.id == "flux-3.1-image" => {
             "width height resolution aspect_ratio output_format safety_tolerance grounding mode"
@@ -592,6 +597,9 @@ impl Input<'_> {
                 body["references"] = json!(ordered_refs);
             }
             return Ok(Operation::new("gflow-cli", body));
+        }
+        if self.model.provider == "bfl" && self.model.id == "flux-2-klein-4b" {
+            return image::prepare_bfl_klein_4b(self);
         }
         if self.request.mode.ends_with("-image") {
             image::prepare(self)

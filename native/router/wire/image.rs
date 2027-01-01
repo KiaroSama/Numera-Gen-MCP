@@ -393,3 +393,25 @@ pub(super) fn vertex(input: &Input<'_>) -> Result<String> {
         input.model.id
     ))
 }
+
+/// Pinned public FLUX.2 Klein 4B does not accept prompt upsampling or masks.
+pub(super) fn prepare_bfl_klein_4b(input: &Input<'_>) -> Result<Operation> {
+    let mut body = input.parameters.clone();
+    if body["safety_tolerance"].as_u64().is_some_and(|level| level > 5) {
+        return Err(invalid("This route supports the standard organization safety range of 0 to 5."));
+    }
+    body["prompt"] = json!(input.prompt()?);
+    let images = input.images()?;
+    if images.len() > 4 {
+        return Err(invalid("FLUX.2 Klein 4B accepts at most four references."));
+    }
+    for (index, url) in images.into_iter().enumerate() {
+        let field = if index == 0 {
+            "input_image".to_owned()
+        } else {
+            format!("input_image_{}", index + 1)
+        };
+        body[field] = json!(data(url)?);
+    }
+    Ok(Operation::new("flux-2-klein-4b", body))
+}

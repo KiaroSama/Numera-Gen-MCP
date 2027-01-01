@@ -1,6 +1,6 @@
 # Provider preview evidence, 2026-12-30
 
-The coverage manifest is a conditional capability inventory, not a claim that 1,669 models were executed. Schema 2 enumerates each model's modes and transport, rejects missing/duplicate modes in CI, and records exact upstream revisions for every supported claim. Unverified routes have no fabricated revision or fixture.
+The coverage manifest is a conditional capability inventory, not a claim that 1,670 models were executed. Schema 2 enumerates each model's modes and transport, rejects missing/duplicate modes in CI, and records exact upstream revisions for every supported claim. Unverified routes have no fabricated revision or fixture.
 
 ## Pinned primary sources
 
