@@ -8825,7 +8825,7 @@
       ],
       "engine": "grok-edit",
       "disposition": "api",
-      "note": null,
+      "note": "Editing inherits source duration; extension adds 2\u201310 seconds (provider default 6). Both inherit source aspect ratio and resolution capped at 720p.",
       "docs": "https://docs.grok.com/developers/model-capabilities/images/generation"
     },
     {

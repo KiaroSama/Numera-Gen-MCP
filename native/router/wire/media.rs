@@ -235,18 +235,15 @@ fn grok(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
             .and_then(|m| m.remove("operation"))
             .ok_or_else(|| invalid("Choose edit or extend."))?;
         obj["video"] = json!({"url":source.url});
+        let duration = obj.get("duration");
+        let extension_duration_ok =
+            duration.is_none_or(|v| v.as_u64().is_some_and(|v| (2..=10).contains(&v)));
         let op = match task.as_str() {
-            Some("edit") if obj.get("duration").is_none() => "videos/edits",
-            Some("extend")
-                if obj["duration"]
-                    .as_u64()
-                    .is_some_and(|v| (2..=10).contains(&v)) =>
-            {
-                "videos/extensions"
-            }
+            Some("edit") if duration.is_none() => "videos/edits",
+            Some("extend") if extension_duration_ok => "videos/extensions",
             _ => {
                 return Err(invalid(
-                    "Editing keeps the source length. Choose 2–10 seconds to extend a clip.",
+                    "Editing keeps the source length. For extension, omit duration for the provider default of 6 seconds or choose 2–10 seconds.",
                 ));
             }
         };

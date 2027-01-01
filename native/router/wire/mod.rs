@@ -159,7 +159,7 @@ fn allowed(model: &Model) -> &'static str {
         "venice-video" => "duration resolution aspect_ratio audio hdr bitrate_mode negative_prompt",
         "venice-music" => "duration_seconds lyrics_prompt force_instrumental loop",
         "grok-video" => "aspect_ratio duration resolution",
-        "grok-edit" => "operation duration resolution",
+        "grok-edit" => "operation duration",
         "meta-video" | "relay-video" => "duration ratio size aspect_ratio",
         "veo" => "aspect_ratio duration resolution generate_audio negative_prompt seed",
         "surplus-video" => "duration_seconds aspect_ratio resolution",
