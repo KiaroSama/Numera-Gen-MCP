@@ -67,7 +67,42 @@ fn kling(input: &Input<'_>, prompt: &str) -> Result<Operation> {
     Ok(op)
 }
 
+pub(super) const MUSE_VIDEO: &str = "meta/muse-video-2.0/text-to-video";
+
+pub(super) fn is_muse_video(row: &crate::router::catalog::Model) -> bool {
+    row.provider == "higgsfield" && row.engine == "higgsfield" && row.id == MUSE_VIDEO
+}
+
+fn muse_video(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
+    if input.request.mode != "text-to-video" || !input.refs.is_empty() {
+        return Err(invalid("Muse Video text-to-video takes no media references."));
+    }
+    let prompt = input.prompt()?;
+    if prompt.chars().count() > 32_000 {
+        return Err(invalid("Muse Video accepts up to 32000 prompt characters."));
+    }
+    if obj
+        .get("duration")
+        .is_some_and(|v| !v.as_u64().is_some_and(|n| (4..=30).contains(&n)))
+    {
+        return Err(invalid("Muse Video requires 4–30 whole seconds."));
+    }
+    if obj.get("resolution").is_some_and(|v| v != "720p")
+        || obj.get("aspect_ratio").is_some_and(|v| {
+            !matches!(v.as_str(), Some("16:9" | "9:16" | "4:3" | "3:4" | "1:1" | "21:9"))
+        })
+    {
+        return Err(invalid("Choose a supported Muse Video resolution and aspect ratio."));
+    }
+    obj["prompt"] = json!(prompt);
+    // Preserve the provider defaults when controls are omitted.
+    Ok(Operation::new(MUSE_VIDEO, obj))
+}
+
 fn higgsfield(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
+    if is_muse_video(input.model) {
+        return muse_video(input, obj);
+    }
     for (kind, key, role) in [
         (Kind::Image, "image_urls", "image"),
         (Kind::Video, "video_urls", "video"),

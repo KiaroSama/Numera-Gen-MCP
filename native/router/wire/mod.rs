@@ -150,6 +150,7 @@ fn allowed(model: &Model) -> &'static str {
         "uncensored-image" => "image_width image_height",
         "kling" => "resolution duration aspect_ratio prompt_mode",
         "kling-draft" => "draft_id",
+        "higgsfield" if media::is_muse_video(model) => "duration resolution aspect_ratio",
         "higgsfield" => {
             "duration resolution aspect_ratio generate_audio camera_movement camera_lens camera_aperture camera_model era genre pacing light color_palette"
         }

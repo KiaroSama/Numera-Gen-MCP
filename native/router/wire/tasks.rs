@@ -225,6 +225,14 @@ fn row_for_job<'a>(engine: &str, id: &str, obj: &'a Value) -> Result<&'a Value> 
     Ok(item)
 }
 
+fn validated_job_row<'a>(row: &Model, id: &str, data: &'a Value) -> Result<&'a Value> {
+    let obj = row_for_job(&row.engine, id, data)?;
+    if super::media::is_muse_video(row) && obj["request_id"] != id {
+        return Err(unexpected());
+    }
+    Ok(obj)
+}
+
 async fn authenticated(s: &Session<'_>, id: &str, obj: &Value) -> Result<Outcome> {
     let kind = output(s.model)?;
     let mut artifacts = vec![];
@@ -281,6 +289,15 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
             if let Some(id) = obj["outputs"][0]["id"].as_str().filter(|v| safe_id(v)) {
                 return Ok(Outcome::Draft(items, id.to_owned()));
             }
+        }
+        "higgsfield" if super::media::is_muse_video(model) => {
+            if !obj["video"]["url"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("https://"))
+            {
+                return Err(unexpected());
+            }
+            return single(kind, &obj["video"]["url"]);
         }
         "higgsfield" | "grok-video" | "grok-edit" => return single(kind, &obj["video"]["url"]),
         "luma-image" => return single(kind, &obj["assets"]["image"]),
@@ -432,7 +449,7 @@ pub async fn poll(
             .collect::<Result<Vec<_>>>()?;
         return Ok(Outcome::Complete(files));
     }
-    let obj = row_for_job(&row.engine, id, &data)?;
+    let obj = validated_job_row(row, id, &data)?;
     if let Some(state) = status(obj)? {
         return Ok(state);
     }
@@ -475,6 +492,28 @@ pub async fn cancel(
 #[cfg(test)]
 mod branch_tests {
     use super::*;
+
+    #[test]
+    fn muse_video_requires_matching_job_and_https_video() {
+        let catalog = crate::router::catalog::get().unwrap();
+        let row = catalog.model("higgsfield", super::super::media::MUSE_VIDEO).unwrap();
+        let handle = json!({"id":"j1","kind":"generator","engine":"higgsfield"});
+        for bad in [
+            json!({"status":"completed","video":{"url":"https://example.invalid/v.mp4"}}),
+            json!({"request_id":"j2","status":"completed","video":{"url":"https://example.invalid/v.mp4"}}),
+            json!({"request_id":"j1","is_fallback":true}),
+        ] {
+            assert!(validated_job_row(row, "j1", &bad).is_err());
+        }
+        let good = json!({"request_id":"j1","status":"completed","video":{"url":"https://example.invalid/v.mp4"}});
+        let obj = validated_job_row(row, "j1", &good).unwrap();
+        assert!(matches!(finished(row, obj, &handle).unwrap(), Outcome::Complete(items) if items.len() == 1 && items[0].kind == Kind::Video));
+        for invalid_url in ["data:video/mp4;base64,AA==", "http://example.invalid/v.mp4", "https://USER@example.invalid/v.mp4"] {
+            assert!(finished(row, &json!({"video":{"url":invalid_url}}), &handle).is_err());
+        }
+        let cinema = catalog.model("higgsfield", "higgsfield/cinema-studio/4.0").unwrap();
+        assert!(validated_job_row(cinema, "j1", &json!({"status":"queued"})).is_ok());
+    }
 
     #[test]
     fn task_helpers_cover_every_clause() {
