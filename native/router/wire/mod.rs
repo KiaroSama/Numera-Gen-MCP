@@ -23,6 +23,8 @@ mod tests_prepare_media;
 #[cfg(test)]
 mod tests_preview;
 #[cfg(test)]
+mod tests_recraft_edit;
+#[cfg(test)]
 mod tests_replies;
 #[cfg(test)]
 mod tests_replies_more;
@@ -261,8 +263,15 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
     m.limits["max_outputs"].as_u64().unwrap_or(10)
 }
 
+fn legacy_recraft_edit(model: &Model) -> bool {
+    model.provider == "recraft" && matches!(model.id.as_str(), "recraftv3" | "recraftv4")
+}
+
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
+        "openai-image" if legacy_recraft_edit(model) => {
+            json!({"strength":{"type":"number","min":0.0,"max":1.0}})
+        }
         "novel-image" => novel::control_specs(),
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
@@ -286,6 +295,13 @@ pub fn controls(model: &Model) -> Vec<String> {
             .keys()
             .filter(|s| s.as_str() != "input_references")
             .cloned()
+            .collect();
+    }
+    if legacy_recraft_edit(model) {
+        return allowed(model)
+            .split_ascii_whitespace()
+            .chain(["strength", "seed"])
+            .map(str::to_owned)
             .collect();
     }
     allowed(model)
@@ -503,6 +519,9 @@ impl Input<'_> {
         }
         if realtime_ws::handles(engine) {
             return realtime_ws::prepare(self);
+        }
+        if legacy_recraft_edit(self.model) && self.request.mode == "image-to-image" {
+            return image::recraft_edit(self);
         }
         let fields = allowed(self.model);
         let map = self
