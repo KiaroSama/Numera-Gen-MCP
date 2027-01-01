@@ -540,3 +540,187 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
 }
+
+#[test]
+fn topaz_standard_v2_creativity_is_optional_typed_and_model_specific() {
+    use crate::router::{catalog, wire};
+    use wire::tests_prepare::{input_ref, png_data, prep, ref_item, req};
+
+    let cat = catalog::get().unwrap();
+    let standard = cat.model("topaz", "Standard V2").unwrap();
+    let high_fidelity = cat.model("topaz", "High Fidelity V2").unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let url = png_data();
+    let refs = [ref_item(Kind::Image, "image", &url)];
+    let run = |m: &Model, parameters: Value| {
+        let request = req(
+            "image-to-image",
+            Some("upscale"),
+            parameters,
+            vec![input_ref(Kind::Image, "image", &url)],
+        );
+        prep(m, &request, &refs, &conn)
+    };
+    let existing = "sharpen denoise fix_compression output_format face_enhancement face_enhancement_strength subject_detection";
+    assert_eq!(wire::controls(high_fidelity).join(" "), existing);
+    assert_eq!(
+        wire::controls(standard).join(" "),
+        format!("{existing} face_enhancement_creativity")
+    );
+    assert_eq!(
+        wire::control_specs(standard)["face_enhancement_creativity"],
+        json!({"type":"number","min":0,"max":1})
+    );
+    assert!(wire::control_specs(high_fidelity)["face_enhancement_creativity"].is_null());
+    for creativity in [json!(0), json!(0.35), json!(1)] {
+        let op = run(
+            standard,
+            json!({"sharpen":0.4,"face_enhancement":false,"face_enhancement_creativity":creativity}),
+        )
+        .unwrap();
+        assert_eq!(op.path, "enhance/async");
+        assert!(op.multipart);
+        assert_eq!(op.identity()["parts"], json!(["image"]));
+        assert_eq!(op.data()["face_enhancement_creativity"], creativity);
+        assert_eq!(op.data()["sharpen"], 0.4);
+        assert_eq!(op.data()["face_enhancement"], false);
+    }
+    for m in [standard, high_fidelity] {
+        assert_eq!(
+            run(m, json!({"sharpen":0.4})).unwrap().data()["sharpen"],
+            0.4
+        );
+        assert!(
+            run(m, json!({}))
+                .unwrap()
+                .data()
+                .get("face_enhancement_creativity")
+                .is_none()
+        );
+    }
+    for value in [
+        json!(-0.01),
+        json!(1.01),
+        json!("0.5"),
+        json!(true),
+        Value::Null,
+        json!([]),
+    ] {
+        assert!(run(standard, json!({"face_enhancement_creativity":value})).is_err());
+    }
+    assert!(run(high_fidelity, json!({"face_enhancement_creativity":0.5})).is_err());
+}
+
+#[tokio::test]
+async fn topaz_standard_v2_creativity_reaches_real_multipart_transport() {
+    use crate::{
+        config::snapshot_credentials,
+        router::{catalog, wire},
+        runtime_paths::RuntimePaths,
+    };
+    use std::{collections::HashMap, path::PathBuf, time::Duration};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    use tokio_util::sync::CancellationToken;
+    use wire::tests_prepare::{input_ref, png_data, ref_item, req};
+
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".ci-work")
+        .join(format!("topaz-creativity-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let _cleanup = Cleanup(folder.clone());
+    let rt = RuntimePaths::new(&folder).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/image/v1", listener.local_addr().unwrap());
+    let conn = ConfigValue::from_serde(&json!({
+        "baseUrl":base,"adapter":"generator","auth":{"type":"bearer","apiKey":"fixture"},
+        "allowLocalHttp":true,"allowInsecureLocalhost":true,"timeoutMs":5000
+    }))
+    .unwrap();
+    let pinned = snapshot_credentials(&conn, &HashMap::new(), &rt).await.unwrap();
+    let cancel = CancellationToken::new();
+    let url = png_data();
+    let refs = [ref_item(Kind::Image, "image", &url)];
+    let request = req(
+        "image-to-image",
+        Some("upscale"),
+        json!({"face_enhancement_creativity":0.5,"sharpen":0.4}),
+        vec![input_ref(Kind::Image, "image", &url)],
+    );
+    let cat = catalog::get().unwrap();
+    let input = Input {
+        model: cat.model("topaz", "Standard V2").unwrap(),
+        request: &request,
+        refs: &refs,
+        parameters: &request.parameters,
+        connection: &conn,
+    };
+    let op = input.prepare().unwrap();
+    let capture = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut packet = Vec::new();
+        let mut chunk = [0u8; 1024];
+        let (header_end, length) = loop {
+            let n = socket.read(&mut chunk).await.unwrap();
+            assert!(n != 0);
+            packet.extend_from_slice(&chunk[..n]);
+            assert!(packet.len() <= 16_384);
+            if let Some(pos) = packet.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = std::str::from_utf8(&packet[..pos]).unwrap();
+                assert!(head.starts_with("POST /image/v1/enhance/async HTTP/1.1\r\n"));
+                assert!(
+                    head.to_ascii_lowercase()
+                        .contains("content-type: multipart/form-data;")
+                );
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (key, value) = line.split_once(':')?;
+                        key.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().unwrap())
+                    })
+                    .unwrap();
+                assert!(length <= 16_384);
+                break (pos + 4, length);
+            }
+        };
+        while packet.len() < header_end + length {
+            let n = socket.read(&mut chunk).await.unwrap();
+            assert!(n != 0);
+            packet.extend_from_slice(&chunk[..n]);
+            assert!(packet.len() <= 16_384);
+        }
+        let body = &packet[header_end..header_end + length];
+        let field = b"name=\"face_enhancement_creativity\"\r\n\r\n0.5\r\n";
+        assert_eq!(body.windows(field.len()).filter(|w| *w == field).count(), 1);
+        let name = b"name=\"image\";";
+        assert_eq!(body.windows(name.len()).filter(|w| *w == name).count(), 1);
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let original = STANDARD.decode(url.split_once(',').unwrap().1).unwrap();
+        assert!(body.windows(original.len()).any(|w| w == original.as_slice()));
+        let response = b"{\"process_id\":\"fixture-topaz\"}";
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len());
+        socket.write_all(head.as_bytes()).await.unwrap();
+        socket.write_all(response).await.unwrap();
+    };
+    let (outcome, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            wire::submit(&input, &pinned, op, "fixture-topaz", 1_000_000, &cancel),
+            capture
+        )
+    })
+    .await
+    .unwrap();
+    let wire::Outcome::Pending(handle) = outcome.unwrap() else {
+        panic!("expected the synthetic pending receipt");
+    };
+    assert_eq!(handle["id"], "fixture-topaz");
+}

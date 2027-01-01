@@ -27,6 +27,10 @@ pub fn handles(engine: &str) -> bool {
     ENGINES.contains(&engine)
 }
 
+pub(super) fn topaz_standard_v2(model: &crate::router::catalog::Model) -> bool {
+    model.provider == "topaz" && model.engine == "topaz-image" && model.id == "Standard V2"
+}
+
 pub fn allowed_fields(engine: &str) -> &'static str {
     match engine {
         "luma-image" => "aspect_ratio seed",
@@ -195,6 +199,16 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                     "subject_detection",
                 ],
             );
+            if let Some(value) = p.get("face_enhancement_creativity") {
+                if !topaz_standard_v2(input.model)
+                    || !value.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n))
+                {
+                    return Err(invalid(
+                        "Face enhancement creativity requires Topaz Standard V2 and a number from 0 to 1.",
+                    ));
+                }
+                body["face_enhancement_creativity"] = value.clone();
+            }
             let mut op = Operation::new("enhance/async", body).multipart();
             op.file("image", src);
             Ok(op)
