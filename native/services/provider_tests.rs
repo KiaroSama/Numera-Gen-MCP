@@ -467,3 +467,25 @@ fn gflow_mime_sniff_and_dir_containment() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&outside);
 }
+
+#[test]
+fn recraft_edit_geometry_enforces_documented_raster_limits() {
+    let catalog = catalog::get().unwrap();
+    for id in ["recraftv3", "recraftv4"] {
+        let row = catalog.model("recraft", id).unwrap();
+        for (w,h,bytes,mime,valid) in [
+            (256,256,100,"image/png",true),
+            (255,256,100,"image/png",false),
+            (4097,256,100,"image/png",false),
+            (4096,4096,100,"image/webp",false),
+            (1024,1024,20_000_000,"image/png",false),
+            (1024,1024,100,"image/gif",false),
+        ] {
+            let info = Inspected {
+                kind: Kind::Image, mime: mime.into(), format: "fixture".into(),
+                metadata: sjson!({"width":w,"height":h}),
+            };
+            assert_eq!(Geometry::default().check(row,&info,"base",bytes).is_ok(),valid);
+        }
+    }
+}

@@ -103,6 +103,19 @@ impl Geometry {
                 ));
             }
 
+            if row.provider == "recraft"
+                && matches!(row.id.as_str(), "recraftv3" | "recraftv4")
+                && (!matches!(info.mime.as_str(), "image/png" | "image/jpeg" | "image/webp")
+                    || w.min(h) < 256
+                    || w.max(h) > 4096
+                    || w.saturating_mul(h) > 16_000_000
+                    || bytes >= 20_000_000)
+            {
+                return Err(invalid(
+                    "Recraft editing requires PNG, JPEG or WebP, 256–4096 pixels per side, at most 16 MP and under 20 MB.",
+                ));
+            }
+
             if row.provider == "adobe" && bytes > 10 * 1024 * 1024 {
                 return Err(invalid(
                     "Firefly reference images must fit the 10 MB limit.",

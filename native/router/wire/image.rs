@@ -393,3 +393,58 @@ pub(super) fn vertex(input: &Input<'_>) -> Result<String> {
         input.model.id
     ))
 }
+
+/// Recraft V3/V4 image-to-image is a JSON transformation, not OpenAI multipart edits.
+pub(super) fn recraft_edit(input: &Input<'_>) -> Result<Operation> {
+    let parameters = input
+        .parameters
+        .as_object()
+        .ok_or_else(|| invalid("Enter Recraft edit parameters."))?;
+    if parameters
+        .keys()
+        .any(|key| !matches!(key.as_str(), "strength" | "n" | "seed" | "output_format"))
+    {
+        return Err(invalid("This Recraft edit cannot accept the supplied parameter."));
+    }
+    let strength = input.parameters["strength"]
+        .as_f64()
+        .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+        .ok_or_else(|| invalid("Recraft image-to-image requires strength between 0 and 1."))?;
+    let source = input.one(Kind::Image, &["base", "reference", "image"])?;
+    if !["data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"]
+        .iter()
+        .any(|prefix| source.url.starts_with(*prefix))
+    {
+        return Err(invalid("Choose a validated PNG, JPEG or WebP source."));
+    }
+    let prompt = input.prompt()?;
+    let max_prompt = if input.model.id == "recraftv3" { 1000 } else { 10000 };
+    if prompt.chars().count() > max_prompt {
+        return Err(invalid("The prompt exceeds the Recraft model limit."));
+    }
+    let mut body = json!({
+        "model":input.model.id,
+        "prompt":prompt,
+        "image_url":source.url,
+        "strength":strength
+    });
+    if let Some(count) = parameters.get("n") {
+        if !count.as_u64().is_some_and(|value| (1..=6).contains(&value)) {
+            return Err(invalid("Recraft accepts 1 to 6 images per transformation."));
+        }
+        body["n"] = count.clone();
+    }
+    if let Some(seed) = parameters.get("seed") {
+        if !seed.as_u64().is_some_and(|value| value <= u64::from(u32::MAX)) {
+            return Err(invalid("Choose a valid Recraft seed."));
+        }
+        body["random_seed"] = seed.clone();
+    }
+    if let Some(format) = parameters.get("output_format") {
+        if !matches!(format.as_str(), Some("png" | "webp")) {
+            return Err(invalid("Choose PNG or WebP for Recraft raster output."));
+        }
+        body["image_format"] = format.clone();
+    }
+    Ok(Operation::new("images/imageToImage", body))
+}
