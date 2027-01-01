@@ -281,6 +281,24 @@ fn shape(input: &Input<'_>) -> Result<Operation> {
     let mut body = input.parameters.clone();
     let tripo = input.model.engine == "tripo";
     if tripo {
+        if input.model.provider == "tripo"
+            && matches!(
+                input.model.id.as_str(),
+                "v3.5-20261108" | "v3.1-20260211" | "P2-20260801" | "P1-20260311"
+            )
+            && body["texture"] == false
+        {
+            // Tripo defaults PBR to true, which overrides texture=false.
+            // Honor an explicit geometry-only request without changing other defaults.
+            if body["pbr"] == true {
+                return Err(invalid(
+                    "Tripo PBR requires textures; disable PBR or enable textures.",
+                ));
+            }
+            if body.get("pbr").is_none() {
+                body["pbr"] = json!(false);
+            }
+        }
         body["model"] = json!(input.model.id);
     } else {
         body["target_formats"] = json!(["glb"]);
