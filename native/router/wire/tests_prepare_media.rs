@@ -683,3 +683,109 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn vertex_veo_fast_subject_references_preserve_order_and_route_limits() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let fast = catalog
+        .model("vertex", "veo-3.1-fast-generate-001")
+        .unwrap();
+    let standard = catalog.model("vertex", "veo-3.1-generate-001").unwrap();
+    let conn = cjson!({"projectId":"proj-1","location":"us-central1"});
+    let png = png_data();
+    let jpeg = concat!(
+        "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsL",
+        "DBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/",
+        "8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z"
+    );
+    let refs = [
+        ref_item(Kind::Image, "reference", &png),
+        ref_item(Kind::Image, "reference", jpeg),
+        ref_item(Kind::Image, "reference", &png),
+    ];
+    let first = ref_item(Kind::Image, "first_frame", &png);
+    let last = ref_item(Kind::Image, "last_frame", &png);
+    let prepare = |m: &crate::router::catalog::Model,
+                   refs: &[crate::media::fal::Reference],
+                   params: serde_json::Value| {
+        let inputs = refs
+            .iter()
+            .map(|r| input_ref(r.kind, &r.role, &r.url))
+            .collect();
+        prep(
+            m,
+            &req("image-to-video", Some("turn"), params, inputs),
+            refs,
+            &conn,
+        )
+    };
+    let expected = [
+        json!({"image":{"bytesBase64Encoded":png.split_once(',').unwrap().1,
+            "mimeType":"image/png"},"referenceType":"asset"}),
+        json!({"image":{"bytesBase64Encoded":jpeg.split_once(',').unwrap().1,
+            "mimeType":"image/jpeg"},"referenceType":"asset"}),
+        json!({"image":{"bytesBase64Encoded":png.split_once(',').unwrap().1,
+            "mimeType":"image/png"},"referenceType":"asset"}),
+    ];
+    for resolution in ["720p", "1080p"] {
+        for n in 1..=3 {
+            let op = prepare(
+                fast,
+                &refs[..n],
+                json!({"duration":8,"resolution":resolution}),
+            )
+            .unwrap();
+            assert_eq!(
+                op.path,
+                "projects/proj-1/locations/us-central1/publishers/google/models/veo-3.1-fast-generate-001:predictLongRunning"
+            );
+            assert_eq!(
+                op.data(),
+                &json!({"instances":[{"prompt":"turn","referenceImages":&expected[..n]}],
+                    "parameters":{"durationSeconds":8,"resolution":resolution,"sampleCount":1}})
+            );
+        }
+    }
+    for params in [
+        json!({}),
+        json!({"duration":4}),
+        json!({"duration":6}),
+        json!({"duration":8,"resolution":"4K"}),
+    ] {
+        assert!(prepare(fast, &refs[..1], params).is_err());
+    }
+    for invalid in [
+        vec![
+            refs[0].clone(),
+            refs[1].clone(),
+            refs[2].clone(),
+            refs[0].clone(),
+        ],
+        vec![first.clone(), refs[0].clone()],
+        vec![refs[0].clone(), first.clone()],
+        vec![last.clone(), refs[0].clone()],
+        vec![ref_item(Kind::Image, "mask", &png)],
+        vec![ref_item(
+            Kind::Image,
+            "reference",
+            "data:image/webp;base64,AA==",
+        )],
+        vec![ref_item(Kind::Video, "reference", &png)],
+    ] {
+        assert!(prepare(fast, &invalid, json!({"duration":8})).is_err());
+    }
+    let frames = prepare(fast, &[first, last], json!({"duration":4})).unwrap();
+    let instance = &frames.data()["instances"][0];
+    assert!(instance["image"].is_object());
+    assert!(instance["lastFrame"].is_object());
+    assert!(instance.get("referenceImages").is_none());
+    assert!(prepare(standard, &refs, json!({"duration":8})).is_ok());
+
+    for (provider, id) in [
+        ("google", "veo-3.1-fast-generate-001"),
+        ("vertex", "veo-3.1-fast-generate-preview"),
+    ] {
+        let other = model(provider, id, "veo", &["image-to-video"], fast.limits.clone());
+        assert!(prepare(&other, &refs[..1], json!({"duration":8})).is_err());
+    }
+}
