@@ -764,3 +764,6 @@ fn runway_video_image_and_audio_error_branches() {
     );
     assert!(prepare(&make_input(seed_aud, &req_sa, &[], &json!({}), &conn)).is_ok());
 }
+
+#[path = "runway_framerate_tests.rs"]
+mod runway_framerate_tests;

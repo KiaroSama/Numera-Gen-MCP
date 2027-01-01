@@ -11301,7 +11301,7 @@
       ],
       "engine": "runway-upscale",
       "disposition": "api",
-      "note": "Runway documented audio, speech, music, or SFX selector.",
+      "note": "Runway frame-rate enhancement: targetFramerate is required; one source video, one output. Provider source duration limit is 300 seconds.",
       "docs": "https://docs.dev.runwayml.com/"
     },
     {
