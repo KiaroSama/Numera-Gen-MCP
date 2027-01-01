@@ -29,7 +29,7 @@ pub fn handles(engine: &str) -> bool {
 
 pub fn allowed_fields(engine: &str) -> &'static str {
     match engine {
-        "luma-image" => "aspect_ratio seed",
+        "luma-image" => "aspect_ratio output_format",
         "luma-video" => "resolution duration aspect_ratio loop",
         "minimax-image" => "aspect_ratio width height n response_format seed prompt_optimizer",
         "minimax-video" => "resolution duration prompt_optimizer",
@@ -99,14 +99,47 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
 
     match engine {
         "luma-image" => {
+            let params = p
+                .as_object()
+                .ok_or_else(|| invalid("Enter Photon controls."))?;
+            if params
+                .keys()
+                .any(|key| !matches!(key.as_str(), "aspect_ratio" | "output_format" | "n"))
+                || params.get("n").is_some_and(|value| value.as_u64() != Some(1))
+            {
+                return Err(invalid(
+                    "This Photon route cannot accept one or more controls.",
+                ));
+            }
             let mut body = json!({"model": input.model.id, "prompt": input.prompt()?});
-            copy_params(&mut body, p, &["aspect_ratio"]);
-            if mode == "image-to-image" && !input.refs.is_empty() {
+            if let Some(ratio) = params.get("aspect_ratio") {
+                if !matches!(
+                    ratio.as_str(),
+                    Some("1:1" | "3:4" | "4:3" | "9:16" | "16:9" | "9:21" | "21:9")
+                ) {
+                    return Err(invalid("Choose a supported Photon aspect ratio."));
+                }
+                body["aspect_ratio"] = ratio.clone();
+            }
+            if let Some(format) = params.get("output_format") {
+                body["format"] = json!(match format.as_str() {
+                    Some("png") => "png",
+                    Some("jpeg") => "jpg",
+                    _ => return Err(invalid("Choose PNG or JPEG for Photon output.")),
+                });
+            }
+            if mode == "image-to-image" {
+                if !(1..=4).contains(&input.refs.len()) {
+                    return Err(invalid("Photon accepts one to four image references."));
+                }
                 let mut refs = Vec::new();
-                for i in 0..input.refs.len() {
+                for (i, reference) in input.refs.iter().enumerate() {
+                    super::media_role(reference, Kind::Image, &["image", "reference", "base"])?;
                     refs.push(json!({"url": input.public(i)?}));
                 }
                 body["image_ref"] = json!(refs);
+            } else if mode != "text-to-image" || !input.refs.is_empty() {
+                return Err(invalid("Photon text-to-image does not accept references."));
             }
             Ok(Operation::new("generations/image", body))
         }

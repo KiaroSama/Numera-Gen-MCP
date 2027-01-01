@@ -14960,7 +14960,7 @@
       ],
       "engine": "luma-image",
       "disposition": "api",
-      "note": "Luma image model; catalog details only.",
+      "note": "Legacy Dream Machine Photon Flash image generation with public image references.",
       "docs": "https://docs.lumalabs.ai/docs/welcome"
     },
     {

@@ -4,7 +4,7 @@ Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged mo
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
 per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
-34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
+34 profiles have an API or Flow route. MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
 are discovery-only profiles. A model with the same name on another provider has its own
 contract and access rules. Check availability on the selected connection before submission.
 
@@ -34,6 +34,20 @@ through the reference pipeline. Do not supply credentials or file fields as scal
 - A listed model or a successful read-only probe does not establish generation access.
   The offline dispatch matrix checks request preparation. Actual permissions, quotas, billing,
   model-specific cross-field constraints and downloadable results still depend on the service.
+
+## Luma Dream Machine image routes
+
+The existing Luma profile uses the legacy Dream Machine API. [Photon and Photon Flash](https://docs.lumalabs.ai/docs/image-generation)
+generate from a prompt or up to four public HTTPS image references in their supplied order.
+The route accepts the seven documented aspect ratios and `output_format` (`png` or `jpeg`;
+the latter maps to the API's `jpg`). It does not accept a seed, a resolution preset,
+or unsupported media roles. The source files are not uploaded automatically.
+Style, character, and modify-image reference fields are not implemented by this route.
+
+The newer [Luma Agents API](https://docs.agents.lumalabs.ai/guides/model/) uses a
+different base URL (`https://agents.lumalabs.ai/v1`) and request/result contract for
+`uni-1`, `uni-1-max`, and `ray-3.2`. These models are not direct routes of the legacy
+profile. This change does not migrate existing connections or credentials.
 
 ## Other media engines
 
