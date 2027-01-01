@@ -267,6 +267,9 @@ pub(super) fn job(row: &Model, base: &str, obj: &Value) -> Result<Value> {
     };
     let id = raw.as_str().filter(|s| safe_id(s)).ok_or_else(unexpected)?;
     match engine {
+        "minimax-video" if super::legacy_ext::minimax_h3_video(row) => {
+            detail["api_version"] = json!(2);
+        }
         "venice-video" => {
             if let Some(download) = obj["download_url"].as_str() {
                 let url = url::Url::parse(download).map_err(|_| unexpected())?;

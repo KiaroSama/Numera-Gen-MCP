@@ -540,3 +540,43 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
 }
+
+#[test]
+fn minimax_h3_prepares_v2_content_and_keeps_legacy_wire() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    for id in ["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"] {
+        let m = model("minimax", id, "minimax-video", &["text-to-video", "image-to-video"]);
+        let op = prepare(&Input {
+            model: &m, request: &req("text-to-video", "A paper boat."),
+            refs: &[], parameters: &json!({"resolution":"768p","duration":5,"generate_audio":false}),
+            connection: &conn,
+        }).unwrap();
+        assert_eq!(op.data(), &json!({
+            "model":id,"content":[{"type":"text","text":"A paper boat."}],
+            "resolution":"768P","duration":5,"ratio":"16:9","response_format":"task","generate_audio":false
+        }));
+        let reference = Reference { kind:Kind::Image, role:"image".into(), url:"https://example.invalid/frame.png".into() };
+        let request = req_with_urls("image-to-video", "animate", &["https://example.invalid/frame.png"]);
+        let op = prepare(&Input {
+            model:&m, request:&request, refs:std::slice::from_ref(&reference),
+            parameters:&json!({}), connection:&conn,
+        }).unwrap();
+        assert_eq!(op.data()["content"][1], json!({"type":"image_url","image_url":{"url":"https://example.invalid/frame.png"},"role":"first_frame"}));
+        assert_eq!(op.data()["ratio"], "adaptive");
+        assert!(op.data().get("first_frame_image").is_none());
+        assert!(prepare(&Input {
+            model:&m, request:&request, refs:std::slice::from_ref(&reference),
+            parameters:&json!({"aspect_ratio":"16:9"}), connection:&conn,
+        }).is_err());
+        let handle = super::super::replies::job(&m, "https://api.minimax.io/v1", &json!({"task_id":"job_1"})).unwrap();
+        assert_eq!(handle["detail"]["api_version"], 2);
+    }
+    let m = model("minimax","MiniMax-Hailuo-2.3","minimax-video",&["text-to-video"]);
+    let op = prepare(&Input {
+        model:&m, request:&req("text-to-video","old"), refs:&[],
+        parameters:&json!({}), connection:&conn,
+    }).unwrap();
+    assert_eq!(op.data(), &json!({"model":"MiniMax-Hailuo-2.3","prompt":"old"}));
+    let handle = super::super::replies::job(&m, "https://api.minimax.io/v1", &json!({"task_id":"job_1"})).unwrap();
+    assert!(handle["detail"].get("api_version").is_none());
+}

@@ -204,6 +204,9 @@ fn allowed(model: &Model) -> &'static str {
         }
         "gflow" => "aspect_ratio resolution",
         "pollinations-image" => "width height seed response_format n",
+        "minimax-video" if legacy_ext::minimax_h3_video(model) => {
+            "duration resolution aspect_ratio generate_audio"
+        }
         eng if legacy_ext::handles(eng) => legacy_ext::allowed_fields(eng),
         eng if contracts_ext::handles(eng) => contracts_ext::allowed_fields(eng),
         eng if realtime_ws::handles(eng) => realtime_ws::allowed_fields(eng),

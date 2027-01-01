@@ -23,6 +23,11 @@ pub const ENGINES: &[&str] = &[
     "openrouter-audio",
 ];
 
+pub(super) fn minimax_h3_video(model: &crate::router::catalog::Model) -> bool {
+    model.provider == "minimax" && model.engine == "minimax-video"
+        && matches!(model.id.as_str(), "MiniMax-H3" | "MiniMax-H3-Highspeed" | "MiniMax-H3-Lite" | "MiniMax-H3-Max")
+}
+
 pub fn handles(engine: &str) -> bool {
     ENGINES.contains(&engine)
 }
@@ -142,6 +147,61 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 ],
             );
             Ok(Operation::new("image_generation", body))
+        }
+        "minimax-video" if minimax_h3_video(input.model) => {
+            let fields = p.as_object().ok_or_else(|| invalid("Supply a parameter object."))?;
+            if fields.keys().any(|key| !matches!(key.as_str(), "resolution" | "duration" | "aspect_ratio" | "generate_audio")) {
+                return Err(invalid("Choose parameters supported by MiniMax H3 video."));
+            }
+            let resolution = match p.get("resolution") {
+                Some(v) => v.as_str().ok_or_else(|| invalid("Choose an H3 resolution."))?,
+                None => "768p",
+            }.to_ascii_uppercase();
+            let valid_resolution = match input.model.id.as_str() {
+                "MiniMax-H3" => matches!(resolution.as_str(), "480P" | "768P" | "2K"),
+                "MiniMax-H3-Max" => matches!(resolution.as_str(), "480P" | "768P" | "1080P"),
+                _ => matches!(resolution.as_str(), "480P" | "768P"),
+            };
+            let duration = match p.get("duration") {
+                Some(v) => v.as_u64().ok_or_else(|| invalid("Choose a whole H3 duration."))?,
+                None => 6,
+            };
+            let min = if input.model.id == "MiniMax-H3-Max" { 5 } else { 4 };
+            if !valid_resolution || !(min..=15).contains(&duration) {
+                return Err(invalid("Choose a resolution and duration supported by this H3 model."));
+            }
+            if p.get("generate_audio").is_some_and(|v| !v.is_boolean()) {
+                return Err(invalid("generate_audio must be a Boolean."));
+            }
+            let mut content = vec![json!({"type":"text","text":input.prompt()?})];
+            let ratio = if mode == "image-to-video" {
+                input.one(Kind::Image, &["image", "first_frame", "reference", "base"])?;
+                content.push(json!({"type":"image_url","image_url":{"url":input.public(0)?},"role":"first_frame"}));
+                if p.get("aspect_ratio").is_some() {
+                    return Err(invalid("MiniMax H3 image-to-video derives its aspect ratio from the first frame."));
+                }
+                "adaptive"
+            } else {
+                if !input.refs.is_empty() {
+                    return Err(invalid("MiniMax H3 text-to-video does not take references."));
+                }
+                let ratio = match p.get("aspect_ratio") {
+                    Some(v) => v.as_str().ok_or_else(|| invalid("Choose an H3 aspect ratio."))?,
+                    None => "16:9",
+                };
+                if !matches!(ratio, "21:9" | "16:9" | "4:3" | "1:1" | "3:4" | "9:16") {
+                    return Err(invalid("Choose a concrete H3 text-to-video aspect ratio."));
+                }
+                ratio
+            };
+            let mut body = json!({
+                "model": input.model.id, "content":content,
+                "resolution":resolution,
+                "duration":duration,
+                "ratio":ratio, "response_format":"task"
+            });
+            copy_params(&mut body, p, &["generate_audio"]);
+            Ok(Operation::new("video_generation", body))
         }
         "minimax-video" => {
             let mut body = json!({"model": input.model.id, "prompt": input.prompt()?});

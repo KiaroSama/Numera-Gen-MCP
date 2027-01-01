@@ -154,6 +154,12 @@ async fn fetch(s: &Session<'_>, id: &str, handle: &Value) -> Result<ApiResponse>
         "deep-bria-video" => format!("status/{id}"),
         "gemini-interactions-video" => format!("interactions/{id}"),
         "luma-image" | "luma-video" => format!("generations/{id}"),
+        "minimax-video" if super::legacy_ext::minimax_h3_video(s.model)
+            && detail["api_version"] == 2 =>
+        {
+            let conn = super::transport::minimax_v2_connection(s.pinned.value())?;
+            return s.read_at(&conn, Method::GET, &format!("query/video_generation/{id}"), json!({}), Value::Null).await;
+        }
         "minimax-video" => {
             return s
                 .read(
@@ -432,6 +438,9 @@ pub async fn poll(
             .collect::<Result<Vec<_>>>()?;
         return Ok(Outcome::Complete(files));
     }
+    if super::legacy_ext::minimax_h3_video(row) && handle["detail"]["api_version"] == 2 {
+        return minimax_h3_outcome(row, id, &data);
+    }
     let obj = row_for_job(&row.engine, id, &data)?;
     if let Some(state) = status(obj)? {
         return Ok(state);
@@ -443,6 +452,17 @@ pub async fn poll(
         return authenticated(&session, id, obj).await;
     }
     finished(row, obj, handle)
+}
+
+fn minimax_h3_outcome(row: &Model, id: &str, data: &Value) -> Result<Outcome> {
+    let task = &data["task"];
+    if task["id"] != id || task["model"] != row.id.as_str() {
+        return Err(unexpected());
+    }
+    if let Some(state) = status(task)? {
+        return Ok(state);
+    }
+    single(output(row)?, &task["content"]["url"])
 }
 
 pub async fn cancel(
@@ -554,5 +574,28 @@ mod branch_tests {
             bfl_base("https://api.us1.bfl.ai").unwrap(),
             "https://api.us1.bfl.ai/v1"
         );
+    }
+}
+
+#[cfg(test)]
+mod minimax_tests {
+    use super::*;
+
+    #[test]
+    fn minimax_h3_poll_requires_exact_job_and_model() {
+        let row = Model {
+            provider:"minimax".into(), id:"MiniMax-H3".into(), name:"H3".into(),
+            modes:vec!["text-to-video".into()], engine:"minimax-video".into(),
+            limits:json!({}), note:None,
+        };
+        let data = |status| json!({"task":{"id":"job_1","model":"MiniMax-H3","status":status,
+            "content":{"url":"https://example.invalid/video.mp4"}}});
+        assert!(matches!(minimax_h3_outcome(&row,"job_1",&data("queued")).unwrap(), Outcome::Pending(_)));
+        assert!(matches!(minimax_h3_outcome(&row,"job_1",&data("failed")).unwrap(), Outcome::Failed(_)));
+        assert!(matches!(minimax_h3_outcome(&row,"job_1",&data("succeeded")).unwrap(), Outcome::Complete(v) if v.len()==1));
+        assert!(minimax_h3_outcome(&row,"other",&data("succeeded")).is_err());
+        let mut wrong = data("succeeded");
+        wrong["task"]["model"] = json!("MiniMax-H3-Lite");
+        assert!(minimax_h3_outcome(&row,"job_1",&wrong).is_err());
     }
 }
