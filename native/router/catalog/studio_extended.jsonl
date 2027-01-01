@@ -338,14 +338,14 @@
 {"provider": "qwen", "id": "wan2.7-image", "name": "Wan2.7 Image", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
 {"provider": "qwen", "id": "wan2.6-t2i", "name": "Wan2.6 T2I", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
 {"provider": "qwen", "id": "wan2.6-image", "name": "Wan2.6 Image", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.5-t2i-preview", "name": "Wan2.5 T2I Preview", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.5-i2i-preview", "name": "Wan2.5 I2I Preview", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.2-t2i-plus", "name": "Wan2.2 T2I Plus", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.2-t2i-flash", "name": "Wan2.2 T2I Flash", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.1-t2i-plus", "name": "Wan2.1 T2I Plus", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wan2.1-t2i-turbo", "name": "Wan2.1 T2I Turbo", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "wanx2.1-imageedit", "name": "Wanx2.1 Imageedit", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
-{"provider": "qwen", "id": "z-image-turbo", "name": "Z Image Turbo", "modes": ["text-to-image", "image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.5-t2i-preview", "name": "Wan2.5 T2I Preview", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.5-i2i-preview", "name": "Wan2.5 I2I Preview", "modes": ["image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.2-t2i-plus", "name": "Wan2.2 T2I Plus", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.2-t2i-flash", "name": "Wan2.2 T2I Flash", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.1-t2i-plus", "name": "Wan2.1 T2I Plus", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wan2.1-t2i-turbo", "name": "Wan2.1 T2I Turbo", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "wanx2.1-imageedit", "name": "Wanx2.1 Imageedit", "modes": ["image-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
+{"provider": "qwen", "id": "z-image-turbo", "name": "Z Image Turbo", "modes": ["text-to-image"], "engine": "qwen-image", "limits": {}, "note": "Alibaba Model Studio image/edit model."}
 {"provider": "qwen", "id": "happywan", "name": "Happywan", "modes": ["text-to-video", "image-to-video"], "engine": "qwen-video", "limits": {}, "note": "Alibaba Model Studio video route (set workspace domain base URL)."}
 {"provider": "qwen", "id": "happywan-prime", "name": "Happywan Prime", "modes": ["text-to-video", "image-to-video"], "engine": "qwen-video", "limits": {}, "note": "Alibaba Model Studio video route (set workspace domain base URL)."}
 {"provider": "qwen", "id": "happyoyster-1.5-adventure", "name": "Happyoyster 1.5 Adventure", "modes": ["text-to-video"], "engine": "catalog", "limits": {}, "note": "Alibaba Model Studio interactive world model."}
