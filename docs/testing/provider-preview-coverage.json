@@ -1,12 +1,12 @@
 {
   "schema_version": 2,
   "version": "3.1.0",
-  "route_count": 1669,
+  "route_count": 1671,
   "summary": {
     "real_media": 10,
     "real_progress": 0,
     "status_only": 527,
-    "unknown": 1132
+    "unknown": 1134
   },
   "routes": [
     {
@@ -42789,15 +42789,85 @@
         "text-to-audio",
         "audio-to-audio"
       ],
-      "engine": "openai-realtime",
-      "disposition": "api",
-      "transport": "websocket",
-      "source_url": "https://developers.openai.com/api/docs/guides/image-generation/",
+      "engine": "offline",
+      "disposition": "offline",
+      "transport": "unverified",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
       "pinned_revision": null,
       "event_schema": null,
       "fixture_path": null,
       "support_status": "unknown",
-      "reason": "Realtime WebSocket audio streams PCM16 chunks without a pinned upstream preview fixture; show local job state only.",
+      "reason": "Retired direct OpenAI Realtime beta route; no provider-native preview.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "text-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "audio-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini-realtime-preview",
+      "modes": [
+        "text-to-audio",
+        "audio-to-audio"
+      ],
+      "engine": "offline",
+      "disposition": "offline",
+      "transport": "unverified",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "Retired direct OpenAI Realtime beta route; no provider-native preview.",
+      "implementation_paths": [],
+      "conditions": [],
+      "contracts": [
+        {
+          "mode": "text-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        },
+        {
+          "mode": "audio-to-audio",
+          "transport": "unverified",
+          "endpoint": null,
+          "support_status": "unknown",
+          "evidence_scope": "unverified"
+        }
+      ]
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-realtime-2.1",
+      "modes": [
+        "text-to-audio",
+        "audio-to-audio"
+      ],
+      "engine": "openai-realtime",
+      "disposition": "api",
+      "transport": "websocket",
+      "source_url": "https://developers.openai.com/api/docs/guides/text-to-speech",
+      "pinned_revision": null,
+      "event_schema": null,
+      "fixture_path": null,
+      "support_status": "unknown",
+      "reason": "GA Realtime audio is assembled into a final WAV; live provider-native preview is not verified. Show local job state only.",
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
@@ -42819,7 +42889,7 @@
     },
     {
       "provider": "openai",
-      "model": "gpt-4o-mini-realtime-preview",
+      "model": "gpt-realtime-2.1-mini",
       "modes": [
         "text-to-audio",
         "audio-to-audio"
@@ -42827,12 +42897,12 @@
       "engine": "openai-realtime",
       "disposition": "api",
       "transport": "websocket",
-      "source_url": "https://developers.openai.com/api/docs/guides/image-generation/",
+      "source_url": "https://developers.openai.com/api/docs/guides/text-to-speech",
       "pinned_revision": null,
       "event_schema": null,
       "fixture_path": null,
       "support_status": "unknown",
-      "reason": "Realtime WebSocket audio streams PCM16 chunks without a pinned upstream preview fixture; show local job state only.",
+      "reason": "GA Realtime audio is assembled into a final WAV; live provider-native preview is not verified. Show local job state only.",
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
@@ -51975,5 +52045,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2127
 }

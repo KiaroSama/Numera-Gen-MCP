@@ -34,6 +34,13 @@ pub fn allowed_fields(engine: &str) -> &'static str {
 }
 
 pub fn prepare(input: &Input<'_>) -> Result<Operation> {
+    if input.model.engine == "openai-realtime"
+        && ["output_format", "response_format", "format"]
+            .iter()
+            .any(|key| input.parameters.get(*key).is_some_and(|value| value != "wav"))
+    {
+        return Err(invalid("OpenAI Realtime currently returns WAV only."));
+    }
     let prompt = input
         .request
         .prompt
@@ -134,8 +141,7 @@ fn strip_data_uri(uri: &str) -> (&str, &str) {
     }
 }
 
-fn build_openai_frames(model: &Model, op_data: &Value) -> Vec<Value> {
-    let _ = model;
+fn build_qwen_frames(op_data: &Value) -> Vec<Value> {
     let mut session = json!({
         "modalities": ["audio", "text"],
         "output_audio_format": "pcm16",
@@ -158,6 +164,67 @@ fn build_openai_frames(model: &Model, op_data: &Value) -> Vec<Value> {
     }));
     frames.push(json!({"type": "response.create"}));
     frames
+}
+
+// OpenAI GA input_audio expects raw PCM, not a base64 WAV container.
+fn openai_input_pcm(uri: &str) -> Result<String> {
+    let (mime, encoded) = strip_data_uri(uri);
+    let bytes = STANDARD.decode(encoded).map_err(|_| {
+        invalid("OpenAI Realtime requires a local 24 kHz mono PCM16 WAV audio reference.")
+    })?;
+    if mime != "audio/wav" {
+        return Err(invalid(
+            "OpenAI Realtime requires a local 24 kHz mono PCM16 WAV audio reference.",
+        ));
+    }
+    let info = crate::media::inspect(Kind::Audio, &bytes, bytes.len(), 0)?;
+    let meta = info.metadata;
+    if info.format != "wav"
+        || meta["sample_rate"] != 24000
+        || meta["channels"] != 1
+        || meta["bits_per_sample"] != 16
+        || meta["encoding"] != "pcm"
+    {
+        return Err(invalid(
+            "OpenAI Realtime requires 24 kHz mono PCM16 WAV, without resampling.",
+        ));
+    }
+    // The shared WAV inspector already verified all chunk boundaries and padding.
+    let mut offset = 12usize;
+    while offset < bytes.len() {
+        let size = u32::from_le_bytes(
+            bytes[offset + 4..offset + 8].try_into().map_err(|_| unexpected())?,
+        ) as usize;
+        let start = offset + 8;
+        let stop = start + size;
+        if &bytes[offset..offset + 4] == b"data" {
+            return Ok(STANDARD.encode(&bytes[start..stop]));
+        }
+        offset = stop + size % 2;
+    }
+    Err(unexpected())
+}
+
+fn build_openai_ga_frame(model: &Model, op_data: &Value) -> Result<Value> {
+    let mut output = json!({"format":{"type":"audio/pcm","rate":24000}});
+    if let Some(voice) = op_data["voice"].as_str() {
+        output["voice"] = json!(voice);
+    }
+    let mut content = vec![json!({"type":"input_text","text":op_data["prompt"]})];
+    if let Some(audio) = op_data["audio"].as_str() {
+        content.push(json!({"type":"input_audio","audio":openai_input_pcm(audio)?}));
+    }
+    let mut response = json!({
+        "output_modalities": ["audio"],
+        "audio": {"output": output},
+        "input": [{"type":"message","role":"user","content":content}]
+    });
+    if let Some(instructions) = op_data["instructions"].as_str() {
+        response["instructions"] = json!(instructions);
+    } else if model.id == "gpt-realtime-2.1-mini" && op_data.get("audio").is_none() {
+        response["instructions"] = json!("Read the supplied text aloud exactly as written.");
+    }
+    Ok(json!({"type":"response.create","response":response}))
 }
 
 fn build_gemini_frames(model: &Model, op_data: &Value) -> (Value, Value) {
@@ -207,10 +274,13 @@ pub async fn submit(
             req.headers_mut().insert(name, val);
         }
     }
-    if model.engine == "openai-realtime" {
-        req.headers_mut()
-            .insert("OpenAI-Beta", HeaderValue::from_static("realtime=v1"));
-    }
+    let is_openai = model.engine == "openai-realtime";
+    let openai_frame = if is_openai {
+        req.headers_mut().remove("OpenAI-Beta");
+        Some(build_openai_ga_frame(model, &operation.data)?)
+    } else {
+        None
+    };
 
     let (mut ws, _) = tokio::select! {
         _ = cancel.cancelled() => return Err(NumeraError::new("cancelled", "Cancelled.")),
@@ -228,8 +298,15 @@ pub async fn submit(
             .await
             .map_err(|_| NumeraError::new("provider_unavailable", "Failed to send setup frame."))?;
         Some(turn)
+    } else if let Some(frame) = openai_frame {
+        ws.send(Message::Text(frame.to_string().into()))
+            .await
+            .map_err(|_| {
+                NumeraError::new("provider_unavailable", "Failed to send realtime frame.")
+            })?;
+        None
     } else {
-        for frame in build_openai_frames(model, &operation.data) {
+        for frame in build_qwen_frames(&operation.data) {
             ws.send(Message::Text(frame.to_string().into()))
                 .await
                 .map_err(|_| {
@@ -240,6 +317,7 @@ pub async fn submit(
     };
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut openai_completed = false;
     loop {
         let msg = tokio::select! {
             _ = cancel.cancelled() => return Err(NumeraError::new("cancelled", "Cancelled.")),
@@ -313,7 +391,18 @@ pub async fn submit(
                         pcm.extend_from_slice(&chunk);
                     }
                 }
-                Some("response.done") => break,
+                Some("response.done") => {
+                    if is_openai {
+                        if val["response"]["status"] != "completed" {
+                            return Err(NumeraError::new(
+                                "provider_rejection",
+                                "OpenAI Realtime did not complete the audio response.",
+                            ));
+                        }
+                        openai_completed = true;
+                    }
+                    break;
+                }
                 Some("error") => {
                     return Err(NumeraError::new(
                         "provider_rejection",
@@ -325,6 +414,12 @@ pub async fn submit(
         }
     }
     let _ = ws.close(None).await;
+    if is_openai && (!openai_completed || pcm.is_empty() || !pcm.len().is_multiple_of(2)) {
+        return Err(NumeraError::new(
+            "invalid_response",
+            "OpenAI Realtime did not return complete PCM audio.",
+        ));
+    }
     if pcm.is_empty() {
         return Err(unexpected());
     }

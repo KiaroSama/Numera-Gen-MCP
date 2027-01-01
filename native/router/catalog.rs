@@ -7,6 +7,9 @@ use std::{
     sync::OnceLock,
 };
 
+#[path = "catalog_lifecycle.rs"]
+mod lifecycle;
+
 pub const CHECKED: &str = "2026-12-27";
 
 #[derive(Debug, Clone)]
@@ -179,7 +182,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
 }
 
 impl Model {
-    pub fn availability(&self) -> &'static str {
+    fn contract_availability(&self) -> &'static str {
         match self.engine.as_str() {
             "catalog" => "needs_contract",
             "offline" => "unavailable",
@@ -193,8 +196,9 @@ impl Model {
     }
 
     pub fn require(&self, mode: &str) -> Result<()> {
+        self.require_lifecycle()?;
         if !matches!(
-            self.availability(),
+            self.contract_availability(),
             "api" | "cookie" | "local_workflow" | "gflow"
         ) {
             return Err(NumeraError::new(
@@ -698,7 +702,7 @@ mod tests {
                 "duplicate route {provider}/{id}"
             );
             let model = cat.model(provider, id)?;
-            let disposition = match model.availability() {
+            let disposition = match model.contract_availability() {
                 "unavailable" => "offline",
                 other => other,
             };

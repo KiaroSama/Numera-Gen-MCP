@@ -2,11 +2,11 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1671,
   "summary": {
     "api": 1606,
     "needs_contract": 22,
-    "offline": 29,
+    "offline": 31,
     "website": 1,
     "local_workflow": 2,
     "cookie": 3,
@@ -244,10 +244,10 @@
       "local_workflow": 0
     },
     "openai": {
-      "total": 23,
+      "total": 25,
       "api": 21,
       "needs_contract": 0,
-      "offline": 2,
+      "offline": 4,
       "cookie": 0,
       "gflow": 0,
       "website": 0,
@@ -8211,7 +8211,7 @@
       ],
       "engine": "openai-speech",
       "disposition": "api",
-      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Prefer gpt-audio-1.5, gpt-audio, or gpt-audio-mini.",
+      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Select gpt-realtime-2.1-mini on the Realtime API explicitly; it does not use /v1/audio/speech. No automatic fallback.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -8222,7 +8222,7 @@
       ],
       "engine": "openai-speech",
       "disposition": "api",
-      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Prefer gpt-audio-1.5, gpt-audio, or gpt-audio-mini.",
+      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Select gpt-realtime-2.1-mini on the Realtime API explicitly; it does not use /v1/audio/speech. No automatic fallback.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -8233,7 +8233,7 @@
       ],
       "engine": "openai-speech",
       "disposition": "api",
-      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Prefer gpt-audio-1.5, gpt-audio, or gpt-audio-mini.",
+      "note": "Scheduled for OpenAI shutdown on 2027-01-06. Select gpt-realtime-2.1-mini on the Realtime API explicitly; it does not use /v1/audio/speech. No automatic fallback.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -15481,7 +15481,7 @@
       ],
       "engine": "openai-audio",
       "disposition": "api",
-      "note": "OpenAI Chat Completions audio model (replacement for retiring TTS endpoints).",
+      "note": "OpenAI Chat Completions audio model; separate spoken-response route, not a drop-in replacement for /v1/audio/speech.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -15537,7 +15537,7 @@
       ],
       "engine": "openai-realtime",
       "disposition": "api",
-      "note": "OpenAI Realtime API WebSocket audio route (/v1/realtime).",
+      "note": "OpenAI GA Realtime WebSocket route; PCM16 mono 24 kHz WAV output. Sunset 2027-01-20; select gpt-realtime-2.1 explicitly.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -15549,7 +15549,7 @@
       ],
       "engine": "openai-realtime",
       "disposition": "api",
-      "note": "OpenAI Realtime API WebSocket audio route (/v1/realtime).",
+      "note": "OpenAI GA Realtime WebSocket route; PCM16 mono 24 kHz WAV output. Sunset 2027-01-20; select gpt-realtime-2.1-mini explicitly.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -15559,9 +15559,9 @@
         "text-to-audio",
         "audio-to-audio"
       ],
-      "engine": "openai-realtime",
-      "disposition": "api",
-      "note": "OpenAI Realtime API WebSocket audio route (/v1/realtime).",
+      "engine": "offline",
+      "disposition": "offline",
+      "note": "OpenAI shut down this beta Realtime model on 2026-05-07; select gpt-realtime-2.1 explicitly.",
       "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
     },
     {
@@ -15571,10 +15571,34 @@
         "text-to-audio",
         "audio-to-audio"
       ],
+      "engine": "offline",
+      "disposition": "offline",
+      "note": "OpenAI shut down this beta Realtime model on 2026-05-07; select gpt-realtime-2.1-mini explicitly.",
+      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+    },
+    {
+      "provider": "openai",
+      "id": "gpt-realtime-2.1",
+      "modes": [
+        "text-to-audio",
+        "audio-to-audio"
+      ],
       "engine": "openai-realtime",
       "disposition": "api",
-      "note": "OpenAI Realtime API WebSocket audio route (/v1/realtime).",
-      "docs": "https://developers.openai.com/api/docs/guides/image-generation/"
+      "note": "OpenAI GA Realtime WebSocket; PCM16 mono 24 kHz WAV output. Audio input must be local WAV PCM16 mono 24 kHz; live entitlement is not verified.",
+      "docs": "https://developers.openai.com/api/docs/guides/text-to-speech"
+    },
+    {
+      "provider": "openai",
+      "id": "gpt-realtime-2.1-mini",
+      "modes": [
+        "text-to-audio",
+        "audio-to-audio"
+      ],
+      "engine": "openai-realtime",
+      "disposition": "api",
+      "note": "OpenAI GA Realtime WebSocket; PCM16 mono 24 kHz WAV output. Audio input must be local WAV PCM16 mono 24 kHz; live entitlement is not verified. Official Speech API successor; exact reading is an instruction, not a guarantee.",
+      "docs": "https://developers.openai.com/api/docs/guides/text-to-speech"
     },
     {
       "provider": "openai",

@@ -75,7 +75,7 @@ fn preview_and_consume_cover_ticket_validation_and_error_branches() {
                 "baseUrl": "https://api.openai.com/v1",
                 "configuredModels": [
                     {"id": "gpt-image-2"},
-                    {"id": "gpt-4o-mini-tts"}
+                    {"id": "gpt-audio-1.5"}
                 ]
             }
         }
@@ -83,7 +83,7 @@ fn preview_and_consume_cover_ticket_validation_and_error_branches() {
     let g2 = empty_gen(&tmp.join("clean"), clean_cfg.clone());
     let tts_row = catalog::get()
         .unwrap()
-        .model("openai", "gpt-4o-mini-tts")
+        .model("openai", "gpt-audio-1.5")
         .unwrap();
     let pv = preview(&g2, "oa", &clean_cfg["connections"]["oa"], tts_row, id).unwrap();
     assert_eq!(pv["prompt"], "Hello.");
@@ -120,7 +120,7 @@ fn preview_and_consume_cover_ticket_validation_and_error_branches() {
     assert!(consume(&g2, &json!({"confirm_cost": true, "test_id": corrupt_id})).is_err());
 
     let exp_id = Uuid::new_v4();
-    let old = json!({"connection":"oa","model":"gpt-4o-mini-tts","identity":"id","created":0,"preview":"p","profile":"p"});
+    let old = json!({"connection":"oa","model":"gpt-audio-1.5","identity":"id","created":0,"preview":"p","profile":"p"});
     private_files::write_new(
         &managed_path(&g2.runtime, "test", exp_id).unwrap(),
         old.to_string().as_bytes(),
@@ -130,7 +130,7 @@ fn preview_and_consume_cover_ticket_validation_and_error_branches() {
 
     let mm_id = Uuid::new_v4();
     let now = crate::time_utc::now_millis();
-    let mm = json!({"connection":"oa","model":"gpt-4o-mini-tts","identity":"id","created":now,"preview":"wrong","profile":"wrong"});
+    let mm = json!({"connection":"oa","model":"gpt-audio-1.5","identity":"id","created":now,"preview":"wrong","profile":"wrong"});
     private_files::write_new(
         &managed_path(&g2.runtime, "test", mm_id).unwrap(),
         mm.to_string().as_bytes(),
@@ -143,7 +143,7 @@ fn preview_and_consume_cover_ticket_validation_and_error_branches() {
     let req = preview(&g2, "oa", &clean_cfg["connections"]["oa"], tts_row, ok_id).unwrap();
     let ticket = json!({
         "connection": "oa",
-        "model": "gpt-4o-mini-tts",
+        "model": "gpt-audio-1.5",
         "identity": "test-ident",
         "created": crate::time_utc::now_millis(),
         "preview": fingerprint(&Compat::from_serde(&req).unwrap()).unwrap(),
