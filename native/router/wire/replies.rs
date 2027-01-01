@@ -345,6 +345,12 @@ pub(super) fn parse(
 ) -> Result<Outcome> {
     let engine = row.engine.as_str();
     let kind = output(row)?;
+    if super::venice_background_remove(row) {
+        if mime(kind, &response.bytes)? != "image/png" {
+            return Err(unexpected());
+        }
+        return Ok(Outcome::Complete(vec![bytes(kind, &response.bytes)?]));
+    }
     if engine == "openai-image"
         && response
             .mime

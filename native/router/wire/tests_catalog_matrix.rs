@@ -108,6 +108,9 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                             params["resolution"] = json!("720p");
                         }
                     }
+                    "venice-edit" if super::venice_background_remove(model) => {
+                        prompt = None;
+                    }
                     "venice-upscale" => {
                         prompt = None;
                         params["scale"] = json!(2);

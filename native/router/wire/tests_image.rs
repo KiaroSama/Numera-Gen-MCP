@@ -477,3 +477,114 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn venice_background_remove_is_one_promptless_image_and_returns_png() {
+    use crate::http::api::ApiResponse;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let catalog = crate::router::catalog::get().unwrap();
+    let model = catalog
+        .group("venice")
+        .find(|model| model.id == "venice-bg-remove")
+        .unwrap();
+    let conn = cjson!({"provider":"venice"});
+    let png = png_data();
+    let bare = png.split_once(";base64,").unwrap().1;
+    let image = ref_item(Kind::Image, "image", &png);
+    let mask = ref_item(Kind::Image, "mask", &png);
+    let url = ref_item(Kind::Image, "base", "https://example.invalid/src.png");
+
+    assert_eq!(
+        super::prompt_rule(Some(model)),
+        super::PromptRule::Forbidden
+    );
+    assert!(super::controls(model).is_empty());
+    assert_eq!(super::max_output_count(Some(model)), 1);
+    assert_eq!(model.limits["max_references"], 1);
+    assert_eq!(model.limits["formats"], json!(["png"]));
+    assert!(model.limits.get("resolutions").is_none());
+
+    for (source, expected) in [
+        (image.clone(), bare),
+        (url.clone(), "https://example.invalid/src.png"),
+    ] {
+        let request = req(
+            "image-to-image",
+            None,
+            json!({}),
+            vec![input_ref(source.kind, &source.role, &source.url)],
+        );
+        let op = prep(model, &request, &[source], &conn).unwrap();
+        assert_eq!(op.path, "image/background-remove");
+        assert_eq!(op.data(), &json!({"image":expected}));
+    }
+
+    for (prompt, params, refs) in [
+        (Some("remove it"), json!({}), vec![image.clone()]),
+        (Some(""), json!({}), vec![image.clone()]),
+        (None, json!({"resolution":"1K"}), vec![image.clone()]),
+        (None, json!({"output_format":"png"}), vec![image.clone()]),
+        (None, json!({}), vec![]),
+        (None, json!({}), vec![image.clone(), image.clone()]),
+        (None, json!({}), vec![mask]),
+        (
+            None,
+            json!({}),
+            vec![ref_item(Kind::Image, "image", "http://example.invalid/a.png")],
+        ),
+    ] {
+        assert!(call(model, "image-to-image", prompt, params, &refs, &conn).is_err());
+    }
+
+    let make_response = |bytes| ApiResponse {
+        status: 200,
+        bytes,
+        mime: "image/png".into(),
+        request_id: None,
+    };
+    let response = super::replies::parse(
+        model,
+        "https://api.venice.ai/api/v1",
+        make_response(STANDARD.decode(bare).unwrap()),
+        1_000_000,
+    )
+    .unwrap();
+    let super::Outcome::Complete(items) = response else {
+        panic!("expected one complete PNG");
+    };
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, Kind::Image);
+    assert_eq!(items[0].url, png);
+    for invalid in [vec![0xff, 0xd8, 0xff], b"{}".to_vec()] {
+        assert!(
+            super::replies::parse(
+                model,
+                "https://api.venice.ai/api/v1",
+                make_response(invalid),
+                1_000_000,
+            )
+            .is_err()
+        );
+    }
+
+    let edit = super::tests_prepare::model(
+        "venice",
+        "ordinary-edit",
+        "venice-edit",
+        &["image-to-image"],
+        json!({}),
+    );
+    assert_eq!(super::prompt_rule(Some(&edit)), super::PromptRule::Required);
+    let op = call(
+        &edit,
+        "image-to-image",
+        Some("edit"),
+        json!({}),
+        &[image],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op.path, "image/edit");
+    assert_eq!(op.data()["prompt"], "edit");
+}
