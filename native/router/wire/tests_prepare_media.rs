@@ -3,6 +3,79 @@ use crate::{compat::value::json as cjson, media::Kind};
 use serde_json::json;
 
 #[test]
+fn direct_tripo_texture_off_is_not_overridden_by_pbr_default() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let url = "https://example.com/a.png";
+    let image = ref_item(Kind::Image, "image", url);
+    let conn = cjson!({"provider":"tripo","baseUrl":"https://openapi.tripo3d.ai/v3"});
+
+    for id in [
+        "v3.5-20261108",
+        "v3.1-20260211",
+        "P2-20260801",
+        "P1-20260311",
+    ] {
+        let m = catalog.model("tripo", id).unwrap();
+        for (mode, path, prompt, refs) in [
+            (
+                "text-to-3d",
+                "generation/text-to-model",
+                Some("chair"),
+                &[][..],
+            ),
+            (
+                "image-to-3d",
+                "generation/image-to-model",
+                None,
+                std::slice::from_ref(&image),
+            ),
+        ] {
+            for (params, expected) in [
+                (
+                    json!({"texture":false}),
+                    json!({"texture":false,"pbr":false}),
+                ),
+                (
+                    json!({"texture":false,"pbr":false}),
+                    json!({"texture":false,"pbr":false}),
+                ),
+                (json!({"pbr":false}), json!({"pbr":false})),
+                (json!({"texture":true}), json!({"texture":true})),
+                (
+                    json!({"texture":true,"pbr":true}),
+                    json!({"texture":true,"pbr":true}),
+                ),
+                (json!({}), json!({})),
+            ] {
+                let inputs = refs
+                    .iter()
+                    .map(|r| input_ref(r.kind, &r.role, &r.url))
+                    .collect();
+                let op = prep(m, &req(mode, prompt, params, inputs), refs, &conn).unwrap();
+                assert_eq!(op.path, path);
+                assert_eq!(op.data["model"], id);
+                for key in ["texture", "pbr"] {
+                    assert_eq!(op.data.get(key), expected.get(key), "{id} {mode} {key}");
+                }
+            }
+            let inputs = refs
+                .iter()
+                .map(|r| input_ref(r.kind, &r.role, &r.url))
+                .collect();
+            assert!(
+                prep(
+                    m,
+                    &req(mode, prompt, json!({"texture":false,"pbr":true}), inputs),
+                    refs,
+                    &conn,
+                )
+                .is_err()
+            );
+        }
+    }
+}
+
+#[test]
 fn media_video_audio_and_3d_engines_prepare_and_validate() {
     let png = png_data();
     let img = ref_item(Kind::Image, "first_frame", &png);
