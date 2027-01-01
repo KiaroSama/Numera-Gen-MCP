@@ -60,6 +60,8 @@ async fn inspect(pin: &PinnedConnection, model: &str, cancel: &CancellationToken
                 json!({"access":"unknown","reason":"The queue key stays on the queue host. Check pricing on the model page."}),
             );
         }
+        Some("openai-images") if c["gateway"] == "omniroute" => "images/generations",
+        Some("openai-images") if c["gateway"] == "9router" => "models/image",
         _ => "models",
     };
     let prefix = if c["adapter"] == "generator" {
@@ -82,14 +84,16 @@ async fn inspect(pin: &PinnedConnection, model: &str, cancel: &CancellationToken
     )
     .await?
     .to_serde()?;
-    let listed = if route.ends_with("models") {
+    let is_catalog = route.ends_with("models")
+        || matches!(route, "images/generations" | "models/image");
+    let listed = if is_catalog {
         packed(&response, model)
     } else {
         None
     };
     if !response.is_object() && !response.is_array()
         || response.get("error").is_some_and(|err| !err.is_null())
-        || (route.ends_with("models") && listed.is_none())
+        || (is_catalog && listed.is_none())
     {
         return Err(NumeraError::new(
             "invalid_response",
@@ -467,6 +471,60 @@ mod tests {
             "unknown"
         );
 
+        server.await.unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+
+    #[tokio::test]
+    async fn inspect_image_gateways_use_specialty_catalogs_not_text_catalogs() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (path, body) in [
+                ("/v1/images/generations", r#"{"data":[{"id":"cx/gpt-5.6-sol-image"}]}"#),
+                ("/v1/models/image", r#"{"data":[{"id":"cx/gpt-5.6-sol-image"}]}"#),
+                ("/v1/models/image", r#"{"data":[]}"#),
+                ("/v1/models", r#"{"data":[{"id":"gpt-5.6-sol"}]}"#),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let size = socket.read(&mut buf).await.unwrap();
+                let request = String::from_utf8_lossy(&buf[..size]);
+                assert_eq!(request.lines().next(), Some(format!("GET {path} HTTP/1.1").as_str()));
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".ci-work")
+            .join(format!("gateway-probe-{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let rt = crate::runtime_paths::RuntimePaths::new(&tmp).unwrap();
+        let env = std::collections::HashMap::<String, String>::new();
+        let tok = CancellationToken::new();
+        for (gateway, model, listed) in [
+            (Some("omniroute"), "cx/gpt-5.6-sol-image", true),
+            (Some("9router"), "cx/gpt-5.6-sol-image", true),
+            (Some("9router"), "gpt-5.6-sol", false),
+            (None, "gpt-5.6-sol", true),
+        ] {
+            let mut connection = crate::compat::value::json!({
+                "adapter":"openai-images","baseUrl":base,
+                "auth":{"type":"none"},"allowLocalHttp":true,
+                "allowInsecureLocalhost":true,"timeoutMs":5000
+            });
+            if let Some(gateway) = gateway {
+                connection["gateway"] = crate::compat::value::json!(gateway);
+            }
+            let pin = snapshot_credentials(&connection, &env, &rt).await.unwrap();
+            let result = inspect(&pin, model, &tok).await.unwrap();
+            assert_eq!(result["model_listed"], listed);
+            assert_eq!(result["generation_verified"], false);
+        }
         server.await.unwrap();
         let _ = fs::remove_dir_all(&tmp);
     }

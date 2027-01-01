@@ -183,3 +183,27 @@ fn icon_url_and_compatible_metadata_validate_strictly() {
     assert_eq!(saved["compatibleType"], "openai-compatible");
     assert_eq!(saved["iconUrl"], "https://relay.example.com/logo.png");
 }
+
+#[test]
+fn managed_gateway_profiles_preserve_explicit_image_protocol() {
+    for gateway in ["omniroute", "9router"] {
+        let change = json!({
+            "provider":"custom",
+            "base_url":"http://127.0.0.1:20128/v1",
+            "adapter":gateway,
+            "models":["cx/gpt-5.6-sol-image"]
+        });
+        let saved = preset(&change, &Value::Null).unwrap();
+        assert_eq!(saved["adapter"], "openai-images");
+        assert_eq!(saved["gateway"], gateway);
+        assert_eq!(saved["auth"]["type"], "bearer");
+        assert_eq!(saved["modelOverrides"]["cx/gpt-5.6-sol-image"]["modes"], json!(["text-to-image"]));
+        // Updating a saved route must not replace its gateway transport implicitly.
+        let mut ordinary = change.clone();
+        ordinary["adapter"] = json!("openai-images");
+        assert!(preset(&ordinary, &saved).is_err());
+        assert!(preset(&change, &saved).is_ok());
+        let plain = preset(&ordinary, &Value::Null).unwrap();
+        assert!(plain.get("gateway").is_none());
+    }
+}

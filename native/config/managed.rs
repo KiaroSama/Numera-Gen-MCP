@@ -190,8 +190,22 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
             ));
         }
     };
+    let requested_adapter = opt(change, "adapter")?;
+    let gateway = if custom {
+        match requested_adapter {
+            Some(kind @ ("omniroute" | "9router")) => Some(kind),
+            None => previous["gateway"].as_str(),
+            _ => None,
+        }
+    } else {
+        None
+    };
     let adapter = if custom {
-        let kind = opt(change, "adapter")?.unwrap_or("openai-images");
+        let kind = if gateway.is_some() {
+            "openai-images"
+        } else {
+            requested_adapter.unwrap_or("openai-images")
+        };
         if !matches!(
             kind,
             "openai-images"
@@ -235,10 +249,14 @@ fn preset(change: &Value, previous: &Value) -> Result<Value> {
     };
     let mut connection =
         json!({"provider":provider,"adapter":adapter,"baseUrl":base,"auth":auth_obj});
+    if let Some(gateway) = gateway {
+        connection["gateway"] = json!(gateway);
+    }
     if !previous.is_null() {
         if previous["provider"] != provider
             || previous["baseUrl"] != base
             || previous["adapter"] != adapter
+            || (custom && previous["gateway"] != connection["gateway"])
         {
             return Err(invalid(
                 "A saved connection cannot change destinations. Choose a new connection name.",
