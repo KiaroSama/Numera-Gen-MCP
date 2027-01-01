@@ -1,7 +1,7 @@
 use super::types::{Input, Prepared, mime_data};
 use crate::compat::value::json;
 use crate::{
-    capabilities::{COMMON_FIELDS, codex, edit_contract},
+    capabilities::{COMMON_FIELDS, codex, edit_contract, nine_router_antigravity},
     error::{NumeraError, Result},
     http::api::Body,
 };
@@ -31,7 +31,7 @@ pub fn request(input: &Input<'_>) -> Result<Prepared> {
             let keys: &[&str] = if c["gateway"] == "omniroute" && model.starts_with("antigravity/")
             {
                 &["aspect_ratio", "image_size", "size"]
-            } else if c["gateway"] == "9router" && model.starts_with("antigravity/") {
+            } else if nine_router_antigravity(c, model) {
                 &["size"]
             } else if c["gateway"] == "omniroute" {
                 &["size", "quality"]

@@ -389,3 +389,108 @@ fn requested_ratio_tier_format_and_upscale_deviations_use_original_dimensions_an
     assert!(requirements::deviations(&receipt, &image, 0).is_empty());
     assert!(requirements::deviations(&Receipt::new(json!({})), &image, 0).is_empty());
 }
+
+#[test]
+fn nine_router_antigravity_short_alias_preserves_conservative_contract() {
+    let connection = json!({
+        "adapter":"openai-images","gateway":"9router",
+        "edit":{"mode":"generation","encoding":"images","maxReferences":2}
+    });
+    let request = json!({"prompt":"fixture","count":1,"size":"1024x1024","provider_options":{}});
+    for model_name in [
+        "antigravity/gemini-3.1-flash-image",
+        "ag/gemini-3.1-flash-image",
+        "ag/gemini-nano-banana-3",
+    ] {
+        let model = model_name.into();
+        let cap = capabilities::capabilities(&connection, &model);
+        assert_eq!(cap["gateway_forwarding"]["image_to_image"], "unsupported");
+        let mut edit_request = request.clone();
+        edit_request["reference_images"] = json!([null]);
+        assert_eq!(
+            capabilities::effective_request(&connection, &edit_request, &model)
+                .err()
+                .unwrap()
+                .code,
+            "unsupported_operation"
+        );
+        let raw = Input {
+            connection: &connection,
+            model: &model,
+            request: &request,
+            operation: "generate",
+            references: &[],
+            mask: None,
+        };
+        let prepared = build_request(&raw).unwrap();
+        assert_eq!(prepared.operation, "images/generations");
+        for (field, value) in [
+            ("quality", json!("high")),
+            ("output_format", json!("webp")),
+            ("background", json!("transparent")),
+        ] {
+            let mut ignored = request.clone();
+            ignored[field] = value;
+            let rejected = Input {
+                connection: &connection,
+                model: &model,
+                request: &ignored,
+                operation: "generate",
+                references: &[],
+                mask: None,
+            };
+            assert_eq!(
+                build_request(&rejected).err().unwrap().code,
+                "unsupported_parameter"
+            );
+        }
+        let mut explicit = connection.clone();
+        explicit["modelOverrides"] = json!({});
+        explicit["modelOverrides"][model_name] = json!({
+            "capabilities":{"image_to_image":"supported"},
+            "maxReferences":2,
+            "supportedParameters":["size","aspect_ratio"]
+        });
+        let explicit_cap = capabilities::capabilities(&explicit, &model);
+        assert_eq!(
+            explicit_cap["gateway_forwarding"]["image_to_image"],
+            "supported"
+        );
+        assert_eq!(explicit_cap["max_references"], 2);
+        assert!(capabilities::effective_request(&explicit, &edit_request, &model).is_ok());
+        let mut configured = request.clone();
+        configured["aspect_ratio"] = json!("1:1");
+        let overridden = Input {
+            connection: &explicit,
+            model: &model,
+            request: &configured,
+            operation: "generate",
+            references: &[],
+            mask: None,
+        };
+        assert!(build_request(&overridden).is_ok());
+    }
+
+    let mut unrelated = request.clone();
+    unrelated["quality"] = json!("high");
+    for (gateway, id) in [("9router", "ag-other/model"), ("omniroute", "ag/model")] {
+        let c = json!({
+            "adapter":"openai-images","gateway":gateway,
+            "edit":{"mode":"generation","encoding":"images","maxReferences":2}
+        });
+        let model = id.into();
+        assert_eq!(
+            capabilities::capabilities(&c, &model)["gateway_forwarding"]["image_to_image"],
+            "supported"
+        );
+        let raw = Input {
+            connection: &c,
+            model: &model,
+            request: &unrelated,
+            operation: "generate",
+            references: &[],
+            mask: None,
+        };
+        assert!(build_request(&raw).is_ok());
+    }
+}
