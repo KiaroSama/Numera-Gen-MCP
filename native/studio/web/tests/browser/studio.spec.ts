@@ -99,3 +99,72 @@ test("saved silent audio decodes a real seekable waveform and a self-contained G
   await expect(wireframe).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/Invalid GLB/)).toHaveCount(0);
 });
+
+test("custom gateway imports only image models and saves the exact gateway selection", async ({
+  page,
+}) => {
+  const calls: Array<unknown> = [];
+  await page.route("**/api/connections", async (route) => {
+    if (route.request().method() === "POST") {
+      calls.push(route.request().postDataJSON());
+      await route.fulfill({ json: { saved: true } });
+    } else {
+      await route.fulfill({ json: { connections: [] } });
+    }
+  });
+  await page.route("**/api/providers", (route) => route.fulfill({ json: { providers: [] } }));
+  await page.route("**/api/providers/fal", (route) => route.fulfill({ json: { models: [] } }));
+  await page.route("**/api/connections/discover", async (route) => {
+    calls.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: {
+        models: [
+          {
+            provider: "custom",
+            id: "cx/image-alias",
+            name: "Image alias",
+            modes: ["text-to-image"],
+            engine: "openai-images",
+            availability: "advertised",
+          },
+          {
+            provider: "custom",
+            id: "gpt-chat",
+            name: "Chat",
+            modes: ["text-to-text"],
+            engine: "openai-images",
+            availability: "advertised",
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/desk/gateway00/connections");
+  await page.getByRole("button", { name: /Provider, / }).click();
+  await page.getByRole("option", { name: /Custom Provider/ }).click();
+  await page.getByLabel("Image gateway").selectOption("9router");
+  await page
+    .getByRole("textbox", { name: "Gateway API base URL" })
+    .fill("http://127.0.0.1:20128/v1");
+  await page.getByLabel("Gateway API key").fill("fixture-ephemeral");
+  expect(calls).toEqual([]);
+  await page.getByRole("button", { name: "Discover image models" }).click();
+  await page.getByText("Models (0 of 1 enabled)").click();
+  await expect(page.getByText("gpt-chat", { exact: true })).toHaveCount(0);
+  await page.getByLabel("cx/image-alias").check();
+  await page.getByPlaceholder("e.g. fal-main").fill("fixture-gateway");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page.getByText("Connection saved.")).toBeVisible();
+  expect(calls).toEqual([
+    { adapter: "9router", base_url: "http://127.0.0.1:20128/v1", api_key: "fixture-ephemeral" },
+    {
+      models: ["cx/image-alias"],
+      action: "upsert",
+      name: "fixture-gateway",
+      provider: "custom",
+      adapter: "9router",
+      api_key: "fixture-ephemeral",
+      base_url: "http://127.0.0.1:20128/v1",
+    },
+  ]);
+});

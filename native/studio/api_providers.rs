@@ -144,6 +144,95 @@ fn cached_providers() -> Result<&'static [CachedProvider]> {
     Ok(CACHE.get().map(Vec::as_slice).unwrap_or(&[]))
 }
 
+/// Specialty endpoint results are advertising evidence, not proof of a generation.
+fn gateway_image_models(raw: &Value, key: &str) -> Result<Value> {
+    if raw.get("error").is_some_and(|error| !error.is_null()) {
+        return Err(invalid("The gateway did not return an image catalog."));
+    }
+    let list = raw["data"]
+        .as_array()
+        .ok_or_else(|| invalid("The gateway did not return an image catalog."))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut models = Vec::new();
+    for item in list {
+        let Some(id) = item["id"].as_str() else {
+            continue;
+        };
+        let text_only_output = |value: &Value| {
+            value
+                .as_array()
+                .is_some_and(|values| !values.iter().any(|v| v == "image"))
+        };
+        if id.trim() != id
+            || id.is_empty()
+            || id.len() > 300
+            || id.chars().any(char::is_control)
+            || (!key.is_empty() && id.contains(key))
+            || item["type"].as_str().is_some_and(|kind| kind != "image")
+            || text_only_output(&item["output_modalities"])
+            || text_only_output(&item["architecture"]["output_modalities"])
+            || text_only_output(&item["modalities"]["output"])
+            || !seen.insert(id)
+        {
+            continue;
+        }
+        if models.len() == 1000 {
+            return Ok(json!({"models":models,"truncated":true}));
+        }
+        models.push(json!({
+            "provider":"custom","id":id,"name":id,"modes":["text-to-image"],
+            "engine":"openai-images","availability":"advertised"
+        }));
+    }
+    Ok(json!({"models":models,"truncated":false}))
+}
+
+async fn discover_gateway_images(
+    body: &Value,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<Value> {
+    use crate::http::api::{self, Body, Operation};
+    let operation = match body["adapter"].as_str() {
+        Some("omniroute") => "images/generations",
+        Some("9router") => "models/image",
+        _ => return Err(invalid("Choose OmniRoute or 9Router for image discovery.")),
+    };
+    let base = managed::gateway_base(
+        body["base_url"]
+            .as_str()
+            .ok_or_else(|| invalid("Enter the gateway API base URL."))?,
+    )?;
+    let key = body["api_key"]
+        .as_str()
+        .filter(|key| {
+            !key.is_empty()
+                && key.len() <= 65536
+                && key.trim() == *key
+                && !key.chars().any(char::is_control)
+        })
+        .ok_or_else(|| invalid("Enter the gateway API key."))?;
+    let connection = compat_json!({"baseUrl":base,"discoveryTimeoutMs":15000});
+    let headers =
+        std::collections::HashMap::from([("Authorization".to_owned(), format!("Bearer {key}"))]);
+    let response = api::json(
+        &connection,
+        &headers,
+        Operation {
+            operation,
+            prefix: "/v1",
+            method: reqwest::Method::GET,
+            body: Body::Empty,
+            query: None,
+        },
+        cancel,
+    )
+    .await
+    .map_err(|_| {
+        invalid("Gateway image discovery failed. Check the URL, API key and image catalog access.")
+    })?;
+    gateway_image_models(&typed(&response)?, key)
+}
+
 impl Studio {
     pub(super) async fn api_providers(&self, params: &BTreeMap<String, String>) -> Result<Value> {
         let providers = cached_providers()?;
@@ -338,6 +427,10 @@ impl Studio {
         Ok(v)
     }
 
+    pub(super) async fn api_gateway_discover(&self, body: &Value) -> Result<Value> {
+        discover_gateway_images(body, &self.app.stop).await
+    }
+
     pub(super) async fn api_connections_save(&self, body: &Value) -> Result<Value> {
         let snap = self.app.current()?;
         let raw_action = body["action"].as_str().unwrap_or("save");
@@ -468,6 +561,68 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn gateway_discovery_uses_only_selected_catalog_and_ephemeral_key() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for path in ["/v1/images/generations", "/v1/models/image"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let read = socket.read(&mut buf).await.unwrap();
+                let request = String::from_utf8_lossy(&buf[..read]);
+                assert_eq!(
+                    request.lines().next(),
+                    Some(format!("GET {path} HTTP/1.1").as_str())
+                );
+                assert!(request
+                    .lines()
+                    .any(|line| line.eq_ignore_ascii_case("authorization: Bearer fixture-key")));
+                let body = r#"{"data":[{"id":"cx/image-alias"},{"id":"fixture-key"},{"id":"vision","output_modalities":["text"]}]}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let cancel = tokio_util::sync::CancellationToken::new();
+        for adapter in ["omniroute", "9router"] {
+            let result = discover_gateway_images(
+                &json!({"adapter":adapter,"base_url":base,"api_key":"fixture-key"}),
+                &cancel,
+            )
+            .await
+            .unwrap();
+            assert_eq!(result["models"].as_array().unwrap().len(), 1);
+            assert_eq!(result["models"][0]["id"], "cx/image-alias");
+            assert!(!result.to_string().contains("fixture-key"));
+        }
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn gateway_catalog_does_not_echo_keys_or_import_text_output() {
+        let result = gateway_image_models(&json!({"data":[
+            {"id":"cx/image-alias"},
+            {"id":"cx/image-alias"},
+            {"id":"chat/image-input","type":"chat"},
+            {"id":"vision","modalities":{"input":["text","image"],"output":["text"]}},
+            {"id":"other","architecture":{"output_modalities":["text"]}},
+            {"id":"leak-fixture-key"},
+            {"id":"bad\nmodel"}
+        ]}), "fixture-key").unwrap();
+        assert_eq!(result["models"].as_array().unwrap().len(), 1);
+        assert_eq!(result["models"][0]["id"], "cx/image-alias");
+        assert_eq!(result["models"][0]["modes"], json!(["text-to-image"]));
+        assert_eq!(result["models"][0]["availability"], "advertised");
+        assert_eq!(gateway_image_models(&json!({"data":[]}), "fixture-key").unwrap()["models"], json!([]));
+        assert!(gateway_image_models(&json!({"error":"not available"}), "fixture-key").is_err());
+        assert!(managed::gateway_base("https://gateway.example/v1?key=wrong").is_err());
+        assert_eq!(managed::gateway_base("http://127.0.0.1:20128").unwrap(), "http://127.0.0.1:20128/v1");
+    }
 
     #[test]
     fn provider_category_summary_and_cache_cover_all_branches() {

@@ -95,6 +95,35 @@ Changing the configuration invalidates earlier reviews. The HTTP request limit i
 Need an unlisted OpenAI-compatible or Anthropic-compatible gateway? Add it from the **API Key
 Compatible Providers** section on `/providers` with a custom HTTPS icon URL and `/models` import.
 
+### OmniRoute and 9Router image gateways
+
+In Studio, choose **Connections → Add connection → Custom Provider**, select the
+image gateway, enter its API base URL and key, and click **Discover image models**.
+Only advertised image-generation models appear; select the exact models to enable
+before saving. The key is used for a read-only catalog request and is not saved
+until you explicitly save the connection. Changing the gateway, URL or key clears
+the discovery selection. A gateway origin is normalized to `/v1`; an explicit
+proxy prefix must end in `/v1`.
+
+For managed custom connections, select `adapter: "omniroute"` or
+`adapter: "9router"` in the `configure_connection` save preview, with
+`provider: "custom"`, your gateway's API base URL, and explicitly selected
+image-model IDs. Use your gateway's API key; upstream accounts are managed
+by the gateway, not Numera. A gateway cannot be changed in place on an existing
+connection. Legacy generic `openai-images` connections remain unchanged.
+
+Discover image IDs from OmniRoute's [image catalog](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.57/docs/reference/API_REFERENCE.md)
+(`GET /v1/images/generations`) or [9Router's image catalog](https://github.com/decolua/9router/blob/master/skills/9router-image/SKILL.md)
+(`GET /v1/models/image`), not from the unfiltered text catalog. For example,
+9Router's documented Codex image aliases include `cx/gpt-5.6-sol-image`
+when exposed by the connected gateway account. Do not infer these aliases from
+arbitrary GPT chat IDs. Use `list_models` with `refresh: true` after setup to
+refresh the gateway catalog and `check_route` for a read-only specialty catalog
+check. A listed model is not proof of entitlement, generation success or price,
+and an omitted OmniRoute specialty entry can still appear in its paginated
+unified image catalog. The gateway handles the upstream image-generation
+transport; Numera sends the selected image ID to `POST /v1/images/generations`.
+
 ## Route-specific limits
 
 Capabilities belong to the exact `(provider, model)` route rather than a family label. For example,

@@ -365,6 +365,7 @@ impl Studio {
             "create/batch/submit" => self.api_create_batch_submit(body).await?,
             "models/test" => self.api_models_test(body).await?,
             "connections" => self.api_connections_save(body).await?,
+            "connections/discover" => self.api_gateway_discover(body).await?,
             "providers/flow/action" => self.api_flow_action(body).await?,
             "storage/cleanup" => self.api_storage_cleanup().await?,
             "usage/budget" => self.api_usage_save_budget(body).await?,
