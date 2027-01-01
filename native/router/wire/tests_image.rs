@@ -477,3 +477,117 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn vertex_nano_banana_21_uses_only_documented_global_image_contract() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let vertex = catalog.model("vertex", "gemini-nano-banana-2.1").unwrap();
+    let conn = cjson!({
+        "projectId":"demo-project","location":"global",
+        "baseUrl":"https://aiplatform.googleapis.com/v1"
+    });
+    let mut controls = super::controls(vertex);
+    controls.sort();
+    assert_eq!(controls, vec!["aspect_ratio".to_owned(), "resolution".to_owned()]);
+    let op = call(
+        vertex,
+        "text-to-image",
+        Some("Synthetic illustration"),
+        json!({"resolution":"1K","aspect_ratio":"16:9"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(
+        op.path,
+        "projects/demo-project/locations/global/publishers/google/models/gemini-nano-banana-2.1:generateContent"
+    );
+    assert_eq!(
+        op.data(),
+        &json!({
+            "contents":[{"role":"user","parts":[{"text":"Synthetic illustration"}]}],
+            "generationConfig":{"responseModalities":["IMAGE"],
+                "imageConfig":{"imageSize":"1K","aspectRatio":"16:9"}}
+        })
+    );
+
+    let png = png_data();
+    let image = ref_item(Kind::Image, "image", &png);
+    let second = ref_item(Kind::Image, "reference", &png);
+    let edit = call(
+        vertex,
+        "image-to-image",
+        Some("Edit illustration"),
+        json!({"resolution":"4K","aspect_ratio":"1:8"}),
+        &[image.clone(), second],
+        &conn,
+    )
+    .unwrap();
+    let parts = edit.data()["contents"][0]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[1]["inlineData"]["mimeType"], "image/png");
+    assert_eq!(parts[2]["inlineData"]["data"], parts[1]["inlineData"]["data"]);
+    assert_eq!(edit.data()["generationConfig"]["imageConfig"]["imageSize"], "4K");
+
+    for params in [
+        json!({"seed":1}),
+        json!({"temperature":0.5}),
+        json!({"resolution":"8K"}),
+        json!({"aspect_ratio":"2:1"}),
+    ] {
+        assert!(call(vertex, "text-to-image", Some("p"), params, &[], &conn).is_err());
+    }
+    assert!(
+        call(
+            vertex,
+            "image-to-image",
+            Some("p"),
+            json!({}),
+            &vec![image; 15],
+            &conn,
+        )
+        .is_err()
+    );
+    for location in [
+        cjson!({"projectId":"demo-project","location":"us-central1"}),
+        cjson!({"projectId":"demo-project","location":"global","baseUrl":"https://us-central1-aiplatform.googleapis.com/v1"}),
+    ] {
+        assert!(
+            call(vertex, "text-to-image", Some("p"), json!({}), &[], &location).is_err()
+        );
+    }
+    let neighbor = catalog.model("vertex", "gemini-2.5-flash-image").unwrap();
+    let regional = cjson!({"projectId":"demo-project","location":"us-central1"});
+    assert!(
+        call(neighbor, "text-to-image", Some("p"), json!({}), &[], &regional).is_ok()
+    );
+}
+
+#[test]
+fn vertex_nano_banana_21_reads_inline_generated_image() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let vertex = catalog.model("vertex", "gemini-nano-banana-2.1").unwrap();
+    let png = png_data();
+    let bytes = png.split_once(',').unwrap().1;
+    let reply = crate::http::api::ApiResponse {
+        status: 200,
+        bytes: serde_json::to_vec(&json!({
+            "candidates":[{"content":{"parts":[
+                {"text":"Synthetic result"},
+                {"inlineData":{"mimeType":"image/png","data":bytes}}
+            ]}}]
+        }))
+        .unwrap(),
+        mime: "application/json".into(),
+        request_id: None,
+    };
+    let result =
+        super::replies::parse(vertex, "https://aiplatform.googleapis.com/v1", reply, 1_000_000)
+            .unwrap();
+    let super::Outcome::Complete(artifacts) = result else {
+        panic!("expected completed image");
+    };
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].url, png);
+    assert_eq!(artifacts[0].reported_mime.as_deref(), Some("image/png"));
+}

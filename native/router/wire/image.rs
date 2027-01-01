@@ -386,10 +386,24 @@ pub(super) fn vertex(input: &Input<'_>) -> Result<String> {
             })
             .ok_or_else(|| invalid("Check the Vertex project and location."))
     };
+    let location = field("location")?;
+    if input.model.provider == "vertex" && input.model.id == "gemini-nano-banana-2.1" {
+        let regional_host = input.connection["baseUrl"]
+            .as_str()
+            .and_then(|base| url::Url::parse(base).ok())
+            .is_some_and(|url| {
+                url.host_str()
+                    .is_some_and(|host| host.ends_with("-aiplatform.googleapis.com"))
+            });
+        if location != "global" || regional_host {
+            return Err(invalid(
+                "Nano Banana 2.1 on Vertex requires location global and the global API endpoint.",
+            ));
+        }
+    }
     Ok(format!(
-        "projects/{}/locations/{}/publishers/google/models/{}",
+        "projects/{}/locations/{location}/publishers/google/models/{}",
         field("projectId")?,
-        field("location")?,
         input.model.id
     ))
 }
