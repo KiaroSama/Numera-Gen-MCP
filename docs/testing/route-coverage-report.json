@@ -9062,7 +9062,7 @@
       ],
       "engine": "venice-edit",
       "disposition": "api",
-      "note": null,
+      "note": "One source image, no prompt or generation controls; returns PNG.",
       "docs": "https://docs.venice.ai/api-reference/endpoint/models/list"
     },
     {

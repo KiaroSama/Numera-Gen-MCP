@@ -102,6 +102,10 @@ pub struct Input<'a> {
     pub connection: &'a ConfigValue,
 }
 
+fn venice_background_remove(model: &Model) -> bool {
+    model.provider == "venice" && model.id == "venice-bg-remove" && model.engine == "venice-edit"
+}
+
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
@@ -119,6 +123,7 @@ fn allowed(model: &Model) -> &'static str {
         "venice-image" => {
             "resolution aspect_ratio width height steps seed format quality variants negative_prompt style_preset cfg_scale safe_mode hide_watermark embed_exif_metadata return_binary"
         }
+        "venice-edit" if venice_background_remove(model) => "",
         "venice-edit" => "resolution aspect_ratio quality output_format",
         "venice-upscale" => "scale enhance enhanceCreativity enhancePrompt replication",
         "gemini-image" => "resolution aspect_ratio seed temperature",
@@ -233,7 +238,10 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
             PromptRule::Forbidden
         };
     }
-    if m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
+    if m.engine == "venice-upscale"
+        || venice_background_remove(m)
+        || contracts_ext::prompt_forbidden(m)
+    {
         return PromptRule::Forbidden;
     }
     if matches!(m.engine.as_str(), "kling-draft")

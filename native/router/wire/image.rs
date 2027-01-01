@@ -17,6 +17,23 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     } else {
         "images/generations"
     };
+    if super::venice_background_remove(input.model) {
+        if !edit || input.request.prompt.is_some() {
+            return Err(invalid("Background removal requires one image and no prompt."));
+        }
+        let source = input.one(Kind::Image, &["image", "reference", "base"])?;
+        let image = if source.url.starts_with("data:") {
+            data(&source.url)?
+        } else if source.url.starts_with("https://") {
+            input.public(0)?
+        } else {
+            return Err(invalid("Supply a verified image or an HTTPS image URL."));
+        };
+        return Ok(Operation::new(
+            "image/background-remove",
+            json!({"image":image}),
+        ));
+    }
     if !matches!(engine, "venice-upscale") {
         obj["prompt"] = json!(input.prompt()?);
     }
@@ -262,11 +279,6 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("image/generate", obj))
         }
         "venice-edit" => {
-            if id == "venice-bg-remove" {
-                let images = input.images()?;
-                obj["image"] = json!(images[0]);
-                return Ok(Operation::new("image/background-remove", obj));
-            }
             if id == "venice-multi-edit" {
                 let images = input.images()?;
                 obj["images"] = json!(images);
