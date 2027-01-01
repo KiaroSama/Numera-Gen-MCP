@@ -7,6 +7,75 @@ use numera_gen_mcp::{
     media::Kind,
 };
 
+#[cfg(unix)]
+#[test]
+fn allowed_input_and_owned_media_refuse_fifo_without_waiting_for_writer() {
+    use numera_gen_mcp::files::paths;
+    use std::{
+        ffi::CString,
+        fs::OpenOptions,
+        os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+        path::Path,
+        sync::mpsc,
+        time::Duration,
+    };
+    let work = Workspace::new();
+    let root = work.0.join("outputs");
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let fifo = root.join("fixture.wav");
+    let native = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: this is a fresh isolated fixture path containing a valid C string.
+    assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o600) }, 0);
+
+    fn assert_bounded(path: &Path, run: impl FnOnce() -> String + Send + 'static, code: &str) {
+        let (sender, receiver) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _ = sender.send(run());
+        });
+        let result = receiver.recv_timeout(Duration::from_secs(2));
+        if result.is_err() {
+            // Release an older blocking reader before failing the regression.
+            // The nonblocking writer itself never waits for a reader.
+            let _ = OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(path);
+        }
+        assert_eq!(
+            result.expect("Special file must be rejected without a FIFO writer"),
+            code
+        );
+        worker.join().unwrap();
+    }
+
+    let input = fifo.clone();
+    let input_root = root.clone();
+    assert_bounded(
+        &fifo,
+        move || {
+            paths::input(input.to_str().unwrap(), &[input_root], 1024)
+                .unwrap_err()
+                .code
+                .to_owned()
+        },
+        "input_file_error",
+    );
+    let output = fifo.clone();
+    assert_bounded(
+        &fifo,
+        move || {
+            let config = json!({"outputDir": root.to_str().unwrap(), "files": {"maxOutputBytes": 1024}});
+            let record = json!({"path": output.to_str().unwrap(), "kind": "audio"});
+            output::owned_media_from_record(&config, record)
+                .unwrap_err()
+                .code
+                .to_owned()
+        },
+        "output_file_error",
+    );
+}
+
 #[tokio::test]
 async fn fal_uses_only_the_selected_key_authentication_header() {
     use numera_gen_mcp::{config::credentials, runtime_paths::RuntimePaths};

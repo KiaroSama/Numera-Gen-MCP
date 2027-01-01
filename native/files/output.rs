@@ -3,7 +3,7 @@ use crate::{
     error::{NumeraError, Result},
     files::{
         images::{Image, inspect},
-        paths::{output_directory, safe_relative},
+        paths::{open_bounded_regular, output_directory, safe_relative},
     },
     jobs::{Receipt, Store},
 };
@@ -292,13 +292,17 @@ fn read_bytes(path: &Path, config: &Value) -> Result<Vec<u8>> {
     let limit = config["files"]["maxOutputBytes"]
         .as_u64()
         .unwrap_or(50 * 1024 * 1024);
-    let mut file = fs::File::open(path)
-        .map_err(|_| NumeraError::new("output_file_error", "Owned output file is missing."))?;
-    let metadata = file.metadata().map_err(|_| NumeraError::storage())?;
-    if !metadata.is_file() || metadata.len() > limit {
+    let mut file = open_bounded_regular(path, limit).map_err(|_| {
+        NumeraError::new(
+            "output_file_error",
+            "Owned output is missing, changed, or exceeds bounded regular-file limits.",
+        )
+    })?;
+    let resolved = fs::canonicalize(path).map_err(|_| NumeraError::storage())?;
+    if !same_physical_path(path, &resolved) {
         return Err(NumeraError::new(
             "output_file_error",
-            "Owned output exceeds bounded regular-file limits.",
+            "Owned output path changed during opening.",
         ));
     }
     let mut bytes = Vec::new();

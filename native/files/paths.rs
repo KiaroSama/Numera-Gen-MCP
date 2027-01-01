@@ -31,6 +31,56 @@ pub fn safe_relative(value: &str) -> Result<&str> {
     Ok(value)
 }
 
+/// Open only a bounded regular file, refusing special files before opening and
+/// preventing a Unix path replacement with a FIFO or link from blocking a caller.
+pub(super) fn open_bounded_regular(path: &Path, limit: u64) -> std::io::Result<fs::File> {
+    let invalid = || std::io::Error::other("Expected an unchanged bounded regular file.");
+    let before = fs::symlink_metadata(path)?;
+    if !before.is_file() || before.len() > limit {
+        return Err(invalid());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        if before.file_attributes() & 0x400 != 0 {
+            return Err(invalid());
+        }
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    #[cfg(windows)]
+    let before_handle = options.open(path)?;
+    let file = options.open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() || opened.len() > limit {
+        return Err(invalid());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if before.dev() != opened.dev() || before.ino() != opened.ino() {
+            return Err(invalid());
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if opened.file_attributes() & 0x400 != 0
+            || super::windows_identity::identity(&before_handle)?
+                != super::windows_identity::identity(&file)?
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(file)
+}
+
 pub fn input(raw: &str, roots: &[PathBuf], limit: usize) -> Result<Vec<u8>> {
     let path = if raw.starts_with("file:") {
         url::Url::parse(raw)
@@ -69,52 +119,9 @@ pub fn input(raw: &str, roots: &[PathBuf], limit: usize) -> Result<Vec<u8>> {
             "Image is outside allowed input roots.",
         ));
     }
-    let before = fs::symlink_metadata(&canonical).map_err(|_| {
-        NumeraError::new("input_file_error", "Input is not a bounded regular file.")
+    let mut file = open_bounded_regular(&canonical, limit as u64).map_err(|_| {
+        NumeraError::new("input_file_error", "Input changed or is not a bounded regular file.")
     })?;
-    #[cfg(windows)]
-    let before_handle = fs::File::open(&canonical)
-        .map_err(|_| NumeraError::new("input_file_error", "Cannot open bounded image file."))?;
-    let mut file = fs::File::open(&canonical)
-        .map_err(|_| NumeraError::new("input_file_error", "Cannot open bounded image file."))?;
-    let opened = file
-        .metadata()
-        .map_err(|_| NumeraError::new("input_file_error", "Cannot inspect bounded image file."))?;
-    if !before.is_file()
-        || !opened.is_file()
-        || before.len() > limit as u64
-        || opened.len() > limit as u64
-    {
-        return Err(NumeraError::new(
-            "input_file_error",
-            "Input is not a bounded regular file.",
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if before.dev() != opened.dev() || before.ino() != opened.ino() {
-            return Err(NumeraError::new(
-                "input_file_error",
-                "Input changed or is not a bounded regular file.",
-            ));
-        }
-    }
-    #[cfg(windows)]
-    {
-        let identity = super::windows_identity::identity(&before_handle).map_err(|_| {
-            NumeraError::new("input_file_error", "Cannot verify input file identity.")
-        })?;
-        if super::windows_identity::identity(&file).map_err(|_| {
-            NumeraError::new("input_file_error", "Cannot verify input file identity.")
-        })? != identity
-        {
-            return Err(NumeraError::new(
-                "input_file_error",
-                "Input changed or is not a bounded regular file.",
-            ));
-        }
-    }
     let after = fs::canonicalize(&path)
         .map_err(|_| NumeraError::new("input_file_error", "Input path changed during opening."))?;
     if after != canonical || !allowed.iter().any(|r| after.starts_with(r)) {
