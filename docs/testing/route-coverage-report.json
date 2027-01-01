@@ -2,9 +2,9 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
-    "api": 1606,
+    "api": 1607,
     "needs_contract": 22,
     "offline": 29,
     "website": 1,
@@ -24,8 +24,8 @@
       "local_workflow": 0
     },
     "bfl": {
-      "total": 13,
-      "api": 13,
+      "total": 14,
+      "api": 14,
       "needs_contract": 0,
       "offline": 0,
       "cookie": 0,
@@ -19277,6 +19277,18 @@
       "disposition": "api",
       "note": null,
       "docs": "https://docs.venice.ai/api-reference/endpoint/models/list"
+    },
+    {
+      "provider": "bfl",
+      "id": "flux-2-klein-4b",
+      "modes": [
+        "text-to-image",
+        "image-to-image"
+      ],
+      "engine": "bfl-image",
+      "disposition": "api",
+      "note": "Direct stable Klein 4B raster generation/editing; up to four numbered references, no prompt upsampling. Output-megapixel pricing varies; no fixed unit estimate.",
+      "docs": "https://docs.bfl.ml/quick_start/get_started"
     }
   ]
 }
