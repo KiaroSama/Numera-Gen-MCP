@@ -188,7 +188,18 @@ pub async fn credentials(
     let key = key.filter(|key| !key.is_empty() && !key.contains(['\r', '\n', '\0']))
         .ok_or_else(|| missing("The selected connection secret is missing or invalid. Set its declared secret source."))?;
     let (header, value) = if auth["type"] == "bearer" {
-        ("Authorization", format!("Bearer {key}"))
+        // Vidu's documented direct API uses Token, despite the existing managed
+        // profile's bearer credential selection. Preserve custom relay headers.
+        let scheme = if connection["provider"] == "vidu"
+            && connection["baseUrl"]
+                .as_str()
+                .is_some_and(|url| url.trim_end_matches('/') == "https://api.vidu.com/ent/v2")
+        {
+            "Token"
+        } else {
+            "Bearer"
+        };
+        ("Authorization", format!("{scheme} {key}"))
     } else if auth["type"] == "key" {
         ("Authorization", format!("Key {key}"))
     } else if auth["type"] == "cookie" {

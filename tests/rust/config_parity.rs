@@ -362,3 +362,38 @@ async fn source_generated_current_user_dpapi_format_round_trips_without_a_shell(
         "missing_credentials"
     );
 }
+
+#[tokio::test]
+async fn direct_vidu_credentials_use_token_without_rewriting_relay_auth() {
+    let workspace = Workspace::new();
+    let runtime = RuntimePaths::new(&workspace.0).unwrap();
+    let env = HashMap::from([("VIDU_KEY".into(), "synthetic-vidu-key".into())]);
+    let mut connection = numera_gen_mcp::compat::value::json!({
+        "provider": "vidu",
+        "baseUrl": "https://api.vidu.com/ent/v2",
+        "auth": {"type": "bearer", "secretEnv": "VIDU_KEY"}
+    });
+    let pinned = snapshot_credentials(&connection, &env, &runtime)
+        .await
+        .unwrap();
+    assert_eq!(pinned.headers()["Authorization"], "Token synthetic-vidu-key");
+    assert_eq!(pinned.value(), &connection);
+    for base in [
+        "https://api.vidu.com/ent/v2/",
+        "https://relay.example.invalid/ent/v2",
+    ] {
+        connection["baseUrl"] = numera_gen_mcp::compat::value::json!(base);
+        let headers = credentials(&connection, &env, &runtime).await.unwrap();
+        let scheme = if base.ends_with('/') { "Token" } else { "Bearer" };
+        assert_eq!(
+            headers["Authorization"],
+            format!("{scheme} synthetic-vidu-key")
+        );
+    }
+    connection["baseUrl"] = numera_gen_mcp::compat::value::json!("https://api.vidu.com/ent/v2");
+    connection["provider"] = numera_gen_mcp::compat::value::json!("openai");
+    assert_eq!(
+        credentials(&connection, &env, &runtime).await.unwrap()["Authorization"],
+        "Bearer synthetic-vidu-key"
+    );
+}
