@@ -195,8 +195,8 @@ impl Studio {
         value == self.host || value == self.localhost
     }
 
-    fn origin_matches(&self, value: &str) -> bool {
-        value == format!("http://{}", self.host) || value == format!("http://{}", self.localhost)
+    fn origin_matches(&self, value: &str, host: &str) -> bool {
+        self.host_matches(host) && value == format!("http://{host}")
     }
 
     fn is_prefetch(headers: &hyper::HeaderMap) -> bool {
@@ -228,17 +228,23 @@ impl Studio {
 
     fn write_authorized(&self, req: &Request<Incoming>) -> bool {
         let headers = req.headers();
-        let origin_ok = headers
-            .get(header::ORIGIN)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|o| self.origin_matches(o));
-        let fetch_ok = headers
-            .get("sec-fetch-site")
-            .is_none_or(|v| v == "same-origin");
-        let csrf_ok = headers
-            .get("x-numera-csrf")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|t| same(t, &self.csrf));
+        // Each security-sensitive header has one unambiguous value. The
+        // Origin must match the actual Host, not merely another local alias.
+        let origin_ok = headers.get_all(header::ORIGIN).iter().count() == 1
+            && headers
+                .get(header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .zip(headers.get(header::HOST).and_then(|v| v.to_str().ok()))
+                .is_some_and(|(origin, host)| self.origin_matches(origin, host));
+        let fetch_ok = headers.get_all("sec-fetch-site").iter().count() <= 1
+            && headers
+                .get("sec-fetch-site")
+                .is_none_or(|v| v == "same-origin");
+        let csrf_ok = headers.get_all("x-numera-csrf").iter().count() == 1
+            && headers
+                .get("x-numera-csrf")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|t| same(t, &self.csrf));
         origin_ok && fetch_ok && csrf_ok
     }
 
@@ -342,8 +348,12 @@ impl Studio {
             "jobs" => self.api_jobs_list(params).await?,
             s if s.starts_with("jobs/") => {
                 let id = &s["jobs/".len()..];
-                let refresh = params.get("refresh").map(String::as_str) == Some("true");
-                self.api_job_detail(id, refresh).await?
+                // A refresh can contact a provider or recover retained outputs.
+                // Keep GET read-only; the authenticated POST /refresh owns that action.
+                if params.get("refresh").map(String::as_str) == Some("true") {
+                    return Err(invalid("Use the protected POST job refresh endpoint."));
+                }
+                self.api_job_detail(id, false).await?
             }
             "handoff" => self.api_handoff(params).await?,
             "storage" => self.api_storage().await?,

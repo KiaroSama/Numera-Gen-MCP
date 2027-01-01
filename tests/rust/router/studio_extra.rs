@@ -120,6 +120,41 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
         .unwrap();
     let csrf = boot["csrf"].as_str().unwrap().to_owned();
 
+    // Conflicting security headers are refused, even when the first value
+    // would otherwise be valid. The alternate loopback alias is not same-origin.
+    for (name, first, second) in [
+        ("origin", origin.as_str(), "https://example.invalid"),
+        ("x-numera-csrf", csrf.as_str(), "invalid"),
+        ("sec-fetch-site", "same-origin", "cross-site"),
+    ] {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(header::ORIGIN, origin.parse().unwrap());
+        headers.insert("x-numera-csrf", csrf.parse().unwrap());
+        headers.insert(name, first.parse().unwrap());
+        headers.append(name, second.parse().unwrap());
+        let response = http
+            .post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .headers(headers)
+            .json(&json!({"theme": "light"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{name}");
+    }
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/theme"))
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, origin.replace("127.0.0.1", "localhost"))
+            .header("x-numera-csrf", &csrf)
+            .json(&json!({"theme": "light"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
     // Missing cookie, wrong origin, wrong CSRF, unsupported method, bad host, unknown API route.
     assert_eq!(
         http.get(format!("{origin}{prefix}api/providers"))
@@ -453,6 +488,37 @@ async fn studio_security_create_batch_events_and_preview_coverage() {
             "operation":"generate", "status":"running", "outputs":[],
             "generation_outcome":"running", "created_at":"2026-12-30T00:00:00Z", "updated_at":"2026-12-30T00:00:00Z"})),
         "fixture", "fixture").unwrap();
+    // GET remains a local read even if a caller requests provider refresh.
+    let detail = http
+        .get(format!("{origin}{prefix}api/jobs/{req_id}"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(detail.status(), StatusCode::OK);
+    let forbidden_refresh = http
+        .get(format!("{origin}{prefix}api/jobs/{req_id}?refresh=true"))
+        .header(header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forbidden_refresh.status(), StatusCode::BAD_REQUEST);
+    let refusal: Value = forbidden_refresh.json().await.unwrap();
+    assert_eq!(
+        refusal["error"]["message"],
+        "Use the protected POST job refresh endpoint."
+    );
+    assert_eq!(
+        http.post(format!("{origin}{prefix}api/jobs/{req_id}/refresh"))
+            .header(header::COOKIE, &cookie)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+
     const PNG: &[u8] = &[
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
         0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
