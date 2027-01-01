@@ -10004,7 +10004,7 @@
       ],
       "engine": "gflow",
       "disposition": "gflow",
-      "note": "Maps to gflow-cli alias nano2-lite.",
+      "note": "Maps to gflow-cli alias nano2-lite. Three-reference cap is conservative and provisional in the pinned gflow-cli; Lite's actual limit has not been measured upstream.",
       "docs": "https://github.com/ffroliva/gflow-cli"
     },
     {

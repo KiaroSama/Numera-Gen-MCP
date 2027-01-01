@@ -136,7 +136,7 @@
 {"provider": "flow", "id": "veo-lite", "name": "Veo 3.1 Lite (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "gflow", "limits": {"durations": [4, 6, 8]}, "note": "Direct gflow-cli 0.125.0 alias veo-lite."}
 {"provider": "flow", "id": "veo-3.1-quality", "name": "Veo 3.1 Quality (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "offline", "limits": {}, "note": "Retired in gflow-cli v0.125.0 (RETIRED, #2068); select veo-lite, veo-3.1-low-priority, or omni-1.2-flash."}
 {"provider": "flow", "id": "imagen-4", "name": "Imagen 4 (gflow)", "modes": ["text-to-image"], "engine": "offline", "limits": {}, "note": "Retired in gflow-cli v0.125.0 (gone from Flow menu since 2026-08-26, #2068); select nano-banana-2, nano-banana-2-lite, or nano-banana-3."}
-{"provider": "flow", "id": "nano-banana-2", "name": "Nano Banana 2 (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {}}
+{"provider": "flow", "id": "nano-banana-2", "name": "Nano Banana 2 (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {"max_references": 10}}
 {"provider": "relay-fast", "id": "gpt-image-2", "name": "GPT Image 2", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
 {"provider": "relay-fast", "id": "gpt-image-2.5", "name": "GPT Image 2.5", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
 {"provider": "relay-fast", "id": "gpt-image-2.5-flare", "name": "GPT Image 2.5 Flare", "modes": ["text-to-image", "image-to-image"], "engine": "relay-image", "limits": {"unit_usd": 0.2}}
@@ -182,7 +182,7 @@
 {"provider": "relay-fast", "id": "chirp-3-hd", "name": "Chirp 3 HD", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {"unit_usd": 0.0096}}
 {"provider": "relay-fast", "id": "eleven_flash_v2_5", "name": "Eleven Flash v2.5", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
 {"provider": "relay-fast", "id": "eleven_v4_turbo", "name": "Eleven v4 Turbo", "modes": ["text-to-audio"], "engine": "relay-speech", "limits": {}}
-{"provider": "flow", "id": "nano-banana-2-lite", "name": "Nano Banana 2 Lite (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {}, "note": "Maps to gflow-cli alias nano2-lite."}
-{"provider": "flow", "id": "nano-banana-3", "name": "Nano Banana 3 (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {"resolutions": ["1K", "2K"]}, "note": "Maps to gflow-cli alias nano3."}
+{"provider": "flow", "id": "nano-banana-2-lite", "name": "Nano Banana 2 Lite (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {"max_references": 3}, "note": "Maps to gflow-cli alias nano2-lite. Three-reference cap is conservative and provisional in the pinned gflow-cli; Lite's actual limit has not been measured upstream."}
+{"provider": "flow", "id": "nano-banana-3", "name": "Nano Banana 3 (gflow)", "modes": ["text-to-image", "image-to-image"], "engine": "gflow", "limits": {"resolutions": ["1K", "2K"], "max_references": 14}, "note": "Maps to gflow-cli alias nano3."}
 {"provider": "flow", "id": "veo-3.1-low-priority", "name": "Veo 3.1 Lite Low Priority (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "gflow", "limits": {"durations": [4, 6, 8]}, "note": "Maps to gflow-cli alias veo-lite-lp."}
 {"provider": "flow", "id": "omni-1.2-flash", "name": "Omni 1.2 Flash (gflow)", "modes": ["text-to-video", "image-to-video"], "engine": "gflow", "limits": {"resolutions": ["360p", "720p"]}, "note": "Maps to gflow-cli alias omni-1.2-flash (3-15s)."}
