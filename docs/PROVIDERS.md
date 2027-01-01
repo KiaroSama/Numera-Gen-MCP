@@ -1,10 +1,10 @@
 # Provider Profiles and Limits
 
-Numera Gen `3.1.0` ships **45 provider profiles** and **1,669 unique packaged model routes** across `native/router/catalog/`.
+Numera Gen `3.1.0` ships **45 provider profiles** and **1,670 unique packaged model routes** across `native/router/catalog/`.
 See [`docs/testing/route-coverage-report.json`](testing/route-coverage-report.json) for the generated
-per-route breakdown (`1,606` API, `22` discovery-only `needs_contract`, `29` offline/retired,
+per-route breakdown (`1,607` API, `22` discovery-only `needs_contract`, `29` offline/retired,
 `6` `gflow`, `3` cookie/web, `2` local workflow, `1` manual website).
-34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno, Topaz and Vidu
+34 profiles have an API or Flow route. Luma, MiniMax, Pika, Pollinations, Suno and Topaz
 are discovery-only profiles. A model with the same name on another provider has its own
 contract and access rules. Check availability on the selected connection before submission.
 
@@ -34,6 +34,16 @@ through the reference pipeline. Do not supply credentials or file fields as scal
 - A listed model or a successful read-only probe does not establish generation access.
   The offline dispatch matrix checks request preparation. Actual permissions, quotas, billing,
   model-specific cross-field constraints and downloadable results still depend on the service.
+
+## Vidu Audio 1.0
+
+The direct [Audio 1.0 text-to-audio route](https://platform.vidu.com/docs/api-reference/audio-generation/text-to-audio)
+sends a prompt (up to 1,500 characters), a whole duration from 2 to 10 seconds
+(default 10), and an optional non-negative integer seed within Numera's local seed range.
+It submits one `text2audio` task, polls the original task ID, and downloads the audio
+result URL without sending the provider credential to the output host.
+Timing-based sound effects, speech synthesis, and voice cloning have separate contracts and are
+not enabled by this route. The direct endpoint uses Vidu's Token authorization scheme.
 
 ## Other media engines
 

@@ -65,6 +65,9 @@ impl Session<'_> {
         if self.model.provider == "runway" {
             headers.insert("X-Runway-Version".into(), "2024-11-06".into());
         }
+        if self.model.provider == "vidu" && self.model.engine == "vidu-audio" {
+            super::vidu_audio::adjust_headers(self.pinned.value(), &mut headers)?;
+        }
         Ok(headers)
     }
 
