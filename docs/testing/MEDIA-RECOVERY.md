@@ -25,6 +25,12 @@ store. On a resumed finalization, an error linked to an already committed output
 before new work. This handles interruption between original publication and the last receipt update
 without another download or generation.
 
+The final media manifest is durable before all originals are retained. If a writer disappears
+during retention, recovery compares declared artifact indexes against both pending and committed
+journal rows. Missing indexes are recorded as storage errors, not silently omitted from a successful
+receipt. An unavailable synchronous original cannot be generated again automatically; when none
+were retained the receipt records failed storage while preserving observed generation completion.
+
 Older receipts lack artifact indexes. Their unindexed `input_file_error` with stage `download` is
 retired only when no retained original is pending and at least one original has been published.
 Malformed artifact and other unrelated errors are not removed by that compatibility rule. A failed
@@ -47,7 +53,9 @@ unresolved malformed sibling; byte/hash/identity stability; one paid submission;
 and unknown-role/artifact-count rejection.
 
 The finalizer unit contracts additionally exercise deduplication, stable history, publication-before-
-receipt reconciliation, and preservation of an unpublished validation failure.
+receipt reconciliation, and preservation of an unpublished validation failure. The
+`media_output_contracts` native tests cover a lost writer with some or none of the declared media
+originals retained, local recovery without provider credentials, and repeat-read stability.
 
 These are deterministic protocol and storage tests, not live provider account, billing, real GUI,
 GPU inference, or upstream cancellation/refund evidence. Native runtime validation is hosted CI only.

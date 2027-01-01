@@ -41,6 +41,15 @@ impl Receipt {
     pub fn touch(&mut self) {
         self.value["updated_at"] = json!(timestamp());
     }
+    /// A synchronous media response was observed before its originals could be journaled.
+    pub(super) fn completed_media_manifest_without_handle(&self) -> bool {
+        self.value["operation"] == "media"
+            && self.value["generation_outcome"] == "completed"
+            && self.value["upstream_job"].is_null()
+            && self.value["media_items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+    }
 }
 
 pub struct RequestRow {

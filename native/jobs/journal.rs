@@ -60,12 +60,25 @@ impl Store {
     pub fn needs_local_recovery(&self, id: &str) -> Result<bool> {
         let receipt = self.get(id)?;
         Ok(self.has_pending(id)?
+            || (receipt.completed_media_manifest_without_handle() && !terminal(receipt.status()))
             || (receipt.value["generation_outcome"] == "completed"
                 && receipt.value["outputs"]
                     .as_array()
                     .is_some_and(|v| !v.is_empty())
                 && !terminal(receipt.status())))
     }
+    /// Include already committed items, so crash recovery does not report published originals
+    /// as missing just because their bytes were cleared from the private journal.
+    pub fn journaled_indexes(&self, id: &str) -> Result<Vec<u32>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT item FROM all_result_journal WHERE request_id=? ORDER BY item")
+            .map_err(|_| NumeraError::storage())?;
+        stmt.query_map([id], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(|_| NumeraError::storage())
+    }
+
     pub fn pending(&self, id: &str) -> Result<Vec<ResultItem>> {
         let mut stmt=self.db.prepare("SELECT item,output_id,target,bytes,url,sha256,phase FROM all_result_journal WHERE request_id=? AND phase!='committed' ORDER BY item").map_err(|_|NumeraError::storage())?;
         stmt.query_map([id], decode)
