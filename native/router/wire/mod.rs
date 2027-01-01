@@ -276,22 +276,42 @@ pub fn control_specs(model: &Model) -> Value {
         "novel-tool" if model.id == "augment-image" => {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
         }
+        "topaz-image" if legacy_ext::topaz_standard_v2(model) => {
+            let mut specs = model.limits["parameters"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            specs.insert(
+                "face_enhancement_creativity".into(),
+                json!({"type":"number","min":0,"max":1}),
+            );
+            Value::Object(specs)
+        }
         _ => model.limits["parameters"].clone(),
     }
 }
 
 pub fn controls(model: &Model) -> Vec<String> {
-    if let Some(fields) = model.limits["parameters"].as_object() {
-        return fields
+    let mut fields: Vec<String> = if let Some(fields) = model.limits["parameters"].as_object() {
+        fields
             .keys()
             .filter(|s| s.as_str() != "input_references")
             .cloned()
-            .collect();
+            .collect()
+    } else {
+        allowed(model)
+            .split_ascii_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    if legacy_ext::topaz_standard_v2(model)
+        && !fields
+            .iter()
+            .any(|field| field == "face_enhancement_creativity")
+    {
+        fields.push("face_enhancement_creativity".into());
     }
-    allowed(model)
-        .split_ascii_whitespace()
-        .map(str::to_owned)
-        .collect()
+    fields
 }
 
 fn valid_field(key: &str, value: &Value) -> bool {
