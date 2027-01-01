@@ -282,7 +282,14 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
                 return Ok(Outcome::Draft(items, id.to_owned()));
             }
         }
-        "higgsfield" | "grok-video" | "grok-edit" => return single(kind, &obj["video"]["url"]),
+        "grok-video" | "grok-edit" => {
+            let items = vec![artifact(
+                kind,
+                obj["video"]["url"].as_str().ok_or_else(unexpected)?,
+            )?];
+            return Ok(super::replies::complete_with_xai_usage(model, obj, items));
+        }
+        "higgsfield" => return single(kind, &obj["video"]["url"]),
         "luma-image" => return single(kind, &obj["assets"]["image"]),
         "luma-video" => return single(kind, &obj["assets"]["video"]),
         "minimax-video" => return single(kind, &obj["video_url"]),

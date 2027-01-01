@@ -133,6 +133,29 @@ pub(super) fn single(kind: Kind, raw: &Value) -> Result<Outcome> {
     )?]))
 }
 
+/// The Grok image/video API reports ten billion USD ticks per dollar.
+/// Keep only numeric accounting metadata; never persist arbitrary provider response fields.
+pub(super) fn complete_with_xai_usage(
+    row: &Model,
+    obj: &Value,
+    artifacts: Vec<Artifact>,
+) -> Outcome {
+    if row.provider == "xai"
+        && matches!(row.engine.as_str(), "grok-image" | "grok-video" | "grok-edit")
+        && let Some(ticks) = obj["usage"]["cost_in_usd_ticks"].as_u64()
+    {
+        let mut usage =
+            json!({"cost": ticks as f64 / 10_000_000_000.0,"cost_in_usd_ticks":ticks});
+        for key in ["input_tokens", "output_tokens"] {
+            if let Some(count) = obj["usage"][key].as_u64() {
+                usage[key] = json!(count);
+            }
+        }
+        return Outcome::CompleteWithUsage(artifacts, usage);
+    }
+    Outcome::Complete(artifacts)
+}
+
 fn image_response(row: &Model, obj: &Value) -> Result<Vec<Artifact>> {
     let image = Kind::Image;
     let mut artifacts = Vec::new();
@@ -427,7 +450,7 @@ pub(super) fn parse(
         | "surplus-image" | "openrouter-image" | "ideogram" | "ideogram-v2"
         | "pollinations-image" | "novel-image" | "novel-tool" | "venice-image" | "venice-edit"
         | "venice-upscale" | "gemini-image" | "vertex-imagen" | "vertex-imagen-edit" => {
-            Ok(Outcome::Complete(image_response(row, &obj)?))
+            Ok(complete_with_xai_usage(row, &obj, image_response(row, &obj)?))
         }
         "minimax-image"
         | "minimax-speech"

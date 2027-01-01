@@ -736,3 +736,43 @@ async fn transport_multipart_headers_and_special_polls_loopback() {
     server.await.unwrap();
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn xai_video_poll_preserves_provider_reported_usd_ticks() {
+    let body = json!({
+        "status":"done","request_id":"v1","video":{"url":"https://example.com/v.mp4"},
+        "usage":{"cost_in_usd_ticks":6000000000u64,"input_tokens":21}
+    });
+    let (base, server) =
+        mock_server(vec![("200 OK", serde_json::to_vec(&body).unwrap())]).await;
+    let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".ci-work")
+        .join(format!("wire-xai-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let rt = RuntimePaths::new(&tmp).unwrap();
+    let conn = cjson!({"baseUrl":base,"adapter":"generator","auth":{"type":"bearer","apiKey":"fixture"},
+        "allowLocalHttp":true,"allowInsecureLocalhost":true,"timeoutMs":5000});
+    let pinned = snapshot_credentials(&conn, &HashMap::new(), &rt)
+        .await
+        .unwrap();
+    let video = model(
+        "xai",
+        "grok-imagine-video-1.5-lite",
+        "grok-video",
+        &["text-to-video"],
+    );
+    let handle = json!({"kind":"generator","engine":"grok-video","id":"v1","detail":{}});
+    let out = poll(&video, &handle, &pinned, 1_000_000, &CancellationToken::new())
+        .await
+        .unwrap();
+    let Outcome::CompleteWithUsage(assets, usage) = out else {
+        panic!("Expected xAI video usage");
+    };
+    assert_eq!(assets[0].url, "https://example.com/v.mp4");
+    assert_eq!(
+        usage,
+        json!({"cost":0.6,"cost_in_usd_ticks":6000000000u64,"input_tokens":21})
+    );
+    server.await.unwrap();
+    let _ = std::fs::remove_dir_all(&tmp);
+}

@@ -279,3 +279,55 @@ fn replies_bfl_venice_firefly_veo_and_fallback_clauses() {
         .is_ok()
     );
 }
+
+#[test]
+fn xai_image_preserves_only_documented_provider_reported_cost() {
+    use super::Outcome;
+    use crate::router::catalog::Model;
+
+    let image = model(
+        "xai",
+        "grok-imagine-image-2.0",
+        "grok-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    let body = json!({"data":[{"url":"https://example.com/a.jpg"}],
+        "usage":{"cost_in_usd_ticks":200000000,"cost":99,"ignored":"private"}});
+    let parse = |m: &Model, body: &serde_json::Value| {
+        replies::parse(
+            m,
+            "https://api.grok.com/v1",
+            resp(serde_json::to_vec(body).unwrap()),
+            1_000_000,
+        )
+        .unwrap()
+    };
+    let Outcome::CompleteWithUsage(assets, usage) = parse(&image, &body) else {
+        panic!("Expected authenticated xAI cost metadata");
+    };
+    assert_eq!(assets.len(), 1);
+    assert_eq!(usage, json!({"cost":0.02,"cost_in_usd_ticks":200000000}));
+    let cost = crate::router::usage::resolve_actual_cost(
+        Some(&usage),
+        Some(&image),
+        &image.id,
+        &json!({}),
+        0,
+    );
+    assert_eq!(cost.cost_usd, Some(0.02));
+    assert_eq!(cost.source, "provider_reported");
+    for invalid in [json!(-1), json!("200000000"), json!(1.5), json!(null)] {
+        let mut invalid_body = body.clone();
+        invalid_body["usage"]["cost_in_usd_ticks"] = invalid;
+        assert!(matches!(parse(&image, &invalid_body), Outcome::Complete(_)));
+    }
+    let relay = model(
+        "relay-fast",
+        "grok-imagine-image-2.0",
+        "relay-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    assert!(matches!(parse(&relay, &body), Outcome::Complete(_)));
+}

@@ -52,6 +52,7 @@ pub use transport::submit;
 pub enum Outcome {
     Pending(Value),
     Complete(Vec<Artifact>),
+    CompleteWithUsage(Vec<Artifact>, Value),
     Draft(Vec<Artifact>, String),
     Failed(&'static str),
 }
