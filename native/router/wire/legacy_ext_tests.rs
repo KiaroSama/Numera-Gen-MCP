@@ -41,6 +41,105 @@ fn img_ref(role: &str) -> Reference {
 }
 
 #[test]
+fn luma_photon_catalog_and_wire_reject_unbound_controls_and_references() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let catalog = crate::router::catalog::get().unwrap();
+    let refs: Vec<_> = (1..=5)
+        .map(|i| Reference {
+            kind: Kind::Image,
+            role: "image".into(),
+            url: format!("https://example.invalid/ref{i}.png"),
+        })
+        .collect();
+    for id in ["photon-1", "photon-flash-1"] {
+        let m = catalog.model("luma", id).unwrap();
+        assert_eq!(m.limits["max_references"], 4);
+        assert_eq!(m.limits["max_outputs"], 1);
+        assert_eq!(m.limits["formats"], json!(["png", "jpeg"]));
+        assert!(m.limits.get("resolutions").is_none());
+        assert!(
+            !crate::router::wire::controls(m)
+                .iter()
+                .any(|key| key == "seed")
+        );
+
+        let run = |mode: &str, params: Value, sources: &[Reference]| {
+            let mut r = req(mode, "A mountain");
+            r.parameters = params;
+            r.references = sources
+                .iter()
+                .map(|src| crate::services::media_request::Reference {
+                    kind: src.kind,
+                    role: src.role.clone(),
+                    output_id: None,
+                    path: None,
+                    url: Some(src.url.clone()),
+                    data_url: None,
+                })
+                .collect();
+            Input {
+                model: m,
+                request: &r,
+                refs: sources,
+                parameters: &r.parameters,
+                connection: &conn,
+            }
+            .prepare()
+        };
+
+        let text = run(
+            "text-to-image",
+            json!({"aspect_ratio": "3:4", "output_format": "png", "n": 1}),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(text.path, "generations/image");
+        assert_eq!(text.data()["model"], id);
+        assert_eq!(text.data()["aspect_ratio"], "3:4");
+        assert_eq!(text.data()["format"], "png");
+        assert!(text.data().get("n").is_none());
+        assert!(text.data().get("image_ref").is_none());
+
+        let image = run(
+            "image-to-image",
+            json!({"output_format": "jpeg"}),
+            &refs[..4],
+        )
+        .unwrap();
+        assert_eq!(image.data()["format"], "jpg");
+        assert_eq!(
+            image.data()["image_ref"],
+            json!(refs[..4]
+                .iter()
+                .map(|src| json!({"url": src.url}))
+                .collect::<Vec<_>>())
+        );
+        for params in [
+            json!({"seed": 42}),
+            json!({"resolution": "1K"}),
+            json!({"output_format": "webp"}),
+            json!({"aspect_ratio": "4:5"}),
+            json!({"n": 2}),
+            json!({"callback_url": "https://example.invalid/callback"}),
+        ] {
+            assert!(run("text-to-image", params, &[]).is_err());
+        }
+        assert!(run("image-to-image", json!({}), &refs).is_err());
+        assert!(run("image-to-image", json!({}), &[]).is_err());
+        assert!(run("text-to-image", json!({}), &refs[..1]).is_err());
+        let mut wrong = refs[..2].to_vec();
+        wrong[1].kind = Kind::Video;
+        assert!(run("image-to-image", json!({}), &wrong).is_err());
+        wrong[1].kind = Kind::Image;
+        wrong[1].role = "last_frame".into();
+        assert!(run("image-to-image", json!({}), &wrong).is_err());
+        wrong[1].role = "image".into();
+        wrong[1].url = "http://example.invalid/insecure.png".into();
+        assert!(run("image-to-image", json!({}), &wrong).is_err());
+    }
+}
+
+#[test]
 fn legacy_ext_encodes_all_official_contracts() {
     let conn = ConfigValue::from_serde(&json!({"project": "demo-proj", "location": "us-central1"}))
         .unwrap();
