@@ -24,6 +24,63 @@ fn call(
 }
 
 #[test]
+fn eleven_sfx_v3_explicit_output_format_is_query_only() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let es = catalog
+        .model("elevenlabs", "eleven_text_to_sound_v3")
+        .unwrap();
+    let conn = cjson!({});
+    let run = |params| call(es, "text-to-audio", Some("thunder"), params, &[], &conn);
+    let default = run(json!({"duration_seconds":4})).unwrap();
+    assert_eq!(default.path, "sound-generation");
+    assert_eq!(default.query, json!({}));
+    assert_eq!(default.data["text"], "thunder");
+    assert_eq!(default.data["duration_seconds"], 4);
+    for (format, wire) in [("mp3", "mp3_44100_128"), ("wav", "wav_44100")] {
+        let result = run(json!({"duration_seconds":4,"output_format":format})).unwrap();
+        assert_eq!(result.path, default.path);
+        assert_eq!(result.data, default.data);
+        assert_eq!(result.query, json!({"output_format":wire}));
+    }
+    for invalid in [
+        json!("flac"),
+        json!("mp3_44100_128"),
+        json!("WAV"),
+        json!(null),
+        json!(4),
+    ] {
+        assert!(run(json!({"output_format":invalid})).is_err());
+    }
+    assert_eq!(
+        super::controls(es),
+        vec!["duration", "duration_seconds", "output_format"]
+    );
+    assert_eq!(
+        super::control_specs(es)["output_format"],
+        json!({"type":"string","values":["mp3","wav"]})
+    );
+    for (provider, id, engine) in [
+        ("elevenlabs", "sfx-v1", "eleven-sfx"),
+        ("relay", "eleven_text_to_sound_v3", "eleven-sfx"),
+        ("elevenlabs", "music_v2_5", "eleven-music"),
+    ] {
+        let other = model(provider, id, engine, &["text-to-audio"], json!({}));
+        assert!(!super::controls(&other).contains(&"output_format".to_owned()));
+        assert!(
+            call(
+                &other,
+                "text-to-audio",
+                Some("thunder"),
+                json!({"output_format":"wav"}),
+                &[],
+                &conn,
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn shape_audio_runway_and_firefly_cover_every_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
@@ -708,61 +765,4 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         .data["music_length_ms"],
         5_000
     );
-}
-
-#[test]
-fn eleven_sfx_v3_explicit_output_format_is_query_only() {
-    let catalog = crate::router::catalog::get().unwrap();
-    let es = catalog
-        .model("elevenlabs", "eleven_text_to_sound_v3")
-        .unwrap();
-    let conn = cjson!({});
-    let run = |params| call(es, "text-to-audio", Some("thunder"), params, &[], &conn);
-    let default = run(json!({"duration_seconds":4})).unwrap();
-    assert_eq!(default.path, "sound-generation");
-    assert_eq!(default.query, json!({}));
-    assert_eq!(default.data["text"], "thunder");
-    assert_eq!(default.data["duration_seconds"], 4);
-    for (format, wire) in [("mp3", "mp3_44100_128"), ("wav", "wav_44100")] {
-        let result = run(json!({"duration_seconds":4,"output_format":format})).unwrap();
-        assert_eq!(result.path, default.path);
-        assert_eq!(result.data, default.data);
-        assert_eq!(result.query, json!({"output_format":wire}));
-    }
-    for invalid in [
-        json!("flac"),
-        json!("mp3_44100_128"),
-        json!("WAV"),
-        json!(null),
-        json!(4),
-    ] {
-        assert!(run(json!({"output_format":invalid})).is_err());
-    }
-    assert_eq!(
-        super::controls(es),
-        vec!["duration", "duration_seconds", "output_format"]
-    );
-    assert_eq!(
-        super::control_specs(es)["output_format"],
-        json!({"type":"string","values":["mp3","wav"]})
-    );
-    for (provider, id, engine) in [
-        ("elevenlabs", "sfx-v1", "eleven-sfx"),
-        ("relay", "eleven_text_to_sound_v3", "eleven-sfx"),
-        ("elevenlabs", "music_v2_5", "eleven-music"),
-    ] {
-        let other = model(provider, id, engine, &["text-to-audio"], json!({}));
-        assert!(!super::controls(&other).contains(&"output_format".to_owned()));
-        assert!(
-            call(
-                &other,
-                "text-to-audio",
-                Some("thunder"),
-                json!({"output_format":"wav"}),
-                &[],
-                &conn,
-            )
-            .is_err()
-        );
-    }
 }
