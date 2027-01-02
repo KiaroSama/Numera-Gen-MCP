@@ -38,6 +38,78 @@ fn r(kind: Kind, role: &str, url: &str) -> fal::Reference {
 }
 
 #[test]
+fn p_image_text_models_accept_optional_lora_weights() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
+    let weights = "huggingface.co/example/fixture";
+    for id in ["prunaai/p-image", "prunaai/p-image-lora"] {
+        let model = catalog.model("replicate", id).unwrap();
+        let request = req(id, "text-to-image", Some("A blue square"));
+        assert!(crate::router::wire::controls(model).contains(&"lora_weights".into()));
+        assert_eq!(
+            crate::router::wire::control_specs(model)["lora_weights"],
+            json!({"type":"string"})
+        );
+        let prepare = |parameters: &Value| {
+            Input {
+                model,
+                request: &request,
+                parameters,
+                refs: &[],
+                connection: &conn,
+            }
+            .prepare()
+        };
+        let default = prepare(&json!({})).unwrap();
+        assert_eq!(default.data(), &json!({"input":{"prompt":"A blue square"}}));
+        assert_eq!(default.path, format!("models/{id}/predictions"));
+        let selected = prepare(&json!({"lora_weights":weights,"lora_scale":0.75})).unwrap();
+        assert_eq!(
+            selected.data(),
+            &json!({"input":{"prompt":"A blue square","lora_weights":weights,"lora_scale":0.75}})
+        );
+        for invalid in [json!(""), json!(" "), json!(42), json!(null), json!([])] {
+            assert!(prepare(&json!({"lora_weights":invalid})).is_err());
+        }
+        assert!(prepare(&json!({"hf_api_token":"fixture"})).is_err());
+        assert!(prepare(&json!({"disable_safety_checker":true})).is_err());
+    }
+    let edit = catalog
+        .model("replicate", "prunaai/p-image-edit-lora")
+        .unwrap();
+    let mut request = req(&edit.id, "image-to-image", Some("A blue square"));
+    let source = r(
+        Kind::Image,
+        "image",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    );
+    request
+        .references
+        .push(crate::services::media_request::Reference {
+            kind: Kind::Image,
+            role: "image".into(),
+            output_id: None,
+            path: None,
+            url: None,
+            data_url: Some(source.url.clone()),
+        });
+    let prepare = |parameters: &Value| {
+        Input {
+            model: edit,
+            request: &request,
+            parameters,
+            refs: std::slice::from_ref(&source),
+            connection: &conn,
+        }
+        .prepare()
+    };
+    assert!(prepare(&json!({})).is_err());
+    let selected = prepare(&json!({"lora_weights":weights})).unwrap();
+    assert_eq!(selected.data()["input"]["lora_weights"], weights);
+    assert_eq!(selected.data()["input"]["images"], json!([source.url]));
+}
+
+#[test]
 fn replicate_v29_model_contracts() {
     let p_empty = json!({});
     let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
