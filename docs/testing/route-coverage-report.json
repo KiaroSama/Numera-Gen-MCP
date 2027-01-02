@@ -9006,7 +9006,7 @@
       ],
       "engine": "bfl-image",
       "disposition": "api",
-      "note": null,
+      "note": "One source image up to 4,000,000 pixels (conservative 4 MP limit); no prompt or mask.",
       "docs": "https://docs.bfl.ml/quick_start/get_started"
     },
     {

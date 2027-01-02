@@ -6,6 +6,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let id = &input.model.id;
     let engine = input.model.engine.as_str();
     let edit = input.request.mode == "image-to-image";
+    if super::is_bfl_deblur(input.model) {
+        return prepare_bfl_deblur(input);
+    }
     let mut obj = input.parameters.clone();
     if input.model.provider == "fireworks" && obj["n"].as_u64().is_some_and(|n| n > 1) {
         return Err(invalid(
@@ -357,6 +360,24 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             "The selected provider has no image request contract.",
         )),
     }
+}
+
+fn prepare_bfl_deblur(input: &Input<'_>) -> Result<Operation> {
+    let base = input.connection["baseUrl"]
+        .as_str()
+        .and_then(|s| s.trim_end_matches('/').strip_suffix("/v1"))
+        .ok_or_else(|| invalid("Use a direct BFL API connection."))?;
+    super::tasks::bfl_base(base)?;
+    if input.request.prompt.is_some() {
+        return Err(invalid("FLUX Deblur takes one source image without a prompt."));
+    }
+    let source = input.one(Kind::Image, &["image", "base", "reference"])?;
+    if !source.url.starts_with("data:image/") {
+        return Err(invalid("FLUX Deblur requires an encoded source image."));
+    }
+    let mut obj = input.parameters.clone();
+    obj["image"] = json!(data(&source.url)?);
+    Ok(Operation::new("flux-tools/deblur-v1", obj))
 }
 
 fn require_advertised_options(input: &Input<'_>) -> Result<()> {

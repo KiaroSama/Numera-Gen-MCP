@@ -71,6 +71,15 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                 let mut params = json!({});
                 let mut prompt = Some("Deterministic offline matrix test.".to_owned());
 
+                let conn = if super::is_bfl_deblur(model) {
+                    prompt = None;
+                    ConfigValue::from_serde(&json!({
+                        "provider":"bfl","baseUrl":"https://api.bfl.ai/v1"
+                    }))
+                    .unwrap()
+                } else {
+                    conn.clone()
+                };
                 match model.engine.as_str() {
                     "kling" | "runway" | "pixai-video" => {
                         params["duration"] = json!(5);

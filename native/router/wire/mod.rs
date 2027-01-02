@@ -13,6 +13,8 @@ mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
+mod tests_deblur_bfl;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;
@@ -129,7 +131,11 @@ fn allowed(model: &Model) -> &'static str {
             "width height resolution aspect_ratio output_format safety_tolerance grounding mode"
         }
         "bfl-image" => {
-            "width height seed aspect_ratio output_format safety_tolerance prompt_upsampling"
+            if is_bfl_deblur(model) {
+                "seed output_format"
+            } else {
+                "width height seed aspect_ratio output_format safety_tolerance prompt_upsampling"
+            }
         }
         "ideogram" if model.id == "ideogram-4" || model.id == "ideogram-4-0" => {
             "size quality background seed num_images magic_prompt rendering_speed enable_copyright_detection"
@@ -223,6 +229,9 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
     let Some(m) = model else {
         return PromptRule::Required;
     };
+    if is_bfl_deblur(m) {
+        return PromptRule::Forbidden;
+    }
     if m.engine == "replicate" {
         return replicate::prompt_rule(m);
     }
@@ -278,6 +287,10 @@ pub fn control_specs(model: &Model) -> Value {
         }
         _ => model.limits["parameters"].clone(),
     }
+}
+
+pub(crate) fn is_bfl_deblur(model: &Model) -> bool {
+    model.provider == "bfl" && model.engine == "bfl-image" && model.id == "flux-deblur"
 }
 
 pub fn controls(model: &Model) -> Vec<String> {
