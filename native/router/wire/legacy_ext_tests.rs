@@ -5,6 +5,87 @@ use crate::{
     router::wire::Reference, services::media_request::Request,
 };
 
+#[test]
+fn registered_voice_design_controls_are_typed_and_model_specific() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let request = req("text-to-audio", "calm warm adult narrator voice");
+    for id in ["eleven_ttv_v3", "eleven_ttv_v4"] {
+        let row = catalog.model("elevenlabs", id).unwrap();
+        let v4 = id == "eleven_ttv_v4";
+        let (min, max) = if v4 { (2.5, 7.5) } else { (0., 100.) };
+        let controls = crate::router::wire::controls(row);
+        let specs = crate::router::wire::control_specs(row);
+        assert_eq!(specs["auto_generate_text"]["type"], "boolean");
+        assert_eq!(specs["quality"]["type"], "number");
+        assert_eq!(specs["seed"]["type"], "integer");
+        assert_eq!(specs["guidance_scale"]["min"].as_f64(), Some(min));
+        assert_eq!(specs["guidance_scale"]["max"].as_f64(), Some(max));
+        assert_eq!(controls.iter().any(|key| key == "loudness"), !v4);
+        assert_eq!(specs.get("loudness").is_some(), !v4);
+
+        let build = |params: &Value| {
+            Input {
+                model: row,
+                request: &request,
+                refs: &[],
+                parameters: params,
+                connection: &conn,
+            }
+            .prepare()
+        };
+        let omitted = build(&json!({})).unwrap();
+        assert_eq!(omitted.data()["auto_generate_text"], true);
+        for guidance in [min, max] {
+            let params = json!({
+                "auto_generate_text": false, "guidance_scale": guidance,
+                "quality": -0.5, "seed": 2147483647
+            });
+            let op = build(&params).unwrap();
+            let body = op.data();
+            for (key, expected) in params.as_object().unwrap() {
+                assert_eq!(&body[key], expected);
+            }
+        }
+        let nullable = build(&json!({"quality":null,"seed":null,"text":null})).unwrap();
+        let nullable = nullable.data();
+        for key in ["quality", "seed", "text"] {
+            assert_eq!(nullable.get(key), Some(&Value::Null));
+        }
+        for params in [
+            json!({"auto_generate_text":"false"}),
+            json!({"auto_generate_text":null}),
+            json!({"guidance_scale":min - 0.01}),
+            json!({"guidance_scale":max + 0.01}),
+            json!({"guidance_scale":"5"}),
+            json!({"guidance_scale":null}),
+            json!({"loudness":null}),
+            json!({"loudness":-1.01}),
+            json!({"loudness":1.01}),
+            json!({"quality":"0.5"}),
+            json!({"quality":1.01}),
+            json!({"seed":-1}),
+            json!({"seed":0.5}),
+            json!({"seed":2147483648_u64}),
+        ] {
+            assert!(build(&params).is_err(), "model={id}, params={params}");
+        }
+        for loudness in [-1., 0., 1.] {
+            let result = build(&json!({"loudness":loudness}));
+            if v4 {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result.unwrap().data()["loudness"].as_f64(), Some(loudness));
+            }
+        }
+    }
+
+    // The generic quality preset gate must still apply to unrelated engines.
+    let image = model("test", "image", "openai-image", &["text-to-image"]);
+    assert!(crate::router::plan::check_dimensions(&image, &json!({"quality":0.5})).is_err());
+    assert!(crate::router::plan::check_dimensions(&image, &json!({"quality":"high"})).is_ok());
+}
+
 fn model(provider: &str, id: &str, engine: &str, modes: &[&str]) -> Model {
     Model {
         provider: provider.into(),
