@@ -325,6 +325,7 @@ pub async fn references(
     generation: &Generation,
     row: Option<&crate::router::catalog::Model>,
     request: &Request,
+    parameters: &Json,
     cancel: &CancellationToken,
 ) -> Result<(Vec<fal::Reference>, Json)> {
     let config = &generation.config.value;
@@ -386,6 +387,10 @@ pub async fn references(
         let info = media::inspect(reference.kind, &bytes, limit, pixels)?;
         if let Some(model) = row {
             geometry.check(model, &info, &reference.role, bytes.len())?;
+            if crate::router::wire::is_bfl_outpainting(model) {
+                let (w, h) = geometry.base.ok_or_else(NumeraError::runtime)?;
+                crate::router::wire::validate_placement(parameters, w, h)?;
+            }
         }
         if let Some(raw) = &reference.data_url {
             let mime = raw
