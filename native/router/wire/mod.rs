@@ -13,6 +13,8 @@ mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
+mod tests_higgsfield_cancel;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;

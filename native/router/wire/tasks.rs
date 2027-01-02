@@ -462,13 +462,17 @@ pub async fn cancel(
         "runway" | "runway-image" | "runway-video" | "runway-upscale" | "runway-audio"
         | "runway-3d" => (Method::DELETE, format!("tasks/{id}")),
         "replicate" => (Method::POST, format!("predictions/{id}/cancel")),
+        "higgsfield" => (Method::POST, format!("requests/{id}/cancel")),
         _ => {
             return Ok(
                 crate::compat::value::json!({"upstream_cancellation":"not_supported","refund_verified":false}),
             );
         }
     };
-    session.read(method, &path, json!({}), Value::Null).await?;
+    let response = session.read(method, &path, json!({}), Value::Null).await?;
+    if row.engine == "higgsfield" && (response.status != 202 || !response.bytes.is_empty()) {
+        return Err(unexpected());
+    }
     Ok(crate::compat::value::json!({"upstream_cancellation":"requested","refund_verified":false}))
 }
 
