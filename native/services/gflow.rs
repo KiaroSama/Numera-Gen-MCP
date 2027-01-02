@@ -613,6 +613,35 @@ fn drain_bounded<R: std::io::Read + Send + 'static>(
     })
 }
 
+// gflow-cli 0.125.0 reports a post-submit transport timeout as a structured
+// reconciliation request. Ordinary transport timeouts may be retried upstream,
+// so neither a process exit code nor diagnostic text alone proves ambiguity.
+fn requires_media_reconciliation(args: &[String], code: i32, stdout: &str) -> bool {
+    if !matches!(code, 9 | 44) || args.len() < 8 {
+        return false;
+    }
+    let output_flag = match (args[0].as_str(), args[1].as_str()) {
+        ("image", "t2i" | "i2i") => "--out",
+        ("video", "t2v" | "i2v") => "--out-file",
+        _ => return false,
+    };
+    if args[3] != "--model" || args[5] != output_flag || args[7] != "--json" {
+        return false;
+    }
+    let Ok(report) = serde_json::from_str::<Value>(stdout) else {
+        return false;
+    };
+    let error = &report["error"];
+    report["status"] == "fail"
+        && error["type"] == "https://gflow-cli.dev/errors/transport-timeout"
+        && error["class"] == "TransportTimeoutError"
+        && error["exit_code"].as_i64() == Some(i64::from(code))
+        && error["exit_code_legacy"].as_i64() == Some(9)
+        && error["retryable"].as_bool() == Some(false)
+        && matches!(error["charged"].as_str(), Some("maybe" | "yes"))
+        && error["next_action"] == "reconcile"
+}
+
 /// Run `gflow` with explicit argv, concurrent bounded pipe readers, timeout, cancellation, and redaction.
 pub fn run_media_with_cancel(
     bin: Option<&str>,
@@ -673,6 +702,16 @@ pub fn run_media_with_cancel(
     let stderr = String::from_utf8_lossy(&err_bytes).trim().to_owned();
     let combined_low = format!("{stdout} {stderr}").to_ascii_lowercase();
     if code != 0 {
+        if requires_media_reconciliation(args, code, &stdout) {
+            let mut error = NumeraError::new(
+                "outcome_unknown",
+                "Google Flow submission outcome is unknown; the original request may have been charged.",
+            )
+            .stage("network");
+            error.next_action =
+                "Inspect the original Flow project and credits. Do not resubmit.".into();
+            return Err(error);
+        }
         if combined_low.contains("not authenticated")
             || combined_low.contains("not logged in")
             || combined_low.contains("no profiles found")
