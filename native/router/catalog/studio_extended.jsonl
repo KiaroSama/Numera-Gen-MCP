@@ -430,7 +430,7 @@
 {"provider": "luma", "id": "photon-flash-1", "name": "Photon Flash 1", "modes": ["text-to-image", "image-to-image"], "engine": "luma-image", "limits": {}, "note": "Luma image model; catalog details only."}
 {"provider": "meta", "id": "muse-image-1.0", "name": "Muse Image 1.0", "modes": ["text-to-image"], "engine": "meta-image", "limits": {}, "note": "Meta documented media selector."}
 {"provider": "ideogram", "id": "ideogram-4-6", "name": "Ideogram 4 6", "modes": ["text-to-image", "image-to-image"], "engine": "ideogram-v2", "limits": {"formats": ["png", "webp"]}, "note": "Alias of ideogram-4.6 (maps to POST /v2/image/generate/ideogram-4-6)."}
-{"provider": "ideogram", "id": "ideogram-4-5", "name": "Ideogram 4 5", "modes": ["text-to-image", "image-to-image"], "engine": "ideogram", "limits": {"formats": ["png", "webp"]}, "note": "Ideogram documented image version."}
+{"provider": "ideogram", "id": "ideogram-4-5", "name": "Ideogram 4 5", "modes": ["text-to-image", "image-to-image"], "engine": "ideogram", "limits": {"formats": ["png", "webp"], "mask": true, "max_references": 5}, "note": "Ideogram documented image version."}
 {"provider": "ideogram", "id": "ideogram-4", "name": "Ideogram 4", "modes": ["text-to-image"], "engine": "ideogram", "limits": {"formats": ["png", "webp"]}, "note": "Ideogram documented text-to-image version."}
 {"provider": "elevenlabs", "id": "eleven_v4", "name": "Eleven v4", "modes": ["text-to-audio"], "engine": "eleven", "limits": {"formats": ["mp3", "wav"]}, "note": "ElevenLabs speech synthesis model."}
 {"provider": "elevenlabs", "id": "eleven_v4_turbo", "name": "Eleven v4 Turbo", "modes": ["text-to-audio"], "engine": "eleven", "limits": {"formats": ["mp3", "wav"]}, "note": "ElevenLabs speech synthesis model."}
