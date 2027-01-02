@@ -1,5 +1,5 @@
 use super::types::Input;
-use crate::compat::value::{JsString, Value};
+use crate::compat::value::{JsString, Value, json};
 use crate::error::{NumeraError, Result, object};
 use std::collections::HashSet;
 
@@ -137,15 +137,8 @@ pub fn prepare(input: &Input<'_>) -> Result<Value> {
             bind(&mut graph, workflow, key, value.clone(), true)?;
         }
     }
-    if input.request["count"].as_u64().unwrap_or(1) > 1 {
-        bind(
-            &mut graph,
-            workflow,
-            "count",
-            input.request["count"].clone(),
-            true,
-        )?;
-    }
+    let count = input.request["count"].as_u64().unwrap_or(1);
+    bind(&mut graph, workflow, "count", json!(count), count > 1)?;
     for (key, value) in object(&input.request["provider_options"])? {
         bind(&mut graph, workflow, key, value.clone(), true)?;
     }
