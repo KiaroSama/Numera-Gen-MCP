@@ -87,6 +87,9 @@ impl Geometry {
         if info.kind == Kind::Image {
             let w = meta["width"].as_u64().ok_or_else(NumeraError::runtime)?;
             let h = meta["height"].as_u64().ok_or_else(NumeraError::runtime)?;
+            if wire::is_bfl_deblur(row) && w.saturating_mul(h) > 4_000_000 {
+                return Err(invalid("FLUX Deblur accepts source images up to 4 MP."));
+            }
             if role == "mask" && (self.base != Some((w, h)) || info.mime != "image/png") {
                 return Err(invalid(
                     "Use a PNG mask with the same dimensions as the first source image.",
