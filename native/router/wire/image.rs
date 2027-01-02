@@ -7,6 +7,21 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let engine = input.model.engine.as_str();
     let edit = input.request.mode == "image-to-image";
     let mut obj = input.parameters.clone();
+    if super::recraft_legacy(input.model) && !edit {
+        if obj["n"].as_u64().is_some_and(|n| n > 6) {
+            return Err(invalid("Recraft supports at most six images per request."));
+        }
+        if obj.get("output_format").is_some()
+            && !matches!(obj["output_format"].as_str(), Some("png" | "webp"))
+        {
+            return Err(invalid("Recraft raster output supports PNG or WebP."));
+        }
+        obj["model"] = json!(id);
+        obj["prompt"] = json!(input.prompt()?);
+        rename(&mut obj, "seed", "random_seed");
+        rename(&mut obj, "output_format", "image_format");
+        return Ok(Operation::new("images/generations", obj));
+    }
     if input.model.provider == "fireworks" && obj["n"].as_u64().is_some_and(|n| n > 1) {
         return Err(invalid(
             "Fireworks serverless FLUX supports 1 image per request (n=1).",
