@@ -32,6 +32,44 @@ fn req(mode: &str, prompt: &str) -> Request {
     }
 }
 
+#[test]
+fn elevenlabs_registered_voice_design_models_use_current_preview_endpoint() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let prompt = "calm warm adult narrator voice";
+    let request = req("text-to-audio", prompt);
+    let run = |row: &Model, params: &Value| {
+        prepare(&Input {
+            model: row,
+            request: &request,
+            refs: &[],
+            parameters: params,
+            connection: &conn,
+        })
+        .unwrap()
+    };
+    for id in ["eleven_ttv_v3", "eleven_ttv_v4"] {
+        let row = catalog.model("elevenlabs", id).unwrap();
+        let op = run(row, &json!({}));
+        assert_eq!(op.path, "text-to-voice/design");
+        assert_eq!(
+            op.data(),
+            &json!({"model_id": id, "voice_description": prompt, "auto_generate_text": true})
+        );
+        let op = run(row, &json!({"auto_generate_text": false, "seed": 17}));
+        assert_eq!(
+            op.data(),
+            &json!({"model_id": id, "voice_description": prompt, "auto_generate_text": false, "seed": 17})
+        );
+    }
+    for (provider, id) in [("elevenlabs", "custom"), ("custom", "eleven_ttv_v4")] {
+        let row = model(provider, id, "eleven-voice-design", &["text-to-audio"]);
+        let op = run(&row, &json!({}));
+        assert_eq!(op.path, "text-to-voice/create-previews");
+        assert_eq!(op.data()["model_id"], id);
+    }
+}
+
 fn img_ref(role: &str) -> Reference {
     Reference {
         kind: Kind::Image,
@@ -133,7 +171,7 @@ fn legacy_ext_encodes_all_official_contracts() {
                 &["text-to-audio"],
             ),
             req("text-to-audio", "calm warm adult narrator voice"),
-            "text-to-voice/create-previews",
+            "text-to-voice/design",
         ),
         (
             model(
