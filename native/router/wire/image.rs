@@ -12,6 +12,17 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             "Fireworks serverless FLUX supports 1 image per request (n=1).",
         ));
     }
+    if super::pixai_tsubaki_flash(input.model) == Some(false) {
+        let canonical = obj.get("negativePrompt").is_some();
+        let legacy = obj.get("negativePrompts").is_some();
+        if canonical && legacy {
+            return Err(invalid("Supply only one negative prompt field."));
+        }
+        if (canonical || legacy) && obj.get("contextImages").is_some() {
+            return Err(invalid("Tsubaki context images cannot use a negative prompt."));
+        }
+        rename(&mut obj, "negativePrompts", "negativePrompt");
+    }
     let path = if edit {
         "images/edits"
     } else {
