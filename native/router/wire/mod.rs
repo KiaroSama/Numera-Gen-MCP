@@ -252,7 +252,7 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
     let Some(m) = model else {
         return 10;
     };
-    if m.provider == "fireworks" {
+    if m.provider == "fireworks" || m.engine == "pollinations-image" {
         return 1;
     }
     if m.provider == "venice" && matches!(m.id.as_str(), "flux-3-1-image" | "muse-image-2") {
@@ -264,6 +264,9 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
+        "pollinations-image" => json!({
+            "n":{"type":"integer","min":1,"max":1,"values":[1]}
+        }),
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
             "resolution":{"type":"string","values":model.limits["resolutions"]},
