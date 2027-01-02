@@ -21,6 +21,8 @@ mod tests_prepare;
 #[cfg(test)]
 mod tests_prepare_media;
 #[cfg(test)]
+mod tests_pixai_tsubaki;
+#[cfg(test)]
 mod tests_preview;
 #[cfg(test)]
 mod tests_replies;
@@ -102,6 +104,18 @@ pub struct Input<'a> {
     pub connection: &'a ConfigValue,
 }
 
+// Only the four documented direct PixAI DiT routes have this contract.
+fn pixai_tsubaki_flash(model: &Model) -> Option<bool> {
+    if model.provider != "pixai" || model.engine != "pixai-image" {
+        return None;
+    }
+    match model.id.as_str() {
+        "2024383379556065549" | "2084181602237314823" => Some(false),
+        "2050048243034896798" | "2088487252071792482" => Some(true),
+        _ => None,
+    }
+}
+
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
@@ -136,6 +150,12 @@ fn allowed(model: &Model) -> &'static str {
         }
         "ideogram" => {
             "size quality background seed num_images magic_prompt enable_copyright_detection"
+        }
+        "pixai-image" if pixai_tsubaki_flash(model) == Some(false) => {
+            "width height negativePrompt negativePrompts seed batchSize contextImages"
+        }
+        "pixai-image" if pixai_tsubaki_flash(model) == Some(true) => {
+            "width height seed batchSize contextImages"
         }
         "pixai-image" => {
             "width height negativePrompts samplingSteps samplingMethod cfgScale seed batchSize contextImages"
@@ -290,6 +310,7 @@ pub fn controls(model: &Model) -> Vec<String> {
     }
     allowed(model)
         .split_ascii_whitespace()
+        .filter(|key| *key != "negativePrompts" || pixai_tsubaki_flash(model) != Some(false))
         .map(str::to_owned)
         .collect()
 }
@@ -511,8 +532,16 @@ impl Input<'_> {
             .filter(|o| o.len() <= 32)
             .ok_or_else(|| invalid("Enter up to 32 parameter values."))?;
         for (key, value) in map {
-            if !fields.split_ascii_whitespace().any(|name| name == key) || !valid_field(key, value)
+            let valid = if pixai_tsubaki_flash(self.model) == Some(false)
+                && matches!(key.as_str(), "negativePrompt" | "negativePrompts")
             {
+                value
+                    .as_str()
+                    .is_some_and(|s| !s.contains('\0') && s.chars().count() <= 4096)
+            } else {
+                valid_field(key, value)
+            };
+            if !fields.split_ascii_whitespace().any(|name| name == key) || !valid {
                 return Err(invalid(
                     "This route cannot accept one or more supplied parameters. Check the model controls.",
                 ));
