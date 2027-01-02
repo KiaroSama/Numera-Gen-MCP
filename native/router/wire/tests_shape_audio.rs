@@ -472,6 +472,7 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
     )
     .unwrap();
     assert_eq!(emop.path, "music");
+    assert_eq!(emop.data["model_id"], "music_v2_5");
     assert_eq!(emop.data["music_length_ms"], 10_000);
 
     let gv = model(
@@ -688,13 +689,10 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         &["text-to-audio"],
         json!({}),
     );
-    assert!(
-        call(&em, "text-to-audio", Some("ambient"), json!({}), &[], &conn)
-            .unwrap()
-            .data
-            .get("music_length_ms")
-            .is_none()
-    );
+    let op = call(&em, "text-to-audio", Some("ambient"), json!({}), &[], &conn).unwrap();
+    assert_eq!(op.path, "music");
+    assert_eq!(op.data["model_id"], "music_v2_5");
+    assert!(op.data.get("music_length_ms").is_none());
     assert_eq!(
         call(
             &em,
