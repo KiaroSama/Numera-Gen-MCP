@@ -277,9 +277,31 @@ fn grok(input: &Input<'_>, mut obj: Value) -> Result<Operation> {
     Ok(Operation::new("videos/generations", obj))
 }
 
+/// Documented triangle face bounds for the registered direct Tripo models.
+pub(super) fn tripo_face_bounds(model: &super::Model) -> Option<(u64, u64)> {
+    if model.provider != "tripo" || model.engine != "tripo" {
+        return None;
+    }
+    match model.id.as_str() {
+        "P1-20260311" => Some((50, 20_000)),
+        "P2-20260801" => Some((48, 50_000)),
+        "v3.1-20260211" => Some((1, 1_500_000)),
+        "v3.5-20261108" => Some((1, 2_000_000)),
+        _ => None,
+    }
+}
+
 fn shape(input: &Input<'_>) -> Result<Operation> {
     let mut body = input.parameters.clone();
     let tripo = input.model.engine == "tripo";
+    if let Some((min, max)) = tripo_face_bounds(input.model)
+        && let Some(value) = body.get("face_limit")
+        && !value.as_u64().is_some_and(|n| (min..=max).contains(&n))
+    {
+        return Err(invalid(
+            "face_limit is outside the selected Tripo model's triangle range.",
+        ));
+    }
     if tripo {
         body["model"] = json!(input.model.id);
     } else {

@@ -262,6 +262,9 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 }
 
 pub fn control_specs(model: &Model) -> Value {
+    if let Some((min, max)) = media::tripo_face_bounds(model) {
+        return json!({"face_limit":{"type":"integer","min":min,"max":max}});
+    }
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
         "kling" => json!({

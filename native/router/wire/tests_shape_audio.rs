@@ -24,6 +24,74 @@ fn call(
 }
 
 #[test]
+fn tripo_registered_face_limits_match_model_bounds() {
+    let cat = crate::router::catalog::get().unwrap();
+    let conn = cjson!({});
+    let image = [ref_item(Kind::Image, "image", "https://example.com/a.png")];
+    for (id, min, max) in [
+        ("P1-20260311", 50, 20_000),
+        ("P2-20260801", 48, 50_000),
+        ("v3.1-20260211", 1, 1_500_000),
+        ("v3.5-20261108", 1, 2_000_000),
+    ] {
+        let row = cat.model("tripo", id).unwrap();
+        assert_eq!(
+            super::control_specs(row)["face_limit"],
+            json!({"type":"integer","min":min,"max":max})
+        );
+        assert!(super::controls(row).iter().any(|key| key == "texture"));
+        for (mode, prompt, refs, path) in [
+            (
+                "text-to-3d",
+                Some("vase"),
+                &[][..],
+                "generation/text-to-model",
+            ),
+            (
+                "image-to-3d",
+                None,
+                &image[..],
+                "generation/image-to-model",
+            ),
+        ] {
+            let omitted = call(row, mode, prompt, json!({}), refs, &conn).unwrap();
+            assert_eq!(omitted.path, path);
+            assert!(omitted.data().get("face_limit").is_none());
+            for value in [min, max] {
+                let op = call(row, mode, prompt, json!({"face_limit":value}), refs, &conn)
+                    .unwrap();
+                assert_eq!(op.path, path);
+                assert_eq!(op.data()["face_limit"], value);
+            }
+            for value in [
+                json!(min - 1),
+                json!(max + 1),
+                json!(1.0),
+                json!("100"),
+                json!(true),
+                Value::Null,
+            ] {
+                assert!(
+                    call(row, mode, prompt, json!({"face_limit":value}), refs, &conn).is_err()
+                );
+            }
+        }
+    }
+    let other = model("tripo", "custom", "tripo", &["text-to-3d"], json!({}));
+    assert!(
+        call(
+            &other,
+            "text-to-3d",
+            Some("vase"),
+            json!({"face_limit":10_000_000}),
+            &[],
+            &conn
+        )
+        .is_ok()
+    );
+}
+
+#[test]
 fn shape_audio_runway_and_firefly_cover_every_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
