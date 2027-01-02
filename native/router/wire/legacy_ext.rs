@@ -118,9 +118,40 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             }
             if mode == "image-to-video" {
                 let first = input.public(0)?;
-                let mut keyframes = json!({"frame0": {"type": "image", "url": first}});
-                if input.refs.len() > 1 {
-                    keyframes["frame1"] = json!({"type": "image", "url": input.public(1)?});
+                // Reserve explicit slots before distributing generic images in their original order.
+                let mut slots = [None, None];
+                for (index, reference) in input.refs.iter().enumerate() {
+                    super::media_role(
+                        reference,
+                        Kind::Image,
+                        &["first_frame", "last_frame", "image", "reference", "base"],
+                    )?;
+                    let slot = match reference.role.as_str() {
+                        "first_frame" => 0,
+                        "last_frame" => 1,
+                        _ => continue,
+                    };
+                    if slots[slot].replace(index).is_some() {
+                        return Err(invalid("Luma video cannot use duplicate keyframe roles."));
+                    }
+                }
+                for (index, reference) in input.refs.iter().enumerate() {
+                    if matches!(reference.role.as_str(), "first_frame" | "last_frame") {
+                        continue;
+                    }
+                    let slot = slots
+                        .iter_mut()
+                        .find(|slot| slot.is_none())
+                        .ok_or_else(|| invalid("Luma video accepts at most two image keyframes."))?;
+                    *slot = Some(index);
+                }
+                let mut keyframes = json!({});
+                for (slot, index) in slots.into_iter().enumerate() {
+                    if let Some(index) = index {
+                        let url = if index == 0 { first } else { input.public(index)? };
+                        keyframes[if slot == 0 { "frame0" } else { "frame1" }] =
+                            json!({"type": "image", "url": url});
+                    }
                 }
                 body["keyframes"] = keyframes;
             }

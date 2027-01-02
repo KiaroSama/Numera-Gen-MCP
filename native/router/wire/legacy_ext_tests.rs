@@ -356,6 +356,91 @@ fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     assert!(parse_sync("unknown", Kind::Image, &json!({})).is_err());
 }
 
+#[test]
+fn luma_video_preserves_explicit_keyframe_roles() {
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let urls = [
+        "https://example.invalid/a.png",
+        "https://example.invalid/b.png",
+        "https://example.invalid/c.png",
+    ];
+    for id in ["ray-2", "ray-flash-2"] {
+        let model = crate::router::catalog::get()
+            .unwrap()
+            .model("luma", id)
+            .unwrap();
+        let make = |roles: &[(&str, Kind)]| {
+            let refs: Vec<_> = roles
+                .iter()
+                .zip(urls)
+                .map(|((role, kind), url)| Reference {
+                    kind: *kind,
+                    role: (*role).into(),
+                    url: url.into(),
+                })
+                .collect();
+            let mut request = req_with_urls("image-to-video", "pan", &urls[..roles.len()]);
+            for (raw, prepared) in request.references.iter_mut().zip(&refs) {
+                raw.kind = prepared.kind;
+                raw.role = prepared.role.clone();
+            }
+            Input {
+                model,
+                request: &request,
+                refs: &refs,
+                parameters: &json!({"duration": 5, "loop": false}),
+                connection: &conn,
+            }
+            .prepare()
+        };
+        for (roles, first, last) in [
+            (vec!["last_frame"], None, Some(urls[0])),
+            (vec!["first_frame"], Some(urls[0]), None),
+            (
+                vec!["last_frame", "first_frame"],
+                Some(urls[1]),
+                Some(urls[0]),
+            ),
+            (vec!["image", "image"], Some(urls[0]), Some(urls[1])),
+            (vec!["image", "last_frame"], Some(urls[0]), Some(urls[1])),
+            (vec!["last_frame", "reference"], Some(urls[1]), Some(urls[0])),
+            (vec!["image", "first_frame"], Some(urls[1]), Some(urls[0])),
+            (vec!["base"], Some(urls[0]), None),
+        ] {
+            let roles: Vec<_> = roles.into_iter().map(|role| (role, Kind::Image)).collect();
+            let op = make(&roles).unwrap();
+            let keyframes = &op.data()["keyframes"];
+            let slot = |url: Option<&str>| url.map(|url| json!({"type": "image", "url": url}));
+            assert_eq!(
+                keyframes.get("frame0"),
+                slot(first).as_ref(),
+                "{id}: {roles:?}"
+            );
+            assert_eq!(
+                keyframes.get("frame1"),
+                slot(last).as_ref(),
+                "{id}: {roles:?}"
+            );
+            assert_eq!(op.path, "generations");
+            assert_eq!(op.data()["duration"], "5s");
+            assert_eq!(op.data()["loop"], false);
+        }
+        for roles in [
+            vec![("first_frame", Kind::Image), ("first_frame", Kind::Image)],
+            vec![("last_frame", Kind::Image), ("last_frame", Kind::Image)],
+            vec![("image", Kind::Image), ("audio", Kind::Audio)],
+            vec![("unknown", Kind::Image)],
+            vec![
+                ("image", Kind::Image),
+                ("last_frame", Kind::Image),
+                ("base", Kind::Image),
+            ],
+        ] {
+            assert!(make(&roles).is_err(), "{id}: {roles:?}");
+        }
+    }
+}
+
 fn req_with_urls(mode: &str, prompt: &str, urls: &[&str]) -> Request {
     let mut r = req(mode, prompt);
     r.references = urls
