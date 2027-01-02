@@ -303,9 +303,19 @@ fn finished(model: &Model, obj: &Value, handle: &Value) -> Result<Outcome> {
             }
         }
         "pika-video" => {
+            let result = &obj["output"];
+            // Pika's current VideoOutput wraps the MediaAsset in `video`.
+            // Keep the flat forms for existing jobs, but never substitute a
+            // legacy URL for an explicitly present malformed video asset.
+            if let Some(video) = result.get("video") {
+                if result.get("media_type").is_some_and(|v| v != "video") {
+                    return Err(unexpected());
+                }
+                return single(kind, &video["url"]);
+            }
             return single(
                 kind,
-                obj["output"]
+                result
                     .get("url")
                     .or_else(|| obj.get("video_url"))
                     .unwrap_or(&obj["url"]),
@@ -475,6 +485,45 @@ pub async fn cancel(
 #[cfg(test)]
 mod branch_tests {
     use super::*;
+
+    #[test]
+    fn pika_terminal_video_asset_and_legacy_fallbacks() {
+        let row = Model {
+            provider: "pika".into(),
+            id: "pika-2.2".into(),
+            name: "Pika 2.2".into(),
+            modes: vec!["text-to-video".into(), "image-to-video".into()],
+            engine: "pika-video".into(),
+            limits: json!({}),
+            note: None,
+        };
+        let url = "https://media.example/video.mp4";
+        let legacy = "https://media.example/legacy.mp4";
+        for body in [
+            json!({"output":{"media_type":"video","video":{"url":url,"content_type":"video/mp4"}}}),
+            json!({"output":{"video":{"url":url},"url":legacy},"video_url":legacy}),
+            json!({"output":{"url":url}}),
+            json!({"video_url":url}),
+            json!({"url":url}),
+        ] {
+            let Outcome::Complete(items) = finished(&row, &body, &Value::Null).unwrap() else {
+                panic!("expected completed video");
+            };
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].kind, Kind::Video);
+            assert_eq!(items[0].url, url);
+        }
+        for body in [
+            json!({}),
+            json!({"output":{"video":{"url":null}}}),
+            json!({"output":{"video":{"url":42},"url":legacy}}),
+            json!({"output":{"video":{"url":""}}}),
+            json!({"output":{"media_type":"image","video":{"url":url}}}),
+            json!({"output":{"video":{"url":"http://media.example/video.mp4"}}}),
+        ] {
+            assert!(finished(&row, &body, &Value::Null).is_err(), "{body}");
+        }
+    }
 
     #[test]
     fn task_helpers_cover_every_clause() {
