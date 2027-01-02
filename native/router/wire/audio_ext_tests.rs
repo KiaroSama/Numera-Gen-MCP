@@ -32,6 +32,56 @@ fn mk_req(prompt: &str) -> WireReq {
 }
 
 #[test]
+fn together_qwen3_tts_uses_hosted_voice_contract() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let row = catalog.model("together", "Qwen/Qwen3-TTS-12Hz-1.7B").unwrap();
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let req = mk_req("Hello world");
+    let run = |params: Value| {
+        Input {
+            model: row,
+            request: &req,
+            refs: &[],
+            parameters: &params,
+            connection: &conn,
+        }
+        .prepare()
+    };
+    let voices = [
+        "vivian", "serena", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee",
+    ];
+    assert_eq!(row.limits["voices"], json!(voices));
+    let default = run(json!({})).unwrap();
+    assert_eq!(default.path, "audio/speech");
+    assert_eq!(default.data()["model"], row.id);
+    assert_eq!(default.data()["voice"], "ryan");
+    assert_eq!(default.data()["input"], "Hello world");
+    assert_eq!(default.data()["response_format"], "wav");
+    for voice in voices {
+        assert_eq!(run(json!({"voice": voice})).unwrap().data()["voice"], voice);
+    }
+    for voice in [
+        json!("Cherry"),
+        json!("RYAN"),
+        json!("bogus"),
+        Value::Null,
+        json!(""),
+        json!(3),
+    ] {
+        assert!(run(json!({"voice": voice})).is_err());
+        let params = json!({"voice": voice});
+        assert!(prepare_audio(&Input {
+            model: row,
+            request: &req,
+            refs: &[],
+            parameters: &params,
+            connection: &conn,
+        })
+        .is_err());
+    }
+}
+
+#[test]
 fn prepare_audio_covers_gemini_openai_together_eleven_and_qwen_branches() {
     let conn = ConfigValue::from_serde(&json!({"projectId": "proj-1", "location": "us-central1"}))
         .unwrap();
