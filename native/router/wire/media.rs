@@ -585,6 +585,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(op)
         }
         "firefly-video" => {
+            if input.model.provider == "adobe" && input.model.id == "video1_standard" {
+                rename(&mut obj, "bit_rate_factor", "bitRateFactor");
+            }
             if let Some(size) = obj.as_object_mut().and_then(|m| m.remove("size")) {
                 let (w, h) = size
                     .as_str()
