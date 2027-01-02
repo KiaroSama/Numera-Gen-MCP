@@ -477,3 +477,82 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn canonical_ideogram_46_validates_size_and_quality_contract() {
+    let cat = crate::router::catalog::get().unwrap();
+    let row = cat.model("ideogram", "ideogram-4.6").unwrap();
+    let conn = cjson!({});
+    let source = ref_item(
+        Kind::Image,
+        "base",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQAAAAB0CZXLAAAANUlEQVR42u3KoQEAAAgDoOn/P+sHZgNkanLrCIIgCIIgCIIgCIIgCIIgCIIgCIIgCIIgvA4LAt8C/7gxw98AAAAASUVORK5CYII=",
+    );
+    let mask = ref_item(
+        Kind::Image,
+        "mask",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQAAAAB0CZXLAAAAR0lEQVR42u3YIQ4AIBADsIOP8/QhESQEg6LTVRMTa6lzegEA8CmoJNtEjKwoCgAAAAAAAAAAAACA16A5MAEAAAAAAAAAuAMTjyITa5hVVn0AAAAASUVORK5CYII=",
+    );
+    let cases = [
+        (None, None, false, true),
+        (Some("auto"), None, false, true),
+        (Some("auto_2k"), Some("very_low"), false, true),
+        (Some("auto_4k"), Some("very_low"), false, false),
+        (Some("auto_4k"), Some("high"), false, true),
+        (Some("source"), None, false, false),
+        (Some("source"), None, true, true),
+        (Some("512x512"), Some("very_low"), false, true),
+        (Some("513x512"), None, false, false),
+        (Some("224x224"), None, false, false),
+        (Some("8192x2048"), Some("high"), false, true),
+        (Some("8224x2048"), Some("high"), false, false),
+        (Some("4096x4096"), Some("high"), false, true),
+        (Some("4096x4096"), Some("very_low"), false, false),
+        (Some("2048x2048"), Some("very_low"), false, true),
+        (Some("4608x768"), Some("very_low"), true, true),
+        (Some("4800x800"), Some("very_low"), true, false),
+        (Some("2048x256"), Some("high"), false, false),
+        (Some("odd"), None, false, false),
+        (Some("1536x256"), None, false, true),
+        (Some("4128x4096"), None, false, false),
+        (Some("2080x2048"), Some("very_low"), false, false),
+    ];
+    for (size, quality, edit, accepted) in cases {
+        let mut params = json!({});
+        if let Some(s) = size {
+            params["size"] = json!(s);
+        }
+        if let Some(q) = quality {
+            params["quality"] = json!(q);
+        }
+        let (mode, refs) = if edit {
+            ("image-to-image", std::slice::from_ref(&source))
+        } else {
+            ("text-to-image", &[][..])
+        };
+        let op = call(row, mode, Some("p"), params, refs, &conn);
+        assert_eq!(
+            op.is_ok(),
+            accepted,
+            "size={size:?} quality={quality:?} edit={edit}"
+        );
+        if let Ok(op) = op {
+            assert_eq!(op.path, "v2/image/generate/ideogram-4-6");
+            assert_eq!(op.data.get("size").and_then(Value::as_str), size);
+            assert_eq!(op.data.get("quality").and_then(Value::as_str), quality);
+        }
+    }
+    let pair = [source, mask];
+    assert!(call(row, "image-to-image", Some("p"), json!({}), &pair, &conn).is_ok());
+    assert!(
+        call(
+            row,
+            "image-to-image",
+            Some("p"),
+            json!({"size":"auto"}),
+            &pair,
+            &conn
+        )
+        .is_err()
+    );
+}
