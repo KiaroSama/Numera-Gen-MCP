@@ -269,9 +269,6 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
         "novel-image" => novel::control_specs(),
-        "firefly-video" if model.provider == "adobe" && model.id == "video1_standard" => {
-            json!({"bit_rate_factor":{"type":"integer","min":0,"max":63}})
-        }
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},
             "resolution":{"type":"string","values":model.limits["resolutions"]},
@@ -283,6 +280,9 @@ pub fn control_specs(model: &Model) -> Value {
         }
         "novel-tool" if model.id == "augment-image" => {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
+        }
+        "firefly-video" if model.provider == "adobe" && model.id == "video1_standard" => {
+            json!({"bit_rate_factor":{"type":"integer","min":0,"max":63}})
         }
         _ => model.limits["parameters"].clone(),
     }
