@@ -13,6 +13,8 @@ mod tasks;
 #[cfg(test)]
 mod tests_catalog_matrix;
 #[cfg(test)]
+mod tests_firefly_bitrate;
+#[cfg(test)]
 mod tests_image;
 #[cfg(test)]
 mod tests_media_more;
@@ -142,6 +144,9 @@ fn allowed(model: &Model) -> &'static str {
         }
         "pixai-video" => "firstFrameMediaId lastFrameMediaId duration",
         "firefly-image" => "resolution aspect_ratio seed",
+        "firefly-video" if model.provider == "adobe" && model.id == "video1_standard" => {
+            "size seed bit_rate_factor"
+        }
         "firefly-video" => "size seed",
         "civitai" => {
             "width height modelVersion cfgScale steps seed negativePrompt engine model operation"
@@ -276,6 +281,9 @@ pub fn control_specs(model: &Model) -> Value {
         "novel-tool" if model.id == "augment-image" => {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
         }
+        "firefly-video" if model.provider == "adobe" && model.id == "video1_standard" => {
+            json!({"bit_rate_factor":{"type":"integer","min":0,"max":63}})
+        }
         _ => model.limits["parameters"].clone(),
     }
 }
@@ -329,6 +337,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
             Some(8000 | 12000 | 16000 | 22050 | 24000 | 44100 | 48000)
         ),
         "bit_rate" => int(8, 512),
+        "bit_rate_factor" => int(0, 63),
         "face_count" => int(40_000, 1_500_000),
         "lora_scale" => num(0., 2.),
         "pitch" => value.as_i64().is_some_and(|n| (-12..=12).contains(&n)),
