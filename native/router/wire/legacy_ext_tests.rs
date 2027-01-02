@@ -263,6 +263,70 @@ fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
 }
 
 #[test]
+fn pollinations_rejects_any_explicit_output_count_other_than_one() {
+    use crate::router::{
+        catalog,
+        wire::{control_specs, controls, max_output_count},
+    };
+    let cat = catalog::get().unwrap();
+    let flux = cat.model("pollinations", "flux").unwrap();
+    let canonical = model(
+        "pollinations",
+        "tongyi-mai/z-image-turbo",
+        "pollinations-image",
+        &["text-to-image"],
+    );
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let run = |row: &Model, parameters: Value| {
+        let mut r = req("text-to-image", "sun");
+        r.parameters = parameters;
+        Input {
+            model: row,
+            request: &r,
+            refs: &[],
+            parameters: &r.parameters,
+            connection: &conn,
+        }
+        .prepare()
+    };
+    for row in [flux, &canonical] {
+        assert_eq!(max_output_count(Some(row)), 1);
+        assert_eq!(
+            control_specs(row)["n"],
+            json!({"type":"integer","min":1,"max":1,"values":[1]})
+        );
+        assert!(controls(row).iter().any(|key| key == "n"));
+        assert!(controls(row).iter().any(|key| key == "seed"));
+        for parameters in [json!({}), json!({"n":1})] {
+            let op = run(row, parameters.clone()).unwrap();
+            assert_eq!(op.path, "v1/images/generations");
+            assert_eq!(op.data().get("n"), parameters.get("n"));
+        }
+        for invalid in [
+            json!(0),
+            json!(2),
+            json!(10),
+            json!(-1),
+            json!(1.0),
+            json!("1"),
+            json!(true),
+            json!(null),
+            json!([]),
+        ] {
+            assert!(run(row, json!({"n":invalid})).is_err());
+        }
+    }
+    let other = model(
+        "openai",
+        "gpt-image-2",
+        "openai-image",
+        &["text-to-image"],
+    );
+    assert!(crate::router::plan::check_dimensions(&other, &json!({"n":2})).is_ok());
+    assert_eq!(max_output_count(Some(&other)), 10);
+}
+
+#[test]
 fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
     let wav_hex = "524946462400000057415645666d7420";

@@ -303,6 +303,13 @@ fn dimensions(row: &Model, w: u64, h: u64) -> Result<()> {
 }
 
 pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
+    if row.engine == "pollinations-image"
+        && params.get("n").is_some_and(|n| n.as_u64() != Some(1))
+    {
+        return Err(invalid(
+            "Pollinations supports exactly one image per generation.",
+        ));
+    }
     let limits = &row.limits;
     for (parameter, key) in [
         ("resolution", "resolutions"),
