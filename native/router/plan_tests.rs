@@ -336,3 +336,115 @@ fn plan_reports_warnings_for_provider_limits_and_fal_routes() {
     assert!(out["warnings"].is_array());
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn huggingface_optional_dimensions_preserve_public_parameters_on_wire() {
+    use crate::{
+        compat::value::Value as Compat,
+        router::wire::Input,
+        services::{media_request::effective_parameters, provider},
+    };
+
+    let catalog = catalog::get().unwrap();
+    for id in [
+        "black-forest-labs/FLUX.1-schnell",
+        "stabilityai/stable-diffusion-xl-base-1.0",
+    ] {
+        let row = catalog.model("huggingface", id).unwrap();
+        let conn = Compat::from_serde(&json!({"adapter":"generator"})).unwrap();
+        for parameters in [
+            json!({"width":768}),
+            json!({"height":1024}),
+            json!({"width":512,"height":768}),
+            json!({}),
+        ] {
+            let request = Request::parse_with_limits(
+                Compat::from_serde(&json!({
+                    "model":id,"mode":"text-to-image","prompt":"bird","parameters":parameters
+                }))
+                .unwrap(),
+                true,
+            )
+            .unwrap();
+            let effective = effective_parameters(&conn, id, &request).unwrap();
+            assert_eq!(effective, parameters);
+            provider::preflight(
+                &conn,
+                row,
+                &request,
+                &effective,
+                &Compat::from_serde(&json!({})).unwrap(),
+            )
+            .unwrap();
+            let operation = Input {
+                model: row,
+                request: &request,
+                refs: &[],
+                parameters: &effective,
+                connection: &conn,
+            }
+            .prepare()
+            .unwrap();
+            assert_eq!(operation.identity()["operation"], id);
+            assert_eq!(
+                operation.data(),
+                &json!({"inputs":"bird","parameters":parameters})
+            );
+        }
+        // The effective request can also have a single axis inherited from connection or model defaults.
+        let conn = Compat::from_serde(&json!({
+            "adapter":"generator","defaults":{"width":512},
+            "modelOverrides":{(id):{"defaults":{"width":640}}}
+        }))
+        .unwrap();
+        let request = mk_req("text-to-image", Some("bird"), json!({}), vec![]);
+        let effective = effective_parameters(&conn, id, &request).unwrap();
+        assert_eq!(effective, json!({"width":640}));
+        let operation = Input {
+            model: row,
+            request: &request,
+            refs: &[],
+            parameters: &effective,
+            connection: &conn,
+        }
+        .prepare()
+        .unwrap();
+        assert_eq!(operation.data()["parameters"], effective);
+
+        for parameters in [
+            json!({"width":0}),
+            json!({"height":32769}),
+            json!({"width":null}),
+            json!({"height":"512"}),
+            json!({"width":512,"height":null}),
+            json!({"width":512,"size":"512x512"}),
+            json!({"height":512,"aspect_ratio":"1:1"}),
+        ] {
+            assert!(check_dimensions(row, &parameters).is_err());
+        }
+    }
+}
+
+#[test]
+fn partial_dimensions_keep_provider_and_cross_axis_constraints() {
+    let mut row = mk_model(&["text-to-image"], json!({}));
+    assert!(check_dimensions(&row, &json!({"width":512})).is_err());
+    assert!(check_dimensions(&row, &json!({"width":512,"height":768})).is_ok());
+    row.provider = "huggingface".into();
+    assert!(check_dimensions(&row, &json!({"height":512})).is_err());
+    row.engine = "hf-image".into();
+    row.limits = json!({"step":8,"min_side":256,"max_side":1024});
+    assert!(check_dimensions(&row, &json!({"width":512})).is_ok());
+    assert!(check_dimensions(&row, &json!({"height":255})).is_err());
+    assert!(check_dimensions(&row, &json!({"height":257})).is_err());
+    assert!(check_dimensions(&row, &json!({"width":1032})).is_err());
+    for policy in [
+        json!({"max_pixels":262144}),
+        json!({"min_pixels":262144}),
+        json!({"max_ratio":2}),
+    ] {
+        row.limits = policy;
+        assert!(check_dimensions(&row, &json!({"width":512})).is_err());
+        assert!(check_dimensions(&row, &json!({"width":512,"height":512})).is_ok());
+    }
+}
