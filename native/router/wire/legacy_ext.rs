@@ -91,6 +91,40 @@ fn duration_str(v: &Value) -> Value {
     }
 }
 
+fn validate_topaz_standard(params: &Value) -> Result<()> {
+    for key in [
+        "sharpen",
+        "denoise",
+        "fix_compression",
+        "face_enhancement_strength",
+    ] {
+        if let Some(value) = params.get(key)
+            && !value
+                .as_f64()
+                .is_some_and(|number| number.is_finite() && (0.0..=1.0).contains(&number))
+        {
+            return Err(invalid(
+                "Topaz Standard V2 strength controls must be numbers from 0 to 1.",
+            ));
+        }
+    }
+    if let Some(value) = params.get("face_enhancement")
+        && !value.is_boolean()
+    {
+        return Err(invalid(
+            "Topaz Standard V2 face_enhancement must be a boolean.",
+        ));
+    }
+    if let Some(value) = params.get("subject_detection")
+        && !matches!(value.as_str(), Some("All" | "Foreground" | "Background"))
+    {
+        return Err(invalid(
+            "Topaz Standard V2 subject_detection must be All, Foreground or Background.",
+        ));
+    }
+    Ok(())
+}
+
 /// Build an official provider REST operation for any engine listed in `ENGINES`.
 pub fn prepare(input: &Input<'_>) -> Result<Operation> {
     let engine = input.model.engine.as_str();
@@ -180,6 +214,9 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             Ok(Operation::new("t2a_v2", body))
         }
         "topaz-image" => {
+            if input.model.provider == "topaz" && input.model.id == "Standard V2" {
+                validate_topaz_standard(p)?;
+            }
             let src = input.one(Kind::Image, &["image", "base", "reference"])?;
             let mut body = json!({"model": input.model.id});
             copy_params(
