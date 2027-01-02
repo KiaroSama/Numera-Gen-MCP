@@ -222,6 +222,9 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
                 .push("Use existing public URLs. Local inputs are never uploaded automatically.");
         }
     }
+    if row.is_some_and(super::wire::bfl_erase) {
+        warnings.push("Use a black-and-white PNG mask with the source image's dimensions.");
+    }
     let fal_choice = if provider == Some("fal") {
         selected.and_then(|id| {
             let path = if mode == "image-to-image" {
@@ -247,6 +250,11 @@ pub fn plan(config: &Config, args: &Value) -> Result<Value> {
             .unwrap_or_default()
     } else {
         roles(&mode)
+    };
+    let reference_roles = if row.is_some_and(super::wire::bfl_erase) {
+        vec!["image".into(), "mask".into()]
+    } else {
+        reference_roles
     };
     let cost = selected.map(|id| super::usage::estimate_cost(row, id, params));
     let estimate = row.and_then(|m| {

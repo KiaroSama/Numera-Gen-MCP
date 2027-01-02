@@ -3,6 +3,9 @@ use crate::{error::Result, media::Kind};
 use serde_json::json;
 
 pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
+    if super::bfl_erase(input.model) {
+        return prepare_bfl_erase(input);
+    }
     let id = &input.model.id;
     let engine = input.model.engine.as_str();
     let edit = input.request.mode == "image-to-image";
@@ -373,6 +376,31 @@ fn require_advertised_options(input: &Input<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn prepare_bfl_erase(input: &Input<'_>) -> Result<Operation> {
+    let base = input.connection["baseUrl"]
+        .as_str()
+        .and_then(|s| s.trim_end_matches('/').strip_suffix("/v1"))
+        .ok_or_else(|| invalid("Use a direct BFL API connection."))?;
+    super::tasks::bfl_base(base)?;
+    if input.request.prompt.is_some() {
+        return Err(invalid("FLUX Erase uses a source image and mask, not a prompt."));
+    }
+    let [source, mask] = input.refs else {
+        return Err(invalid(
+            "FLUX Erase requires exactly one source image followed by one mask.",
+        ));
+    };
+    media_role(source, Kind::Image, &["image", "base"])?;
+    media_role(mask, Kind::Image, &["mask"])?;
+    if !source.url.starts_with("data:image/") || !mask.url.starts_with("data:image/png;base64,") {
+        return Err(invalid("FLUX Erase requires an encoded source image and PNG mask."));
+    }
+    let mut obj = input.parameters.clone();
+    obj["image"] = json!(data(&source.url)?);
+    obj["mask"] = json!(data(&mask.url)?);
+    Ok(Operation::new("flux-tools/erase-v1", obj))
 }
 
 pub(super) fn vertex(input: &Input<'_>) -> Result<String> {

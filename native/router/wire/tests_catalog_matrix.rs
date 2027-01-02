@@ -66,6 +66,15 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                 if !engine_supports_mode(&model.engine, mode) {
                     continue;
                 }
+                let erase_connection = ConfigValue::from_serde(&json!({
+                    "provider":"bfl","baseUrl":"https://api.bfl.ai/v1"
+                }))
+                .unwrap();
+                let conn = if super::bfl_erase(model) {
+                    erase_connection
+                } else {
+                    conn.clone()
+                };
                 let mut refs = Vec::new();
                 let mut req_refs = Vec::new();
                 let mut params = json!({});
@@ -204,7 +213,9 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     if mode == "image-to-3d" {
                         prompt = None;
                     }
-                    if model.engine == "novel-image" && model.id.contains("inpainting") {
+                    if (model.engine == "novel-image" && model.id.contains("inpainting"))
+                        || super::bfl_erase(model)
+                    {
                         refs.push(make_ref(Kind::Image, "mask", PNG_1X1));
                         req_refs.push(crate::services::media_request::Reference {
                             kind: Kind::Image,
@@ -306,7 +317,7 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     params["targetLang"] = json!("es");
                     prompt = None;
                 }
-                if super::contracts_ext::prompt_forbidden(model) {
+                if super::contracts_ext::prompt_forbidden(model) || super::bfl_erase(model) {
                     prompt = None;
                 }
                 if model.engine == "replicate" {
