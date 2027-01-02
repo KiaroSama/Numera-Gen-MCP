@@ -15,6 +15,8 @@ mod tests_catalog_matrix;
 #[cfg(test)]
 mod tests_image;
 #[cfg(test)]
+mod tests_ltx_upscale;
+#[cfg(test)]
 mod tests_media_more;
 #[cfg(test)]
 mod tests_prepare;
@@ -164,6 +166,7 @@ fn allowed(model: &Model) -> &'static str {
         "veo" => "aspect_ratio duration resolution generate_audio negative_prompt seed",
         "surplus-video" => "duration_seconds aspect_ratio resolution",
         "surplus-music" => "duration_seconds lyrics",
+        "deep-ltx-upscale" => "resolution",
         "deep-video" => {
             "num_frames height width num_inference_steps guidance_scale negative_prompt seed"
         }
@@ -233,7 +236,9 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
             PromptRule::Forbidden
         };
     }
-    if m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
+    if matches!(m.engine.as_str(), "venice-upscale" | "deep-ltx-upscale")
+        || contracts_ext::prompt_forbidden(m)
+    {
         return PromptRule::Forbidden;
     }
     if matches!(m.engine.as_str(), "kling-draft")

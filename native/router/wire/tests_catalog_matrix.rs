@@ -87,6 +87,7 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                             params["firstFrameMediaId"] = json!("media-1");
                         }
                     }
+                    "deep-ltx-upscale" => prompt = None,
                     "kling-draft" => {
                         prompt = None;
                         params["draft_id"] = json!("draft-1");

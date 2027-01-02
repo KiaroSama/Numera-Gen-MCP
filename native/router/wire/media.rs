@@ -433,6 +433,28 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     }
     let id = &input.model.id;
     let mut obj = input.parameters.clone();
+    if engine == "deep-ltx-upscale" {
+        if input.model.provider != "deepinfra"
+            || id != "Lightricks/LTX-Upscale"
+            || input.request.prompt.is_some()
+        {
+            return Err(invalid("LTX Upscale accepts a source video without a prompt."));
+        }
+        let source = input.one(Kind::Video, &["video", "source"])?;
+        let video = if input.request.references[0].url.is_some() {
+            input.public(0)?
+        } else {
+            // The normal media path supplies inspected MP4 bytes as a data URI.
+            if !source.url.starts_with("data:video/mp4;base64,")
+                || source.url.len() > 15_000_000
+            {
+                return Err(invalid("Use an MP4 reference within the 15 MB encoded limit."));
+            }
+            &source.url
+        };
+        obj["video"] = json!(video);
+        return Ok(Operation::new(format!("inference/{id}"), obj).multipart());
+    }
     if engine == "kling-draft" {
         if !input.refs.is_empty() || input.request.prompt.is_some() {
             return Err(invalid("Draft conversion accepts only a draft output ID."));

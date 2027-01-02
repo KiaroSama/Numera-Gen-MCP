@@ -161,7 +161,7 @@ pub fn provider_from_engine(engine: &str) -> Option<&'static str> {
         "grok-image" | "grok-video" | "grok-edit" | "grok-speech" => Some("xai"),
         "together-speech" => Some("together"),
         "qwen-speech" => Some("qwen"),
-        "deep-image" | "deep-video" | "deep-speech" => Some("deepinfra"),
+        "deep-image" | "deep-video" | "deep-speech" | "deep-ltx-upscale" => Some("deepinfra"),
         "surplus-image" | "surplus-video" | "surplus-music" | "surplus-speech" => Some("surplus"),
         "uncensored-image" => Some("uncensored"),
         "stable-audio" => Some("stability"),

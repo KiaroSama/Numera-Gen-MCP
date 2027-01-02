@@ -443,6 +443,14 @@ pub(super) fn parse(
         eng if super::contracts_ext::handles(eng) => {
             super::contracts_ext::parse_sync_or_pending(row, kind, &obj)
         }
+        "deep-ltx-upscale" => {
+            if let Some(status) = obj["inference_status"].get("status")
+                && status.as_str() != Some("succeeded")
+            {
+                return Err(unexpected());
+            }
+            single(Kind::Video, &obj["video_url"])
+        }
         "deep-video" => single(Kind::Video, &obj["video_url"]),
         _ => Ok(Outcome::Pending(job(row, base, &obj)?)),
     }
