@@ -115,6 +115,11 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     "venice-music" if model.limits["lyrics_required"] == true => {
                         params["lyrics_prompt"] = json!("[Verse]\nOffline test");
                     }
+                    "bfl-image" if super::is_bfl_outpainting(model) => {
+                        params["width"] = json!(128);
+                        params["height"] = json!(128);
+                        prompt = None;
+                    }
                     "grok-speech" => {
                         params["language"] = json!("en");
                     }
@@ -150,6 +155,14 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     _ => {}
                 }
 
+                let conn = if super::is_bfl_outpainting(model) {
+                    ConfigValue::from_serde(&json!({
+                        "provider":"bfl","baseUrl":"https://api.bfl.ai/v1"
+                    }))
+                    .unwrap()
+                } else {
+                    conn.clone()
+                };
                 let use_public = matches!(
                     model.engine.as_str(),
                     "firefly-image"

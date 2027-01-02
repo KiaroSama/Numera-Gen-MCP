@@ -17,6 +17,9 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     } else {
         "images/generations"
     };
+    if super::is_bfl_outpainting(input.model) {
+        return super::bfl_outpainting::prepare(input);
+    }
     if !matches!(engine, "venice-upscale") {
         obj["prompt"] = json!(input.prompt()?);
     }

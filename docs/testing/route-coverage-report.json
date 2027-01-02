@@ -8984,7 +8984,7 @@
       ],
       "engine": "bfl-image",
       "disposition": "api",
-      "note": null,
+      "note": "Set width and height for the canvas (at most 4,194,304 pixels); one source image, optional prompt. Quality mode only; fast mode and WebP are not qualified.",
       "docs": "https://docs.bfl.ml/quick_start/get_started"
     },
     {

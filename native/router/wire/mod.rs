@@ -1,5 +1,6 @@
 //! Build a single provider operation. Bind all user inputs before a billable request.
 mod audio_ext;
+mod bfl_outpainting;
 pub(super) mod contracts_ext;
 mod gemini_speech;
 mod image;
@@ -27,6 +28,8 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_replies_more;
 #[cfg(test)]
+mod tests_bfl_outpainting;
+#[cfg(test)]
 mod tests_shape_audio;
 #[cfg(test)]
 mod tests_transport;
@@ -45,6 +48,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+pub(crate) use bfl_outpainting::{is_bfl_outpainting, validate_placement};
 pub use tasks::{cancel, minimum_poll_ms, poll};
 pub use transport::submit;
 
@@ -127,6 +131,9 @@ fn allowed(model: &Model) -> &'static str {
         }
         "bfl-image" if model.id == "flux-3.1-image" => {
             "width height resolution aspect_ratio output_format safety_tolerance grounding mode"
+        }
+        "bfl-image" if is_bfl_outpainting(model) => {
+            "width height reference_offset_x reference_offset_y auto_crop disable_pup mode output_format"
         }
         "bfl-image" => {
             "width height seed aspect_ratio output_format safety_tolerance prompt_upsampling"
@@ -236,7 +243,8 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
     if m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
         return PromptRule::Forbidden;
     }
-    if matches!(m.engine.as_str(), "kling-draft")
+    if is_bfl_outpainting(m)
+        || matches!(m.engine.as_str(), "kling-draft")
         || (matches!(m.engine.as_str(), "meshy" | "tripo")
             && m.modes.iter().any(|md| md == "image-to-3d"))
         || contracts_ext::prompt_optional(m)
@@ -331,8 +339,12 @@ fn valid_field(key: &str, value: &Value) -> bool {
         "bit_rate" => int(8, 512),
         "face_count" => int(40_000, 1_500_000),
         "lora_scale" => num(0., 2.),
+        "reference_offset_x" | "reference_offset_y" => {
+            value.as_i64().is_some_and(|n| i32::try_from(n).is_ok())
+        }
         "pitch" => value.as_i64().is_some_and(|n| (-12..=12).contains(&n)),
         "volume" => num(0., 10.),
+        "auto_crop" | "disable_pup" => value.is_boolean(),
         "keep_original_sound" => value.is_boolean(),
         "temperature"
         | "cfg_scale"
