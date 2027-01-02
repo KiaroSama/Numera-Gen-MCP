@@ -43,7 +43,7 @@ pub fn allowed_fields(engine: &str) -> &'static str {
         "pika-video" => "aspect_ratio duration resolution seed negative_prompt",
         "qwen-image" => "size n seed negative_prompt prompt_extend watermark",
         "qwen-video" => "resolution duration size seed negative_prompt prompt_extend",
-        "pollinations-image" => "width height seed response_format n",
+        "pollinations-image" => "size width height seed response_format n",
         "deep-bria-image" => "negative_prompt seed",
         "deep-music" => "lyrics response_format negative_prompt seed",
         "eleven-voice-design" => "text auto_generate_text loudness guidance_scale quality seed",
@@ -307,7 +307,11 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 "prompt": input.prompt()?,
                 "response_format": p.get("response_format").and_then(Value::as_str).unwrap_or("b64_json"),
             });
-            copy_params(&mut body, p, &["width", "height", "seed", "n"]);
+            copy_params(&mut body, p, &["size", "seed", "n"]);
+            if let (Some(w), Some(h)) = (p["width"].as_u64(), p["height"].as_u64()) {
+                // The POST API expects WIDTHxHEIGHT, unlike the GET route.
+                body["size"] = json!(format!("{w}x{h}"));
+            }
             Ok(Operation::new("v1/images/generations", body))
         }
         "deep-bria-image" => {

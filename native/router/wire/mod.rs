@@ -203,7 +203,7 @@ fn allowed(model: &Model) -> &'static str {
             "aspect_ratio duration resolution"
         }
         "gflow" => "aspect_ratio resolution",
-        "pollinations-image" => "width height seed response_format n",
+        "pollinations-image" => "size width height seed response_format n",
         eng if legacy_ext::handles(eng) => legacy_ext::allowed_fields(eng),
         eng if contracts_ext::handles(eng) => contracts_ext::allowed_fields(eng),
         eng if realtime_ws::handles(eng) => realtime_ws::allowed_fields(eng),
