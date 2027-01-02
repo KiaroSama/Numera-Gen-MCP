@@ -2,6 +2,39 @@ use super::{Input, Operation, data, invalid, media_role, rename};
 use crate::{error::Result, media::Kind};
 use serde_json::json;
 
+fn validate_ideogram_46_size(size: Option<&str>, very_low: bool, edit: bool) -> Result<()> {
+    let size = match size {
+        Some("auto" | "auto_2k") | None => return Ok(()),
+        Some("auto_4k") if !very_low => return Ok(()),
+        Some("source") if edit => return Ok(()),
+        Some(size) => size,
+    };
+    let (w, h) = size.split_once('x').ok_or_else(|| {
+        invalid("Select an Ideogram 4.6 size supported by this quality and mode.")
+    })?;
+    let (w, h) = (
+        w.parse::<u64>().map_err(|_| invalid("Invalid width."))?,
+        h.parse::<u64>().map_err(|_| invalid("Invalid height."))?,
+    );
+    let (max_side, max_pixels) = if very_low {
+        (4_608, 2_048 * 2_048)
+    } else {
+        (8_192, 4_096 * 4_096)
+    };
+    if !(256..=max_side).contains(&w)
+        || !(256..=max_side).contains(&h)
+        || !w.is_multiple_of(32)
+        || !h.is_multiple_of(32)
+        || w * h > max_pixels
+        || w.max(h) > 6 * w.min(h)
+    {
+        return Err(invalid(
+            "Ideogram 4.6 dimensions exceed this quality tier's step, area, side or ratio limits.",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
     let id = &input.model.id;
     let engine = input.model.engine.as_str();
@@ -35,6 +68,13 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                             return Err(invalid(
                                 "Ideogram 4.6 quality must be very_low, low, medium, or high.",
                             ));
+                        }
+                        if input.model.provider == "ideogram" && id == "ideogram-4.6" {
+                            validate_ideogram_46_size(
+                                obj["size"].as_str(),
+                                obj["quality"].as_str() == Some("very_low"),
+                                edit,
+                            )?;
                         }
                         if input.refs.len() > 5 {
                             return Err(invalid("Ideogram 4.6 accepts up to 5 reference images."));
