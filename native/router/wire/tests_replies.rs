@@ -162,6 +162,37 @@ fn replies_reject_invalid_payloads_archives_and_job_handles() {
         .is_ok()
     );
 
+    // HF Inference returns a single raw image for the registered SD3 route.
+    let sd3 = crate::router::catalog::get()
+        .unwrap()
+        .model("huggingface", "stabilityai/stable-diffusion-3-medium-diffusers")
+        .unwrap();
+    let png = STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+        .unwrap();
+    let response = ApiResponse {
+        status: 200,
+        bytes: png.clone(),
+        mime: "image/png".into(),
+        request_id: None,
+    };
+    let Outcome::Complete(artifacts) = replies::parse(
+        sd3,
+        "https://router.huggingface.co/hf-inference/models",
+        response,
+        1_000_000,
+    )
+    .unwrap()
+    else {
+        panic!("Expected one completed raw image");
+    };
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].kind, Kind::Image);
+    assert_eq!(
+        artifacts[0].url,
+        format!("data:image/png;base64,{}", STANDARD.encode(&png))
+    );
+
     // Venice error & empty; Gemini missing inlineData; DeepInfra/Eleven/Stable/Venice-speech
     let vi = model("venice", "v", "venice-image", &["text-to-image"]);
     assert!(
