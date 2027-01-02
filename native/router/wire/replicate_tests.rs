@@ -627,3 +627,57 @@ fn replicate_image_and_media_error_and_fallback_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn nano_banana_pro_reference_cap_preserves_ordered_inputs() {
+    use super::tests_prepare::{input_ref, prep, ref_item, req};
+    let catalog = crate::router::catalog::get().unwrap();
+    let model = catalog
+        .model("replicate", "google/nano-banana-pro")
+        .unwrap();
+    let conn = crate::compat::value::Value::from_serde(&json!({})).unwrap();
+    assert_eq!(model.limits["max_references"], 14);
+    let other = catalog
+        .model("deepinfra", "google/nano-banana-pro")
+        .unwrap();
+    assert!(other.limits.get("max_references").is_none());
+
+    let urls: Vec<_> = (0..16)
+        .map(|i| format!("https://example.com/reference-{i}.png"))
+        .collect();
+    for count in [0, 1, 14, 15, 16] {
+        let mode = if count == 0 {
+            "text-to-image"
+        } else {
+            "image-to-image"
+        };
+        let request = req(
+            mode,
+            Some("Edit the references"),
+            json!({}),
+            urls[..count]
+                .iter()
+                .map(|url| input_ref(Kind::Image, "reference", url))
+                .collect(),
+        );
+        let refs: Vec<_> = urls[..count]
+            .iter()
+            .map(|url| ref_item(Kind::Image, "reference", url))
+            .collect();
+        let prepared = prep(model, &request, &refs, &conn);
+        if count > 14 {
+            assert!(prepared.is_err());
+        } else {
+            let operation = prepared.unwrap();
+            assert_eq!(operation.path, "models/google/nano-banana-pro/predictions");
+            if count == 0 {
+                assert!(operation.data()["input"].get("image_input").is_none());
+            } else {
+                assert_eq!(
+                    operation.data()["input"]["image_input"],
+                    json!(urls[..count])
+                );
+            }
+        }
+    }
+}
