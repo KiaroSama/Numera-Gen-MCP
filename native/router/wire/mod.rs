@@ -121,6 +121,9 @@ fn allowed(model: &Model) -> &'static str {
         }
         "venice-edit" => "resolution aspect_ratio quality output_format",
         "venice-upscale" => "scale enhance enhanceCreativity enhancePrompt replication",
+        "gemini-image" if model.provider == "vertex" && model.id == "gemini-nano-banana-3" => {
+            "resolution aspect_ratio"
+        }
         "gemini-image" => "resolution aspect_ratio seed temperature",
         "vertex-imagen" => {
             "aspect_ratio n negative_prompt seed enhance_prompt person_generation output_format"
