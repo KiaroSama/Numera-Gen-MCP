@@ -8646,7 +8646,7 @@
       ],
       "engine": "hf-image",
       "disposition": "api",
-      "note": "Hub metadata on 2027-01-01 lists hf-inference text-to-image mapping as live; gated model access and authenticated inference remain account-dependent. At that check the existing FLUX.1-schnell and SDXL IDs lacked a default hf-inference mapping; custom bases may still serve them.",
+      "note": "Hub metadata on 2027-01-01 lists hf-inference text-to-image mapping as live; gated model access and authenticated inference remain account-dependent. At that check the existing FLUX.1-schnell and SDXL IDs lacked an explicit hf-inference mapping; their authenticated availability remains unverified. The direct generator uses the pinned HF Inference origin; a separately verified gateway would be a distinct route, not a fallback.",
       "docs": "https://huggingface.co/docs/inference-providers/tasks/text-to-image"
     },
     {
