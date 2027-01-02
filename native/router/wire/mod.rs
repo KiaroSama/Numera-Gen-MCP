@@ -189,6 +189,7 @@ fn allowed(model: &Model) -> &'static str {
         "qwen-speech" => "voice response_format speed",
         "eleven-sfx" | "eleven-music" => "duration duration_seconds",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
+        "grok-speech" if model.provider == "xai" && model.id == "tts" => "voice_id language speed",
         "grok-speech" => "voice_id language",
         "deep-speech" => "voice speed",
         "eleven" => {
@@ -263,6 +264,9 @@ pub fn max_output_count(model: Option<&Model>) -> u64 {
 
 pub fn control_specs(model: &Model) -> Value {
     match model.engine.as_str() {
+        "grok-speech" if model.provider == "xai" && model.id == "tts" => {
+            json!({"speed":{"type":"number","min":0.7,"max":1.5}})
+        }
         "novel-image" => novel::control_specs(),
         "kling" => json!({
             "duration":{"type":"integer","min":model.limits["min_duration"],"max":model.limits["max_duration"]},

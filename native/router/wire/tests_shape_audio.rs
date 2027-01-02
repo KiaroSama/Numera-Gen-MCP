@@ -709,3 +709,43 @@ fn extended_audio_veo_and_gflow_prepare_cover_branches() {
         5_000
     );
 }
+
+#[test]
+fn registered_grok_tts_speed_is_optional_and_bounded() {
+    let cat = crate::router::catalog::get().unwrap();
+    let tts = cat.model("xai", "tts").unwrap();
+    let conn = cjson!({});
+    let run = |params| call(tts, "text-to-audio", Some("Test"), params, &[], &conn);
+    assert!(super::controls(tts).contains(&"speed".into()));
+    assert!(super::controls(tts).contains(&"language".into()));
+    assert!(super::controls(tts).contains(&"voice_id".into()));
+    assert_eq!(
+        super::control_specs(tts)["speed"],
+        json!({"type":"number","min":0.7,"max":1.5})
+    );
+    let base = run(json!({"language":"en","voice_id":"eve"})).unwrap();
+    assert_eq!(base.path, "tts");
+    assert_eq!(
+        base.data,
+        json!({"language":"en","voice_id":"eve","text":"Test","output_format":{"codec":"wav"}})
+    );
+    for speed in [0.7, 1.2, 1.5] {
+        let op = run(json!({"language":"en","voice_id":"eve","speed":speed})).unwrap();
+        let mut expected = base.data.clone();
+        expected["speed"] = json!(speed);
+        assert_eq!(op.data, expected);
+    }
+    for invalid in [json!(0.69), json!(1.51), json!("1.2"), json!(null), json!(true)] {
+        assert!(run(json!({"language":"en","voice_id":"eve","speed":invalid})).is_err());
+    }
+    let other = model("grok", "g", "grok-speech", &["text-to-audio"], json!({}));
+    assert!(!super::controls(&other).contains(&"speed".into()));
+    assert!(call(
+        &other,
+        "text-to-audio",
+        Some("Test"),
+        json!({"language":"en","speed":1.2}),
+        &[],
+        &conn
+    ).is_err());
+}

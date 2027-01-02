@@ -351,6 +351,13 @@ fn audio(input: &Input<'_>) -> Result<Operation> {
         }
         "grok-speech" => {
             field(&obj, "language")?;
+            if input.model.provider == "xai"
+                && model == "tts"
+                && let Some(speed) = obj.get("speed")
+                && !speed.as_f64().is_some_and(|n| (0.7..=1.5).contains(&n))
+            {
+                return Err(invalid("Choose a speech speed between 0.7 and 1.5."));
+            }
             obj["text"] = json!(prompt);
             obj["output_format"] = json!({"codec":"wav"});
             Ok(Operation::new("tts", obj))
