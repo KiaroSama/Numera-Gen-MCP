@@ -8,6 +8,58 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+#[test]
+fn vertex_nano_banana_3_requires_explicit_global_location() -> Result<()> {
+    let catalog = crate::router::catalog::get()?;
+    let global = cjson!({
+        "projectId":"proj-1","location":"global",
+        "baseUrl":"https://aiplatform.googleapis.com/v1"
+    });
+    let regional = cjson!({"projectId":"proj-1","location":"us-central1"});
+    let img = ref_item(Kind::Image, "image", &png_data());
+    for (mode, refs) in [
+        ("text-to-image", &[][..]),
+        ("image-to-image", std::slice::from_ref(&img)),
+    ] {
+        let target = catalog.model("vertex", "gemini-nano-banana-3")?;
+        let op = call(target, mode, Some("p"), json!({}), refs, &global)?;
+        assert_eq!(
+            op.path,
+            "projects/proj-1/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent"
+        );
+        assert_eq!(
+            op.data()["contents"][0]["parts"].as_array().unwrap().len(),
+            refs.len() + 1
+        );
+        for invalid_conn in [
+            regional.clone(),
+            cjson!({"projectId":"proj-1"}),
+            cjson!({"projectId":"proj-1","location":""}),
+            cjson!({"projectId":"proj-1","location":"GLOBAL"}),
+            cjson!({"projectId":"proj-1","location":42}),
+        ] {
+            let Err(err) = call(target, mode, Some("p"), json!({}), refs, &invalid_conn) else {
+                panic!("Expected explicit global location in {mode}");
+            };
+            assert_eq!(err.code, "invalid_input");
+            assert!(err.message.contains("location"));
+            assert!(err.message.contains("OAuth"));
+            assert!(err.message.contains("Express"));
+        }
+
+        let neighbor = catalog.model("vertex", "gemini-3.1-flash-image")?;
+        let op = call(neighbor, mode, Some("p"), json!({}), refs, &regional)?;
+        assert_eq!(
+            op.path,
+            "projects/proj-1/locations/us-central1/publishers/google/models/gemini-3.1-flash-image:generateContent"
+        );
+        let google = catalog.model("google", "gemini-nano-banana-3")?;
+        let op = call(google, mode, Some("p"), json!({}), refs, &cjson!({}))?;
+        assert_eq!(op.path, "models/gemini-nano-banana-3:generateContent");
+    }
+    Ok(())
+}
+
 fn call(
     m: &Model,
     mode: &str,

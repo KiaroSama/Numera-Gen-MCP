@@ -31,6 +31,10 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
         "baseUrl": "https://example.invalid/v1"
     });
     let conn = ConfigValue::from_serde(&conn_raw).unwrap();
+    let mut global_conn_raw = conn_raw.clone();
+    global_conn_raw["location"] = json!("global");
+    global_conn_raw["baseUrl"] = json!("https://aiplatform.googleapis.com/v1");
+    let global_conn = ConfigValue::from_serde(&global_conn_raw).unwrap();
 
     // Every catalog provider must have an authentic embedded icon.
     for p in &cat.providers {
@@ -380,7 +384,16 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                     request: &req,
                     refs: &refs,
                     parameters: &params,
-                    connection: &conn,
+                    connection: if p.id == "vertex"
+                        && matches!(
+                            model.id.as_str(),
+                            "gemini-nano-banana-3" | "gemini-nano-banana-2.1"
+                        )
+                    {
+                        &global_conn
+                    } else {
+                        &conn
+                    },
                 };
                 if let Err(err) = input.prepare() {
                     failures.push(format!(
