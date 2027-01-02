@@ -481,6 +481,12 @@ pub fn parse_sync(engine: &str, kind: Kind, obj: &Value) -> Result<Vec<super::Ar
             Err(unexpected())
         }
         "minimax-speech" => {
+            // Only the terminal, successful HTTP speech response contains complete audio.
+            if obj["data"]["status"].as_i64() != Some(2)
+                || obj["base_resp"]["status_code"].as_i64() != Some(0)
+            {
+                return Err(unexpected());
+            }
             let hex = obj["data"]["audio"].as_str().ok_or_else(unexpected)?;
             if hex.len() < 8 || hex.len() % 2 != 0 {
                 return Err(unexpected());

@@ -263,9 +263,49 @@ fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
 }
 
 #[test]
+fn minimax_speech_rejects_nonterminal_or_unsuccessful_audio() {
+    // 8 kHz, mono, 16-bit PCM, one complete silent sample.
+    let wav_hex = "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000";
+    for (status, code) in [
+        (json!(1), json!(0)), // intermediate
+        (json!(0), json!(0)),
+        (json!(3), json!(0)),
+        (json!(2), json!(1000)), // provider failure
+        (json!(null), json!(0)),
+        (json!(2), json!(null)),
+        (json!("2"), json!(0)),
+        (json!(2), json!("0")),
+        (json!(2.0), json!(0)),
+        (json!(2), json!(0.0)),
+        (json!(true), json!(0)),
+        (json!(2), json!(false)),
+    ] {
+        let reply = json!({
+            "data": {"audio": wav_hex, "status": status},
+            "base_resp": {"status_code": code}
+        });
+        assert!(
+            parse_sync("minimax-speech", Kind::Audio, &reply).is_err(),
+            "{reply}"
+        );
+    }
+    for reply in [
+        json!({"data": {"audio": wav_hex}, "base_resp": {"status_code": 0}}),
+        json!({"data": {"audio": wav_hex, "status": 2}}),
+        json!({"data": {"audio": wav_hex, "status": 2}, "base_resp": {}}),
+        json!({"data": {"audio": wav_hex, "status": 2}, "base_resp": []}),
+    ] {
+        assert!(
+            parse_sync("minimax-speech", Kind::Audio, &reply).is_err(),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
 fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
     let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-    let wav_hex = "524946462400000057415645666d7420";
+    let wav_hex = "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000";
     let mp3_b64 = "SUQzBAAAAAA=";
     assert_eq!(
         parse_sync(
@@ -292,7 +332,10 @@ fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
         parse_sync(
             "minimax-speech",
             Kind::Audio,
-            &json!({"data": {"audio": wav_hex}})
+            &json!({
+                "data": {"audio": wav_hex, "status": 2},
+                "base_resp": {"status_code": 0}
+            })
         )
         .unwrap()
         .len(),
@@ -302,7 +345,10 @@ fn legacy_ext_parses_sync_responses_and_rejects_malformed() {
         parse_sync(
             "minimax-speech",
             Kind::Audio,
-            &json!({"data": {"audio": "zz"}})
+            &json!({
+                "data": {"audio": "zz", "status": 2},
+                "base_resp": {"status_code": 0}
+            })
         )
         .is_err()
     );
@@ -509,7 +555,10 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
         parse_sync(
             "minimax-speech",
             Kind::Audio,
-            &json!({"data": {"audio": "123"}})
+            &json!({
+                "data": {"audio": "123", "status": 2},
+                "base_resp": {"status_code": 0}
+            })
         )
         .is_err()
     );
@@ -517,7 +566,10 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
         parse_sync(
             "minimax-speech",
             Kind::Audio,
-            &json!({"data": {"audio": "zzzzzzzz"}})
+            &json!({
+                "data": {"audio": "zzzzzzzz", "status": 2},
+                "base_resp": {"status_code": 0}
+            })
         )
         .is_err()
     );
