@@ -339,6 +339,46 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
             ))
         }
         "eleven-voice-design" => {
+            if input.model.provider == "elevenlabs"
+                && matches!(input.model.id.as_str(), "eleven_ttv_v3" | "eleven_ttv_v4")
+            {
+                let v4 = input.model.id == "eleven_ttv_v4";
+                let number = |value: &Value, min: f64, max: f64| {
+                    value.as_f64().is_some_and(|n| (min..=max).contains(&n))
+                };
+                if p.get("auto_generate_text")
+                    .is_some_and(|value| !value.is_boolean())
+                {
+                    return Err(invalid("auto_generate_text must be a boolean."));
+                }
+                let (min, max) = if v4 { (2.5, 7.5) } else { (0., 100.) };
+                if p.get("guidance_scale")
+                    .is_some_and(|value| !number(value, min, max))
+                {
+                    return Err(invalid(
+                        "guidance_scale is outside the selected voice design model's range.",
+                    ));
+                }
+                if p.get("loudness")
+                    .is_some_and(|value| v4 || !number(value, -1., 1.))
+                {
+                    return Err(invalid(
+                        "loudness is only supported by Voice Design v3, between -1 and 1.",
+                    ));
+                }
+                if p.get("quality")
+                    .is_some_and(|value| !value.is_null() && !number(value, -1., 1.))
+                {
+                    return Err(invalid("quality must be null or a number between -1 and 1."));
+                }
+                if p.get("seed").is_some_and(|value| {
+                    !value.is_null() && !value.as_u64().is_some_and(|n| n <= 2_147_483_647)
+                }) {
+                    return Err(invalid(
+                        "seed must be null or an integer between 0 and 2147483647.",
+                    ));
+                }
+            }
             let mut body = json!({
                 "model_id": input.model.id,
                 "voice_description": input.prompt()?,

@@ -312,6 +312,15 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
         ("output_format", "formats"),
         ("voice", "voices"),
     ] {
+        // Voice design quality is a nullable numeric control, not a size/quality preset.
+        // Its exact model-specific range is checked by the dedicated wire encoder.
+        if parameter == "quality"
+            && row.engine == "eleven-voice-design"
+            && row.provider == "elevenlabs"
+            && matches!(row.id.as_str(), "eleven_ttv_v3" | "eleven_ttv_v4")
+        {
+            continue;
+        }
         if let Some(v) = params.get(parameter)
             && (!v.is_string() || limits[key].as_array().is_some_and(|list| !list.contains(v)))
         {
