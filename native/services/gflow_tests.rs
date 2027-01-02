@@ -220,7 +220,7 @@ fn unix_fake_gflow_and_uv_cover_runtime_branches() {
 
     let gflow_media = write_script(
         "gflow-media",
-        "#!/bin/sh\ncase \"$1\" in\n  json) echo '{\"id\":\"1\"}';;\n  plain) echo 'done';;\n  noprof) echo 'No profiles found' >&2; exit 1;;\n  notlog) echo 'not logged in'; exit 1;;\n  notauth) echo 'not authenticated'; exit 1;;\n  errstderr) echo 'boom' >&2; exit 1;;\n  errstdout) echo 'bad'; exit 1;;\n  slow) sleep 2;;\nesac\n",
+        "#!/bin/sh\ncase \"$1\" in\n  json) echo '{\"id\":\"1\"}';;\n  plain) echo 'done';;\n  noprof) echo 'No profiles found' >&2; exit 1;;\n  notlog) echo 'not logged in'; exit 1;;\n  notauth) echo 'not authenticated'; exit 1;;\n  errstderr) echo 'boom' >&2; exit 1;;\n  errstdout) echo 'bad'; exit 1;;\n  slow) printf started > \"$2\"; exec sleep 2;;\nesac\n",
     );
     let a = |s: &str| vec![s.to_owned()];
     assert_eq!(
@@ -251,12 +251,19 @@ fn unix_fake_gflow_and_uv_cover_runtime_branches() {
             .message
             .contains("bad")
     );
-    assert_eq!(
-        run_media_with(Some(&gflow_media), &a("slow"), Duration::from_millis(80))
-            .unwrap_err()
-            .code,
-        "timeout"
-    );
+    let marker = dir.join("generation-started");
+    let timeout = run_media_with(
+        Some(&gflow_media),
+        &["slow".to_owned(), marker.to_string_lossy().into_owned()],
+        Duration::from_millis(500),
+    )
+    .unwrap_err();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "started");
+    assert_eq!(timeout.code, "request_timeout");
+    assert_eq!(timeout.stage, "network");
+    assert!(timeout.message.contains("billing may be unknown"));
+    assert!(timeout.next_action.contains("original Flow project"));
+    assert!(timeout.next_action.contains("Do not resubmit"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

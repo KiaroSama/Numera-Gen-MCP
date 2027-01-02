@@ -660,10 +660,14 @@ pub fn run_media_with_cancel(
             let _ = owned.stop(std::time::Instant::now() + Duration::from_secs(2));
             let _ = out_handle.join();
             let _ = err_handle.join();
-            return Err(NumeraError::new(
-                "timeout",
-                "Google Flow CLI timed out before finishing.",
-            ));
+            let mut error = NumeraError::new(
+                "request_timeout",
+                "Google Flow CLI timed out; upstream completion and billing may be unknown.",
+            )
+            .stage("network");
+            error.next_action =
+                "Inspect the original Flow project and credit balance. Do not resubmit.".into();
+            return Err(error);
         }
         std::thread::sleep(Duration::from_millis(25));
     };
