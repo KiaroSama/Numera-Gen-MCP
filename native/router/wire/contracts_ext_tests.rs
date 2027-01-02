@@ -42,6 +42,9 @@ fn dummy_req(model: &str, mode: &str, prompt: Option<&str>, urls: &[&str]) -> Re
     }
 }
 
+#[path = "runway_trellis_tests.rs"]
+mod runway_trellis_tests;
+
 #[test]
 fn tripo_suno_venice_deepinfra_google_and_runway_prepare_and_reject() {
     let conn = crate::compat::value::json!({});
@@ -572,10 +575,10 @@ fn validate_allowed_and_prepare_error_branches() {
             r3d,
             &req_r3d_t,
             &[],
-            &json!({"faceLimit": 10000}),
+            &json!({}),
             &rw_conn
         ))
-        .is_ok()
+        .is_err()
     );
 
     let bogus = Model {

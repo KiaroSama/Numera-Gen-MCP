@@ -82,7 +82,7 @@
 {"provider": "runway", "id": "gen4_image", "name": "Gen4 Image", "modes": ["text-to-image", "image-to-image"], "engine": "runway-image", "limits": {}, "note": "Runway documented image/layer selector."}
 {"provider": "runway", "id": "nano_banana_3_layers", "name": "Nano Banana 3 Layers", "modes": ["image-to-image"], "engine": "runway-image", "limits": {}, "note": "Runway documented image/layer selector."}
 {"provider": "runway", "id": "nano_banana_3_upscale", "name": "Nano Banana 3 Upscale", "modes": ["image-to-image"], "engine": "runway-upscale", "limits": {}, "note": "Runway documented image/layer selector."}
-{"provider": "runway", "id": "trellis_2", "name": "Trellis 2", "modes": ["image-to-3d"], "engine": "runway-3d", "limits": {}, "note": "Runway documented 3D or realtime avatar selector."}
+{"provider": "runway", "id": "trellis_2", "name": "Trellis 2", "modes": ["image-to-3d"], "engine": "runway-3d", "limits": {"max_references": 1, "max_images": 1, "max_outputs": 1, "public_urls": true, "parameters": {}}, "note": "Runway Trellis 2 image-to-mesh: one existing HTTPS image, one output, no prompt; provider defaults only."}
 {"provider": "runway", "id": "tripo3d_h3_1", "name": "Tripo3d H3 1", "modes": ["text-to-3d", "image-to-3d"], "engine": "runway-3d", "limits": {}, "note": "Runway documented 3D or realtime avatar selector."}
 {"provider": "runway", "id": "tripo3d_h3_5", "name": "Tripo3d H3 5", "modes": ["text-to-3d", "image-to-3d"], "engine": "runway-3d", "limits": {}, "note": "Runway documented 3D or realtime avatar selector."}
 {"provider": "runway", "id": "hunyuan_3d_3_1_pro", "name": "Hunyuan 3D 3 1 Pro", "modes": ["text-to-3d", "image-to-3d"], "engine": "runway-3d", "limits": {}, "note": "Runway documented 3D or realtime avatar selector."}

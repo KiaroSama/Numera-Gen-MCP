@@ -8,6 +8,8 @@ use crate::{
     services::media_request::Request,
 };
 use serde_json::{Map, Value, json};
+#[path = "runway_trellis.rs"]
+mod trellis;
 
 pub const ENGINES: &[&str] = &[
     "tripo-image",
@@ -86,18 +88,19 @@ pub fn prompt_optional(model: &Model) -> bool {
 }
 
 pub fn prompt_forbidden(model: &Model) -> bool {
-    matches!(
-        model.id.as_str(),
-        "eleven_voice_isolation"
-            | "eleven_voice_dubbing"
-            | "eleven_multilingual_sts_v2"
-            | "elevenlabs-voice-changer"
-            | "magnific_precision_upscaler_v2"
-            | "nano_banana_3_upscale"
-            | "magnific_video_upscaler_creative"
-            | "enhance_frame_rate"
-            | "ruby"
-    )
+    trellis::is_model(model)
+        || matches!(
+            model.id.as_str(),
+            "eleven_voice_isolation"
+                | "eleven_voice_dubbing"
+                | "eleven_multilingual_sts_v2"
+                | "elevenlabs-voice-changer"
+                | "magnific_precision_upscaler_v2"
+                | "nano_banana_3_upscale"
+                | "magnific_video_upscaler_creative"
+                | "enhance_frame_rate"
+                | "ruby"
+        )
 }
 
 fn copy_params(target: &mut Value, params: &Value, keys: &[&str]) {
@@ -625,6 +628,7 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
         "runway-video" => prepare_runway_video(input),
         "runway-upscale" => prepare_runway_upscale(input),
         "runway-audio" => prepare_runway_audio(input),
+        "runway-3d" if trellis::is_model(input.model) => trellis::prepare(input),
         "runway-3d" => prepare_runway_3d(input),
         "gemini-interactions-video" => prepare_gemini_interactions(input),
         _ => Err(invalid("Unsupported extended contract engine.")),
