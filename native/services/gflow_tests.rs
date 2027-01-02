@@ -461,3 +461,44 @@ fn build_media_args_and_missing_run_media_cover_branches() {
         "setup_required"
     );
 }
+
+#[test]
+fn built_media_argv_keeps_literal_prompt_after_all_options() {
+    let out = Path::new("out");
+    let refs = [Path::new("reference.png").to_path_buf()];
+    for (model, mode, references) in [
+        ("nano-banana-2", "text-to-image", &refs[..0]),
+        ("nano-banana-2", "image-to-image", &refs[..]),
+        ("veo-lite", "text-to-video", &refs[..0]),
+        ("veo-lite", "image-to-video", &refs[..]),
+    ] {
+        for prompt in ["ordinary prompt", "- a dash-leading prompt", "--"] {
+            let mut args = build_media_args_with_refs(
+                model,
+                mode,
+                prompt,
+                out,
+                Some("16:9"),
+                None,
+                None,
+                references,
+            )
+            .unwrap();
+            assert_eq!(args[2], prompt);
+            // Callers may append options after the builder returns.
+            args.extend(["--synthetic-extra".to_owned(), "value".to_owned()]);
+            let literal = literal_built_media_argv(&args).unwrap();
+            assert_eq!(&literal[..2], &args[..2]);
+            assert_eq!(&literal[2..literal.len() - 2], &args[3..]);
+            assert_eq!(&literal[literal.len() - 2..], ["--", prompt]);
+            assert!(literal_built_media_argv(&literal).is_none());
+        }
+    }
+    for malformed in [
+        vec![],
+        vec!["image".to_owned(), "i2i".to_owned()],
+        vec!["auth".to_owned(), "status".to_owned(), "x".to_owned()],
+    ] {
+        assert!(literal_built_media_argv(&malformed).is_none());
+    }
+}

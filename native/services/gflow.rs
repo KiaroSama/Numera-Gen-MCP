@@ -627,7 +627,8 @@ pub fn run_media_with_cancel(
         ));
     };
     let mut cmd = Command::new(bin);
-    cmd.args(args)
+    let literal = literal_built_media_argv(args);
+    cmd.args(literal.as_deref().unwrap_or(args))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -695,6 +696,26 @@ pub fn run_media_with_cancel(
     }
     Ok(serde_json::from_str::<Value>(&stdout)
         .unwrap_or_else(|_| json!({"ok": true, "stdout": crate::logging::redact_text(&stdout)})))
+}
+
+/// Recognize the internal media builder layout; leave other explicit argv alone.
+fn literal_built_media_argv(args: &[String]) -> Option<Vec<String>> {
+    if args.len() < 8 || args[3] != "--model" || args[7] != "--json" {
+        return None;
+    }
+    let output_flag = match (args[0].as_str(), args[1].as_str()) {
+        ("image", "t2i" | "i2i") => "--out",
+        ("video", "t2v" | "i2v") => "--out-file",
+        _ => return None,
+    };
+    if args[5] != output_flag {
+        return None;
+    }
+    // Keep every option before the delimiter that protects the literal prompt.
+    let mut literal = args.to_vec();
+    let prompt = literal.remove(2);
+    literal.extend(["--".to_owned(), prompt]);
+    Some(literal)
 }
 
 /// Run `gflow` with explicit argv and a strict wall-clock timeout (no shell interpolation).
