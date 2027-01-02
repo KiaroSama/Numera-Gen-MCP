@@ -41,6 +41,57 @@ fn img_ref(role: &str) -> Reference {
 }
 
 #[test]
+fn pollinations_post_encodes_preset_and_legacy_dimensions() {
+    let row = crate::router::catalog::get()
+        .unwrap()
+        .model("pollinations", "flux")
+        .unwrap();
+    let request = req("text-to-image", "sun");
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let prepare = |parameters: &Value| {
+        Input {
+            model: row,
+            request: &request,
+            refs: &[],
+            parameters,
+            connection: &conn,
+        }
+        .prepare()
+    };
+    for (params, expected) in [
+        (json!({"size": "2048x2048"}), "2048x2048"),
+        (json!({"width": 768, "height": 1024}), "768x1024"),
+    ] {
+        let op = prepare(&params).unwrap();
+        assert_eq!(op.path, "v1/images/generations");
+        assert_eq!(op.data()["size"], expected);
+        assert!(op.data().get("width").is_none());
+        assert!(op.data().get("height").is_none());
+    }
+    let default =
+        prepare(&json!({"seed": 7, "n": 1, "response_format": "url"})).unwrap();
+    assert_eq!(
+        default.data(),
+        &json!({"model":"flux","prompt":"sun","response_format":"url","seed":7,"n":1})
+    );
+    assert_eq!(
+        prepare(&json!({})).unwrap().data()["response_format"],
+        "b64_json"
+    );
+    for params in [
+        json!({"size": "foo"}),
+        json!({"size": 1024}),
+        json!({"width": 768}),
+        json!({"height": 1024}),
+        json!({"width": 0, "height": 1024}),
+        json!({"width": 768, "height": "1024"}),
+        json!({"size": "1024x1024", "width": 768, "height": 1024}),
+    ] {
+        assert!(prepare(&params).is_err(), "{params}");
+    }
+}
+
+#[test]
 fn legacy_ext_encodes_all_official_contracts() {
     let conn = ConfigValue::from_serde(&json!({"project": "demo-proj", "location": "us-central1"}))
         .unwrap();
