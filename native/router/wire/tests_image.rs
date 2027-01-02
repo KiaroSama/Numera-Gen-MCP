@@ -24,6 +24,60 @@ fn call(
 }
 
 #[test]
+fn vertex_nano_banana_3_rejects_unsupported_generation_controls() -> Result<()> {
+    let catalog = crate::router::catalog::get()?;
+    let conn = cjson!({"projectId":"proj-1","location":"global"});
+    let img = ref_item(Kind::Image, "image", &png_data());
+    for (provider, id, restricted) in [
+        ("vertex", "gemini-nano-banana-3", true),
+        ("vertex", "gemini-3.1-flash-image", false),
+        ("google", "gemini-nano-banana-3", false),
+    ] {
+        let model = catalog.model(provider, id)?;
+        let controls = super::controls(model);
+        assert!(controls.iter().any(|control| control == "resolution"));
+        assert!(controls.iter().any(|control| control == "aspect_ratio"));
+        for control in ["seed", "temperature"] {
+            assert_eq!(controls.iter().any(|value| value == control), !restricted);
+        }
+        for (mode, refs) in [
+            ("text-to-image", &[][..]),
+            ("image-to-image", std::slice::from_ref(&img)),
+        ] {
+            for params in [
+                json!({}),
+                json!({"resolution":"1K"}),
+                json!({"aspect_ratio":"1:1"}),
+                json!({"seed":1}),
+                json!({"temperature":0.5}),
+                json!({"seed":1,"temperature":0.5}),
+            ] {
+                let result = call(model, mode, Some("p"), params.clone(), refs, &conn);
+                if restricted
+                    && (params.get("seed").is_some() || params.get("temperature").is_some())
+                {
+                    assert!(result.is_err(), "{provider}/{id}: {params}");
+                    continue;
+                }
+                let operation = result?;
+                let config = &operation.data()["generationConfig"];
+                assert_eq!(config.get("seed"), params.get("seed"));
+                assert_eq!(config.get("temperature"), params.get("temperature"));
+                assert_eq!(
+                    config["imageConfig"].get("imageSize"),
+                    params.get("resolution")
+                );
+                assert_eq!(
+                    config["imageConfig"].get("aspectRatio"),
+                    params.get("aspect_ratio")
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
