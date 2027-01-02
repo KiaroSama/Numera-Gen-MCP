@@ -9074,7 +9074,7 @@
       ],
       "engine": "openai-image",
       "disposition": "api",
-      "note": "Photorealistic raster and SVG vector image generation.",
+      "note": "Raster V3 generation with PNG or WebP output; image-to-image selector. Style references and SVG are not exposed by this route.",
       "docs": "https://www.recraft.ai/docs"
     },
     {
@@ -9086,7 +9086,7 @@
       ],
       "engine": "openai-image",
       "disposition": "api",
-      "note": "Latest Recraft raster and vector model with style references.",
+      "note": "Raster V4 generation with PNG or WebP output; image-to-image selector. Style references and SVG are not exposed by this route.",
       "docs": "https://www.recraft.ai/docs"
     },
     {

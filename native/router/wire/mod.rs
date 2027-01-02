@@ -105,7 +105,11 @@ pub struct Input<'a> {
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
-            "size quality n background output_format output_compression moderation input_fidelity user"
+            if recraft_legacy(model) {
+                "size n seed output_format"
+            } else {
+                "size quality n background output_format output_compression moderation input_fidelity user"
+            }
         }
         "surplus-image" => "size n quality response_format",
         "deep-image" => {
@@ -209,6 +213,12 @@ fn allowed(model: &Model) -> &'static str {
         eng if realtime_ws::handles(eng) => realtime_ws::allowed_fields(eng),
         _ => "",
     }
+}
+
+pub(super) fn recraft_legacy(model: &Model) -> bool {
+    model.provider == "recraft"
+        && model.engine == "openai-image"
+        && matches!(model.id.as_str(), "recraftv3" | "recraftv4")
 }
 
 /// Shared prompt requirement rule across Studio HTML, JS, CLI, MCP, and wire preflight.
@@ -511,6 +521,12 @@ impl Input<'_> {
             .filter(|o| o.len() <= 32)
             .ok_or_else(|| invalid("Enter up to 32 parameter values."))?;
         for (key, value) in map {
+            let fields = if recraft_legacy(self.model) && self.request.mode == "image-to-image" {
+                // Preserve the existing edit contract until the independent edit adapter lands.
+                "size quality n background output_format output_compression moderation input_fidelity user"
+            } else {
+                fields
+            };
             if !fields.split_ascii_whitespace().any(|name| name == key) || !valid_field(key, value)
             {
                 return Err(invalid(

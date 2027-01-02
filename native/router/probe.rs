@@ -111,6 +111,9 @@ fn sample(row: &Model) -> Option<(&str, Value)> {
             .cloned()
     };
     let params = match row.engine.as_str() {
+        "openai-image" if super::wire::recraft_legacy(row) => {
+            json!({"size":"1024x1024","n":1})
+        }
         "fal-queue" if row.id == "fal-ai/flux/dev" => {
             json!({"image_size":{"width":512,"height":512},"num_images":1})
         }
@@ -625,6 +628,17 @@ mod tests {
             note: None,
         };
         assert!(sample(&gemini_fake).is_some());
+    }
+
+    #[test]
+    fn legacy_recraft_cost_sample_omits_unsupported_openai_quality() {
+        let catalog = crate::router::catalog::get().unwrap();
+        for id in ["recraftv3", "recraftv4"] {
+            let row = catalog.model("recraft", id).unwrap();
+            let (mode, params) = sample(row).unwrap();
+            assert_eq!(mode, "text-to-image");
+            assert_eq!(params, json!({"size":"1024x1024","n":1}));
+        }
     }
 }
 

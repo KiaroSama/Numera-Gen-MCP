@@ -24,6 +24,98 @@ fn call(
 }
 
 #[test]
+fn recraft_legacy_generation_uses_model_specific_raster_contract() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = cjson!({"baseUrl":"https://external.api.recraft.ai/v1"});
+    for (id, size, prompt_limit) in [
+        ("recraftv3", "1024x1536", 1000),
+        ("recraftv4", "1536x768", 10000),
+    ] {
+        let row = catalog.model("recraft", id).unwrap();
+        assert_eq!(super::max_output_count(Some(row)), 6);
+        assert_eq!(row.limits["max_prompt"], json!(prompt_limit));
+        assert_eq!(row.limits["sizes"].as_array().unwrap().len(), 28);
+        let controls = super::controls(row);
+        assert_eq!(controls.iter().filter(|key| *key == "seed").count(), 1);
+        assert!(!controls.iter().any(|key| key == "quality"));
+        let op = call(
+            row,
+            "text-to-image",
+            Some("A circle"),
+            json!({"size":size,"n":6,"seed":27,"output_format":"png"}),
+            &[],
+            &conn,
+        )
+        .unwrap();
+        assert_eq!(op.path, "images/generations");
+        assert!(!op.multipart);
+        assert_eq!(
+            op.data,
+            json!({"model":id,"prompt":"A circle","size":size,"n":6,"random_seed":27,"image_format":"png"})
+        );
+        for format in ["webp", "png"] {
+            let op = call(
+                row,
+                "text-to-image",
+                Some("A circle"),
+                json!({"size":"9:16","output_format":format}),
+                &[],
+                &conn,
+            )
+            .unwrap();
+            assert_eq!(op.data["image_format"], format);
+            assert_eq!(op.data["size"], "9:16");
+        }
+        for params in [
+            json!({"n":7}),
+            json!({"quality":"low"}),
+            json!({"output_format":"jpeg"}),
+            json!({"output_compression":60}),
+            json!({"background":"transparent"}),
+            json!({"size":"2048x2048"}),
+            json!({"size":"7:11"}),
+            json!({"seed":-1}),
+        ] {
+            assert!(call(row, "text-to-image", Some("circle"), params, &[], &conn).is_err());
+        }
+        let prompt = "a".repeat(prompt_limit + 1);
+        assert!(call(row, "text-to-image", Some(&prompt), json!({}), &[], &conn).is_err());
+        let op = call(row, "text-to-image", Some("circle"), json!({}), &[], &conn).unwrap();
+        assert_eq!(op.data, json!({"model":id,"prompt":"circle"}));
+        let reference = ref_item(Kind::Image, "image", &png_data());
+        assert!(
+            call(
+                row,
+                "text-to-image",
+                Some("circle"),
+                json!({}),
+                &[reference],
+                &conn,
+            )
+            .is_err()
+        );
+    }
+    let openai = model(
+        "openai",
+        "fixture",
+        "openai-image",
+        &["text-to-image"],
+        json!({}),
+    );
+    let op = call(
+        &openai,
+        "text-to-image",
+        Some("circle"),
+        json!({"quality":"low","output_format":"jpeg"}),
+        &[],
+        &conn,
+    )
+    .unwrap();
+    assert_eq!(op.data["quality"], "low");
+    assert_eq!(op.data["output_format"], "jpeg");
+}
+
+#[test]
 fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
