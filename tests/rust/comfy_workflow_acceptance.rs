@@ -193,3 +193,33 @@ fn exact_source_invalid_graphs_and_unbound_inputs_reject_in_original_order() {
         "unsupported_parameter"
     );
 }
+
+#[test]
+fn configured_count_binding_honors_one_and_default_without_mutating_the_graph() {
+    let workspace = Workspace::new();
+    for bound in [true, false] {
+        let mut configured = source::workflow();
+        configured["graph"]["sampler"]["inputs"]["batch_size"] = json!(4);
+        if !bound {
+            configured["bindings"].as_object_mut().unwrap().remove("count");
+        }
+        let profile = connection(&workspace, configured.clone());
+        for count in [None, Some(1), Some(2)] {
+            let mut raw = json!({"prompt":"Draw a café"});
+            if let Some(count) = count {
+                raw["count"] = json!(count);
+            }
+            let request = request::parse(raw).unwrap();
+            let result =
+                workflow::prepare(&source::input(&profile, &request, &[], None, "generate"));
+            if !bound && count == Some(2) {
+                assert_eq!(result.unwrap_err().code, "unsupported_parameter");
+            } else {
+                let graph = result.unwrap();
+                let expected = if bound { count.unwrap_or(1) } else { 4 };
+                assert_eq!(graph["sampler"]["inputs"]["batch_size"], json!(expected));
+            }
+            assert_eq!(profile["workflow"]["graph"], configured["graph"]);
+        }
+    }
+}
