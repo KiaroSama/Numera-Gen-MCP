@@ -540,3 +540,87 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
 }
+
+#[test]
+fn direct_vidu_2_0_routes_only_explicit_ordered_frame_pairs() {
+    let cat = crate::router::catalog::get().unwrap();
+    let row = cat.model("vidu", "vidu2.0").unwrap();
+    let direct =
+        ConfigValue::from_serde(&json!({"baseUrl":"https://api.vidu.com/ent/v2/"})).unwrap();
+    let relay =
+        ConfigValue::from_serde(&json!({"baseUrl":"https://relay.example.invalid/v1"})).unwrap();
+    let params = json!({"duration":4,"resolution":"720p","seed":17});
+    let build = |m: &Model, conn: &ConfigValue, frame_roles: &[(Kind, &str)]| {
+        let refs = frame_roles
+            .iter()
+            .enumerate()
+            .map(|(index, &(kind, role))| Reference {
+                kind,
+                role: role.into(),
+                url: format!("https://example.invalid/frame-{index}.png"),
+            })
+            .collect::<Vec<_>>();
+        let mut request = req("image-to-video", "animate");
+        request.model = Some(m.id.clone());
+        request.references = refs
+            .iter()
+            .map(|r| crate::services::media_request::Reference {
+                kind: r.kind,
+                role: r.role.clone(),
+                output_id: None,
+                path: None,
+                url: Some(r.url.clone()),
+                data_url: None,
+            })
+            .collect();
+        Input {
+            model: m,
+            request: &request,
+            refs: &refs,
+            parameters: &params,
+            connection: conn,
+        }
+        .prepare()
+    };
+    for role in ["first_frame", "image", "base"] {
+        let op = build(row, &direct, &[(Kind::Image, role)]).unwrap();
+        assert_eq!(op.path, "img2video");
+        assert_eq!(
+            op.data()["images"],
+            json!(["https://example.invalid/frame-0.png"])
+        );
+    }
+    for first in ["first_frame", "image", "base"] {
+        for last in ["last_frame", "end_frame"] {
+            let op = build(row, &direct, &[(Kind::Image, first), (Kind::Image, last)]).unwrap();
+            assert_eq!(op.path, "start-end2video");
+            assert_eq!(
+                op.data(),
+                &json!({
+                    "model":"vidu2.0","prompt":"animate","duration":4,
+                    "resolution":"720p","seed":17,
+                    "images":["https://example.invalid/frame-0.png","https://example.invalid/frame-1.png"]
+                })
+            );
+        }
+    }
+    for bad in [
+        vec![],
+        vec![(Kind::Image, "last_frame")],
+        vec![(Kind::Image, "reference")],
+        vec![(Kind::Image, "image"), (Kind::Image, "image")],
+        vec![(Kind::Image, "last_frame"), (Kind::Image, "first_frame")],
+        vec![(Kind::Image, "first_frame"), (Kind::Video, "last_frame")],
+        vec![
+            (Kind::Image, "first_frame"),
+            (Kind::Image, "last_frame"),
+            (Kind::Image, "image"),
+        ],
+    ] {
+        assert!(build(row, &direct, &bad).is_err(), "{bad:?}");
+    }
+    let pair = [(Kind::Image, "first_frame"), (Kind::Image, "last_frame")];
+    let sibling = cat.model("vidu", "viduq2").unwrap();
+    assert_eq!(build(row, &relay, &pair).unwrap().path, "img2video");
+    assert_eq!(build(sibling, &direct, &pair).unwrap().path, "img2video");
+}

@@ -1,5 +1,5 @@
 //! Typed wire encoders for verified official REST contracts (legacy recovery & documented catalog routes).
-use super::{Input, Operation, data, safe_id};
+use super::{Input, Operation, data, media_role, safe_id};
 use crate::{error::Result, media::Kind, router::catalog::invalid};
 use serde_json::{Value, json};
 
@@ -214,12 +214,39 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 ],
             );
             let path = if mode == "image-to-video" {
+                let image_path = if input.model.provider == "vidu"
+                    && input.model.id == "vidu2.0"
+                    && input.connection["baseUrl"]
+                        .as_str()
+                        .is_some_and(|base| {
+                            base.trim_end_matches('/') == "https://api.vidu.com/ent/v2"
+                        })
+                {
+                    match input.refs {
+                        [first] => {
+                            media_role(first, Kind::Image, &["image", "first_frame", "base"])?;
+                            "img2video"
+                        }
+                        [first, last] => {
+                            media_role(first, Kind::Image, &["image", "first_frame", "base"])?;
+                            media_role(last, Kind::Image, &["last_frame", "end_frame"])?;
+                            "start-end2video"
+                        }
+                        _ => {
+                            return Err(invalid(
+                                "Vidu 2.0 accepts one start frame or a start/end pair.",
+                            ));
+                        }
+                    }
+                } else {
+                    "img2video"
+                };
                 let mut imgs = Vec::new();
                 for i in 0..input.refs.len() {
                     imgs.push(input.public(i)?);
                 }
                 body["images"] = json!(imgs);
-                "img2video"
+                image_path
             } else {
                 "text2video"
             };
