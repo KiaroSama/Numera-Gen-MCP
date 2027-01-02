@@ -204,6 +204,9 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
         }
         "eleven-music" => {
             let mut body = json!({ "prompt": prompt });
+            if input.model.provider == "elevenlabs" && model == "music_v2_5" {
+                body["model_id"] = json!(model);
+            }
             if let Some(dur) = obj.get("duration_seconds").or_else(|| obj.get("duration")) {
                 let ms = dur
                     .as_u64()
