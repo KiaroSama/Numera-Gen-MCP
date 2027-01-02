@@ -477,3 +477,108 @@ fn image_engines_cover_every_edit_mask_and_provider_clause() {
         .is_ok()
     );
 }
+
+#[test]
+fn deepinfra_p_image_edit_prepares_only_ordered_native_images() {
+    let cat = crate::router::catalog::get().unwrap();
+    let m = cat.model("deepinfra", "PrunaAI/p-image-Edit").unwrap();
+    let conn = cjson!({
+        "provider":"deepinfra","adapter":"generator",
+        "configuredModels":[{"id":"PrunaAI/p-image-Edit"}]
+    });
+    let first = "https://example.invalid/one.png";
+    let second = "https://example.invalid/two.jpg";
+    let run = |mode: &str, prompt: Option<&str>, params: Value, refs: &[Reference]| {
+        let input_refs = refs
+            .iter()
+            .map(|r| input_ref(r.kind, &r.role, &r.url))
+            .collect();
+        prep(m, &req(mode, prompt, params, input_refs), refs, &conn)
+    };
+    let refs = [
+        ref_item(Kind::Image, "base", first),
+        ref_item(Kind::Image, "reference", second),
+    ];
+    assert_eq!(m.modes, vec!["image-to-image"]);
+    assert_eq!(m.availability(), "api");
+    assert!(super::controls(m).is_empty());
+    let selected = crate::services::provider::lookup(&conn, &m.id).unwrap();
+    let preflight = req(
+        "image-to-image",
+        Some("recolor"),
+        json!({}),
+        vec![input_ref(Kind::Image, "base", first)],
+    );
+    assert!(
+        crate::services::provider::preflight(
+            &conn,
+            selected,
+            &preflight,
+            &preflight.parameters,
+            &cjson!({"files":{"maxReferences":1}})
+        )
+        .is_ok()
+    );
+    assert!(
+        crate::services::provider::preflight(
+            &conn,
+            selected,
+            &preflight,
+            &preflight.parameters,
+            &cjson!({"files":{"maxReferences":0}})
+        )
+        .is_err()
+    );
+    let op = run("image-to-image", Some("recolor"), json!({}), &refs).unwrap();
+    assert_eq!(op.path, "inference/PrunaAI/p-image-Edit");
+    assert_eq!(op.data, json!({"prompt":"recolor","images":[first,second]}));
+    assert!(!op.multipart);
+    assert!(op.files.is_empty());
+    let one = run("image-to-image", Some("recolor"), json!({}), &refs[..1]).unwrap();
+    assert_eq!(one.data["images"], json!([first]));
+    for (mode, prompt, params, sources) in [
+        ("text-to-image", Some("recolor"), json!({}), &[][..]),
+        ("image-to-image", Some("recolor"), json!({}), &[][..]),
+        ("image-to-image", None, json!({}), &refs[..]),
+        (
+            "image-to-image",
+            Some("recolor"),
+            json!({"size":"1024x1024"}),
+            &refs[..],
+        ),
+        (
+            "image-to-image",
+            Some("recolor"),
+            json!({"disable_safety_checker":true}),
+            &refs[..],
+        ),
+        (
+            "image-to-image",
+            Some("recolor"),
+            json!({"webhook":"https://example.invalid/"}),
+            &refs[..],
+        ),
+    ] {
+        assert!(run(mode, prompt, params, sources).is_err());
+    }
+    for bad in [
+        ref_item(Kind::Image, "mask", second),
+        ref_item(Kind::Image, "last_frame", second),
+        ref_item(Kind::Video, "reference", second),
+        ref_item(Kind::Image, "reference", "http://example.invalid/two.png"),
+        ref_item(Kind::Image, "reference", "data:image/png;base64,AAAA"),
+    ] {
+        assert!(
+            run(
+                "image-to-image",
+                Some("recolor"),
+                json!({}),
+                &[refs[0].clone(), bad]
+            )
+            .is_err()
+        );
+    }
+    let neighbor = cat.model("deepinfra", "PrunaAI/p-image").unwrap();
+    assert_eq!(neighbor.engine, "deep-image");
+    assert!(neighbor.require("text-to-image").is_ok());
+}

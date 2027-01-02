@@ -696,3 +696,47 @@ fn replies_artifact_mime_archive_and_values_cover_every_clause() {
     let big = make_zip(&[("a.png", png)]);
     assert!(replies::parse(&nai, "https://image.novelai.net", resp(200, big), 4).is_err());
 }
+
+#[test]
+fn deepinfra_p_image_edit_requires_native_inline_images() {
+    let m = crate::router::catalog::get()
+        .unwrap()
+        .model("deepinfra", "PrunaAI/p-image-Edit")
+        .unwrap();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let parse = |body: serde_json::Value| {
+        replies::parse(
+            m,
+            "https://api.deepinfra.com/v1",
+            resp(200, serde_json::to_vec(&body).unwrap()),
+            1_000_000,
+        )
+    };
+    let ok = parse(json!({
+        "images":[png],"seed":42,"nsfw_content_detected":[false],
+        "inference_status":{"status":"succeeded"}
+    }))
+    .unwrap();
+    let Outcome::Complete(artifacts) = ok else {
+        panic!("Expected a completed edit");
+    };
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].url, png);
+    let decoded = crate::services::media_request::decode_data(png, Kind::Image, 1_000_000).unwrap();
+    let inspected = crate::media::inspect(Kind::Image, &decoded, 1_000_000, 100).unwrap();
+    assert_eq!(inspected.mime, "image/png");
+    for body in [
+        json!({"images":[png],"inference_status":{"status":"failed"}}),
+        json!({"images":[png],"inference_status":{"status":"queued"}}),
+        json!({"images":[]}),
+        json!({"images":[null]}),
+        json!({"images":["https://example.invalid/download.png"]}),
+        json!({"images":["data:image/png;base64,!!!!"]}),
+        json!({"images":["data:image/png;base64,AAAA"]}),
+        json!({"images":[png,"data:image/webp;base64,AAAA"]}),
+        json!({"images":[png],"inference_status":{"status":"running"}}),
+        json!({"data":[{"b64_json":"AAAA"}]}),
+    ] {
+        assert!(parse(body).is_err());
+    }
+}

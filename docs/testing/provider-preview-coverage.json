@@ -32217,9 +32217,9 @@
       "provider": "deepinfra",
       "model": "PrunaAI/p-image-Edit",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
-      "engine": "deep-image",
+      "engine": "deep-p-image-edit",
       "disposition": "api",
       "transport": "unverified",
       "source_url": "https://docs.deepinfra.com/apis/image-generation",
@@ -32227,12 +32227,12 @@
       "event_schema": null,
       "fixture_path": null,
       "support_status": "unknown",
-      "reason": "No complete provider-native preview evidence chain for engine deep-image and disposition api; show local job state and clearly labeled decorative feedback only.",
+      "reason": "No complete provider-native preview evidence chain for engine deep-p-image-edit and disposition api; show local job state and clearly labeled decorative feedback only.",
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
         {
-          "mode": "text-to-image",
+          "mode": "image-to-image",
           "transport": "unverified",
           "endpoint": null,
           "support_status": "unknown",

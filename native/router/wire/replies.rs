@@ -443,6 +443,35 @@ pub(super) fn parse(
         eng if super::contracts_ext::handles(eng) => {
             super::contracts_ext::parse_sync_or_pending(row, kind, &obj)
         }
+        "deep-p-image-edit" => {
+            if obj.get("inference_status").is_some()
+                && obj["inference_status"]["status"] != "succeeded"
+            {
+                return Err(unexpected());
+            }
+            let images = obj["images"]
+                .as_array()
+                .filter(|v| !v.is_empty() && v.len() <= 64)
+                .ok_or_else(unexpected)?;
+            let artifacts = images
+                .iter()
+                .map(|item| {
+                    let url = item.as_str().ok_or_else(unexpected)?;
+                    let (head, _) = url.split_once(',').ok_or_else(unexpected)?;
+                    let declared = head
+                        .strip_prefix("data:")
+                        .and_then(|s| s.strip_suffix(";base64"))
+                        .filter(|s| matches!(*s, "image/png" | "image/jpeg" | "image/webp"))
+                        .ok_or_else(unexpected)?;
+                    let decoded = crate::services::media_request::decode_data(url, kind, limit)?;
+                    if mime(kind, &decoded)? != declared {
+                        return Err(unexpected());
+                    }
+                    artifact(kind, url)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Outcome::Complete(artifacts))
+        }
         "deep-video" => single(Kind::Video, &obj["video_url"]),
         _ => Ok(Outcome::Pending(job(row, base, &obj)?)),
     }

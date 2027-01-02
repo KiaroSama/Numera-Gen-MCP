@@ -11528,11 +11528,11 @@
       "provider": "deepinfra",
       "id": "PrunaAI/p-image-Edit",
       "modes": [
-        "text-to-image"
+        "image-to-image"
       ],
-      "engine": "deep-image",
+      "engine": "deep-p-image-edit",
       "disposition": "api",
-      "note": "DeepInfra image inference model.",
+      "note": "Native P-Image-Edit requires a prompt and ordered source image URLs; provider defaults only.",
       "docs": "https://docs.deepinfra.com/apis/image-generation"
     },
     {
