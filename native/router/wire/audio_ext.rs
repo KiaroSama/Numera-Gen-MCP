@@ -179,7 +179,22 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             body["model"] = json!(model);
             body["input"] = json!(prompt);
             let low = model.to_ascii_lowercase();
-            if body.get("voice").is_none() {
+            if input.model.provider == "together" && model == "Qwen/Qwen3-TTS-12Hz-1.7B" {
+                const VOICES: &[&str] = &[
+                    "vivian", "serena", "uncle_fu", "dylan", "eric", "ryan", "aiden",
+                    "ono_anna", "sohee",
+                ];
+                let voice = match obj.get("voice") {
+                    None => "ryan",
+                    Some(value) => value
+                        .as_str()
+                        .filter(|voice| VOICES.contains(voice))
+                        .ok_or_else(|| {
+                            invalid("Select a documented Together Qwen3 TTS preset voice.")
+                        })?,
+                };
+                body["voice"] = json!(voice);
+            } else if body.get("voice").is_none() {
                 if low.contains("kokoro") {
                     body["voice"] = json!("af_alloy");
                 } else if low.contains("qwen") {
