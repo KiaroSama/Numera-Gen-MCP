@@ -349,7 +349,14 @@ pub fn prepare(input: &Input<'_>) -> Result<Operation> {
                 p,
                 &["text", "loudness", "guidance_scale", "quality", "seed"],
             );
-            Ok(Operation::new("text-to-voice/create-previews", body))
+            let path = if input.model.provider == "elevenlabs"
+                && matches!(input.model.id.as_str(), "eleven_ttv_v3" | "eleven_ttv_v4")
+            {
+                "text-to-voice/design"
+            } else {
+                "text-to-voice/create-previews"
+            };
+            Ok(Operation::new(path, body))
         }
         "ideogram-v2" => {
             let mut body = json!({"prompt": input.prompt()?});
