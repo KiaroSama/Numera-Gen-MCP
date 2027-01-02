@@ -98,6 +98,30 @@ pub(crate) fn default_and_validate(value: &mut Value, simple: bool) -> Result<()
     })
 }
 
+/// Refresh only the prior canonical catalog-generated declaration, in memory.
+fn refresh_deepinfra_p_image_edit(connection: &mut Value) -> Result<()> {
+    if connection["adapter"] != "generator"
+        || connection["provider"] != "deepinfra"
+        || connection["baseUrl"] != "https://api.deepinfra.com/v1"
+    {
+        return Ok(());
+    }
+    let Some(entry) = connection
+        .get_mut("modelOverrides")
+        .and_then(|models| models.get_mut("PrunaAI/p-image-Edit"))
+    else {
+        return Ok(());
+    };
+    if entry["evidence"] == "https://docs.deepinfra.com/apis/image-generation"
+        && entry.get("falContract").is_none()
+        && entry["modes"].to_serde()? == serde_json::json!(["text-to-image"])
+        && entry["outputTypes"].to_serde()? == serde_json::json!(["image"])
+    {
+        entry["modes"] = json!(["image-to-image"]);
+    }
+    Ok(())
+}
+
 pub(crate) fn cross_validate(config: &mut Value, timeout: Option<&str>) -> Result<()> {
     let connections = config["connections"]
         .as_object_mut()
@@ -205,6 +229,7 @@ pub(crate) fn cross_validate(config: &mut Value, timeout: Option<&str>) -> Resul
             }
         }
         super::replicate::refresh(connection)?;
+        refresh_deepinfra_p_image_edit(connection)?;
         super::media::validate_connection(connection)?;
         if let Some(timeout) = timeout {
             let n = js_number(timeout).ok_or_else(|| invalid("Invalid request timeout."))?;
@@ -394,5 +419,74 @@ mod icon_url_tests {
         }
         let too_long = format!("https://cdn.example.com/{}", "a".repeat(600));
         assert!(check_icon_url(&too_long).is_err());
+    }
+}
+
+#[cfg(test)]
+mod deepinfra_p_image_edit_tests {
+    use super::*;
+
+    #[test]
+    fn generated_p_image_edit_modes_refresh_without_mutating_other_declarations() {
+        let id = "PrunaAI/p-image-Edit";
+        let original = json!({
+            "adapter":"generator","provider":"deepinfra",
+            "baseUrl":"https://api.deepinfra.com/v1",
+            "auth":{"type":"bearer"},
+            "configuredModels":[{"id":id}],
+            "modelOverrides":{
+                (id):{"modes":["text-to-image"],"outputTypes":["image"],
+                    "evidence":"https://docs.deepinfra.com/apis/image-generation",
+                    "defaults":{"custom":42}},
+                "PrunaAI/p-image":{"modes":["text-to-image"],"outputTypes":["image"]}
+            }
+        });
+        let mut current = original.clone();
+        refresh_deepinfra_p_image_edit(&mut current).unwrap();
+        assert_eq!(
+            current["modelOverrides"][id]["modes"],
+            json!(["image-to-image"])
+        );
+        assert_eq!(
+            current["modelOverrides"][id]["defaults"],
+            original["modelOverrides"][id]["defaults"]
+        );
+        assert_eq!(
+            current["modelOverrides"]["PrunaAI/p-image"],
+            original["modelOverrides"]["PrunaAI/p-image"]
+        );
+        assert!(super::super::managed::validate_provider(&current).is_ok());
+        let once = current.clone();
+        refresh_deepinfra_p_image_edit(&mut current).unwrap();
+        assert_eq!(current, once);
+        for (key, value) in [
+            ("evidence", json!("https://example.invalid")),
+            ("modes", json!(["text-to-image","image-to-image"])),
+            ("outputTypes", json!(["video"])),
+            ("falContract", json!({})),
+        ] {
+            let mut custom = original.clone();
+            custom["modelOverrides"][id][key] = value;
+            let before = custom.clone();
+            refresh_deepinfra_p_image_edit(&mut custom).unwrap();
+            assert_eq!(custom, before);
+        }
+        let mut custom = original.clone();
+        custom["provider"] = json!("custom");
+        let before = custom.clone();
+        refresh_deepinfra_p_image_edit(&mut custom).unwrap();
+        assert_eq!(custom, before);
+        let mut custom = original.clone();
+        custom["adapter"] = json!("openai-images");
+        let before = custom.clone();
+        refresh_deepinfra_p_image_edit(&mut custom).unwrap();
+        assert_eq!(custom, before);
+        let mut absent = json!({
+            "provider":"deepinfra","adapter":"generator",
+            "baseUrl":"https://api.deepinfra.com/v1"
+        });
+        let before = absent.clone();
+        refresh_deepinfra_p_image_edit(&mut absent).unwrap();
+        assert_eq!(absent, before);
     }
 }

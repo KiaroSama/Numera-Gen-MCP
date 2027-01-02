@@ -134,7 +134,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
         | "pixai-image" | "novel-image" | "novel-tool" => is_img,
         "deep-image" | "uncensored-image" | "hf-image" | "civitai" | "venice-image"
         | "vertex-imagen" => mode == "text-to-image",
-        "venice-edit" | "venice-upscale" => mode == "image-to-image",
+        "venice-edit" | "venice-upscale" | "deep-p-image-edit" => mode == "image-to-image",
         "replicate" => {
             is_img
                 || is_vid

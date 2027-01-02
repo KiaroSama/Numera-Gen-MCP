@@ -169,6 +169,7 @@ fn catalog_invariants_and_offline_dispatch_matrix() {
                         | "runway-3d"
                         | "venice-voice-changer"
                         | "deep-bria-video"
+                        | "deep-p-image-edit"
                 );
                 if mode.starts_with("image-to-") {
                     let u = if use_public {

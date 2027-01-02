@@ -137,6 +137,20 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 obj,
             ))
         }
+        "deep-p-image-edit" => {
+            let mut images = Vec::new();
+            for (i, r) in input.refs.iter().enumerate() {
+                media_role(r, Kind::Image, &["image", "base", "reference"])?;
+                images.push(input.public(i)?);
+            }
+            if images.is_empty() {
+                return Err(invalid("P-Image-Edit requires at least one source image."));
+            }
+            Ok(Operation::new(
+                "inference/PrunaAI/p-image-Edit",
+                json!({"prompt":input.prompt()?,"images":images}),
+            ))
+        }
         "openrouter-image" => {
             require_advertised_options(input)?;
             obj["model"] = json!(id);
