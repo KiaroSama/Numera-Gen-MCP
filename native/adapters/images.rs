@@ -16,6 +16,7 @@ pub fn request(input: &Input<'_>) -> Result<Prepared> {
         references,
         mask,
     } = input;
+    crate::dimensions::validate_gateway_geometry(c, model, r)?;
     let mut fields = json!({"model":model, "prompt":r["prompt"], "n":r["count"]});
     if let Some(object) = fields.as_object_mut() {
         super::types::merge_provider_options(

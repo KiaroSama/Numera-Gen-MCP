@@ -47,13 +47,49 @@ fn known(model: &str) -> Option<bool> {
     }
 }
 
+// The inspected 9Router Gemini adapter forwards no geometry controls for these image IDs.
+pub(crate) fn nine_router_gemini(connection: &Value, model: &JsString) -> bool {
+    connection["adapter"] == "openai-images"
+        && connection["gateway"] == "9router"
+        && model.as_str().is_some_and(|id| {
+            [
+                "gemini/gemini-3.1-flash-image-preview",
+                "gemini/gemini-3-pro-image-preview",
+                "gemini/gemini-2.5-flash-image",
+            ]
+            .contains(&id)
+        })
+}
+
+pub(crate) const GEOMETRY_FIELDS: &[&str] = &["size", "aspect_ratio", "image_size"];
+
+pub(crate) fn validate_gateway_geometry(
+    connection: &Value,
+    model: &JsString,
+    request: &Value,
+) -> Result<()> {
+    if nine_router_gemini(connection, model)
+        && GEOMETRY_FIELDS.iter().any(|field| {
+            request.get(*field).is_some() || request["provider_options"].get(*field).is_some()
+        })
+    {
+        return Err(NumeraError::new(
+            "unsupported_parameter",
+            "The inspected 9Router Gemini image route does not forward size, aspect_ratio, or image_size.",
+        ));
+    }
+    Ok(())
+}
+
 pub fn image_dimensions(connection: &Value, model: &JsString, max_pixels: u64) -> Value {
     let pro = model.as_str().and_then(known);
     let native =
         ["gemini", "gemini-interactions"].contains(&connection["adapter"].as_str().unwrap_or(""));
     let omni = connection["gateway"] == "omniroute" && model.starts_with("antigravity/");
     let requested = connection["modelOverrides"][model]["supportedParameters"].as_array();
-    let accepted: Vec<Value> = if let Some(requested) = requested {
+    let accepted: Vec<Value> = if nine_router_gemini(connection, model) {
+        Vec::new()
+    } else if let Some(requested) = requested {
         requested
             .iter()
             .filter(|v| {
@@ -100,7 +136,7 @@ pub fn image_dimensions(connection: &Value, model: &JsString, max_pixels: u64) -
             "custom_dimensions":{"status":if pro.is_some(){"unsupported"}else{"unknown"}, "explanation":if pro.is_some(){"Select a documented aspect ratio and native tier; arbitrary pixel dimensions are not a native contract."}else{"No verified model-specific custom pixel-size contract is available."}},
             "evidence":if pro.is_some(){json!([{"source":SOURCE,"checked_at":"2026-10-05","kind":"official_documentation"}])}else{json!([])}},
         "route_support":{"accepted_parameters":accepted, "resolution_tiers":if omni {json!(["1K","2K","4K"])} else if pro.is_some() && native {json!(&TIERS[start..])} else {Value::Null},
-            "max_pixels":max_pixels,"custom_dimensions":"unknown", "explanation":if omni{"Gateway size maps aspect ratio, not arbitrary pixels. 0.5K is not forwarded as a distinct tier. Use aspect_ratio/image_size."}else{"Accepted request fields do not establish model/account support. Generic Images does not accept undeclared aspect_ratio/image_size fields."}},
+            "max_pixels":max_pixels,"custom_dimensions":if nine_router_gemini(connection, model){"unsupported"}else{"unknown"}, "explanation":if nine_router_gemini(connection, model){"The inspected 9Router Gemini image route does not forward geometry controls."}else if omni{"Gateway size maps aspect ratio, not arbitrary pixels. 0.5K is not forwarded as a distinct tier. Use aspect_ratio/image_size."}else{"Accepted request fields do not establish model/account support. Generic Images does not accept undeclared aspect_ratio/image_size fields."}},
         "account_verified":false,"output_dimensions_must_be_verified":true})
 }
 
@@ -129,6 +165,7 @@ pub fn evidence(connection: &Value, model: &JsString) -> Value {
 }
 
 pub fn validate(connection: &Value, model: &JsString, request: &Value) -> Result<()> {
+    validate_gateway_geometry(connection, model, request)?;
     let info = evidence(connection, model);
     if let Some(pixels) = info["pixel_sizes"].as_array() {
         for (field, key, message) in [

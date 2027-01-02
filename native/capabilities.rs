@@ -193,6 +193,18 @@ pub fn capabilities(connection: &Value, model: &JsString) -> Value {
         }
         cap["mode_forwarding"] = forwarding;
     }
+    if crate::dimensions::nine_router_gemini(connection, model) {
+        if let Some(parameters) = cap["parameters"].as_array_mut() {
+            parameters.retain(|parameter| {
+                parameter
+                    .as_str()
+                    .is_none_or(|field| !crate::dimensions::GEOMETRY_FIELDS.contains(&field))
+            });
+        }
+        if let Some(limitations) = cap["limitations"].as_array_mut() {
+            limitations.push(json!("The inspected 9Router Gemini image route does not forward geometry controls."));
+        }
+    }
     cap
 }
 

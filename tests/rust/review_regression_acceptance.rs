@@ -88,6 +88,232 @@ fn original() -> Vec<u8> {
     bytes
 }
 
+const NINE_ROUTER_GEMINI_IMAGES: &[&str] = &[
+    "gemini/gemini-3.1-flash-image-preview",
+    "gemini/gemini-3-pro-image-preview",
+    "gemini/gemini-2.5-flash-image",
+];
+
+#[test]
+fn nine_router_gemini_geometry_rejects_defaults_options_and_overrides() {
+    let workspace = Workspace::new();
+    let config = config(
+        &workspace.0,
+        "openai-images",
+        json!({"gateway":"9router",
+            "providerOptionKeys":["size","aspect_ratio","image_size"]}),
+    );
+    let (_, connection) = config.select(None).unwrap();
+    let prompt = request::parse(json!({"prompt":"draw"})).unwrap();
+    let dimensions = |c: &Value, model: &numera_gen_mcp::compat::value::JsString| {
+        numera_gen_mcp::dimensions::image_dimensions(c, model, 64000000)
+    };
+    for id in NINE_ROUTER_GEMINI_IMAGES {
+        let model = (*id).into();
+        let mut configured = connection.clone();
+        configured["modelOverrides"][*id] = json!({
+            "supportedParameters":["size","aspect_ratio","image_size","quality"]
+        });
+        assert_eq!(
+            dimensions(&connection, &model)["route_support"]["accepted_parameters"],
+            json!([])
+        );
+        assert_eq!(
+            dimensions(&configured, &model)["route_support"]["accepted_parameters"],
+            json!([])
+        );
+        assert_eq!(
+            dimensions(&configured, &model)["route_support"]["custom_dimensions"],
+            "unsupported"
+        );
+        assert_eq!(
+            capabilities::capabilities(&configured, &model)["parameters"],
+            json!(["quality"])
+        );
+        capabilities::effective_request(&configured, &prompt, &model).unwrap();
+        for (field, value) in [
+            ("size", "1024x1024"),
+            ("aspect_ratio", "16:9"),
+            ("image_size", "2K"),
+        ] {
+            let mut raw = json!({"prompt":"draw"});
+            raw[field] = json!(value);
+            let explicit = request::parse(raw).unwrap();
+            assert_eq!(
+                capabilities::effective_request(&configured, &explicit, &model)
+                    .unwrap_err()
+                    .code,
+                "unsupported_parameter"
+            );
+            assert_eq!(
+                build_request(&Input {
+                    connection: &configured,
+                    model: &model,
+                    request: &explicit,
+                    operation: "generate",
+                    references: &[],
+                    mask: None,
+                })
+                .err()
+                .unwrap()
+                .code,
+                "unsupported_parameter"
+            );
+            let mut raw_option = json!({"prompt":"draw","provider_options":{}});
+            raw_option["provider_options"][field] = json!(value);
+            let option = request::parse(raw_option).unwrap();
+            for input in [&explicit, &option] {
+                assert_eq!(
+                    capabilities::effective_request(&configured, input, &model)
+                        .unwrap_err()
+                        .code,
+                    "unsupported_parameter"
+                );
+            }
+            assert_eq!(
+                build_request(&Input {
+                    connection: &configured,
+                    model: &model,
+                    request: &option,
+                    operation: "generate",
+                    references: &[],
+                    mask: None,
+                })
+                .err()
+                .unwrap()
+                .code,
+                "unsupported_parameter"
+            );
+            for location in ["defaults", "extensions", "model-defaults"] {
+                let mut invalid = configured.clone();
+                if location == "model-defaults" {
+                    invalid["modelOverrides"][*id]["defaults"][field] = json!(value);
+                } else {
+                    invalid[location][field] = json!(value);
+                }
+                assert_eq!(
+                    capabilities::effective_request(&invalid, &prompt, &model)
+                        .unwrap_err()
+                        .code,
+                    "unsupported_parameter",
+                    "{id} {location} {field}"
+                );
+            }
+        }
+    }
+    // Only the registered Gemini image routes on this gateway have this restriction.
+    let sized = request::parse(json!({"prompt":"draw","size":"1024x1024"})).unwrap();
+    for id in ["cx/model", "antigravity/model", "other/model", "gemini/opaque"] {
+        let model = id.into();
+        let merged = capabilities::effective_request(&connection, &sized, &model).unwrap();
+        build_request(&Input {
+            connection: &connection,
+            model: &model,
+            request: &merged,
+            operation: "generate",
+            references: &[],
+            mask: None,
+        })
+        .unwrap();
+        assert_eq!(
+            dimensions(&connection, &model)["route_support"]["accepted_parameters"],
+            json!(["size"])
+        );
+    }
+    for gateway in [None, Some("omniroute")] {
+        let mut neighbor = connection.clone();
+        if let Some(gateway) = gateway {
+            neighbor["gateway"] = json!(gateway);
+        } else {
+            neighbor.as_object_mut().unwrap().remove("gateway");
+        }
+        let model = NINE_ROUTER_GEMINI_IMAGES[0].into();
+        capabilities::effective_request(&neighbor, &sized, &model).unwrap();
+        assert_eq!(
+            dimensions(&neighbor, &model)["route_support"]["accepted_parameters"],
+            json!(["size"])
+        );
+    }
+}
+
+#[tokio::test]
+async fn nine_router_gemini_geometry_preflight_does_not_submit_or_discard_requested_dimensions() {
+    let workspace = Workspace::new();
+    let encoded = STANDARD.encode(original());
+    wire::serve(
+        |request| {
+            assert_eq!(request.method, "POST");
+            assert_eq!(request.path, "/v1/images/generations");
+            let body =
+                Value::parse_with_limit(std::str::from_utf8(&request.body).unwrap(), 1048576)
+                    .unwrap();
+            assert!(NINE_ROUTER_GEMINI_IMAGES.contains(&body["model"].as_str().unwrap()));
+            assert_eq!(body["n"], 1);
+            assert_eq!(body["prompt"], "draw");
+            for field in ["size", "aspect_ratio", "image_size"] {
+                assert!(body.get(field).is_none());
+            }
+            wire::json_reply(json!({"data":[{"b64_json":encoded}]}))
+        },
+        |origin, requests| async move {
+            let config = Arc::new(config(
+                &workspace.0,
+                "openai-images",
+                json!({
+                    "gateway":"9router","baseUrl":format!("{origin}/v1"),
+                    "providerOptionKeys":["size","aspect_ratio","image_size"],
+                    "modelOverrides":{
+                        "gemini/gemini-3.1-flash-image-preview":{
+                            "supportedParameters":["size","aspect_ratio","image_size"]
+                        },
+                        "alias/model":{"editModel":"gemini/gemini-3.1-flash-image-preview"}
+                    }
+                }),
+            ));
+            let logger = Arc::new(Logger::new(&workspace.0.join("logs"), "ERROR"));
+            let store = Store::open(&workspace.0.join("state")).unwrap();
+            let g = generation(config, store, &workspace.0, logger);
+            let signal = CancellationToken::new();
+            for model in NINE_ROUTER_GEMINI_IMAGES {
+                for raw in [
+                    json!({"prompt":"draw","model":model,"size":"1024x1024"}),
+                    json!({"prompt":"draw","model":model,"aspect_ratio":"16:9"}),
+                    json!({"prompt":"draw","model":model,"image_size":"2K"}),
+                    json!({"prompt":"draw","model":model,"provider_options":{"size":"1024x1024"}}),
+                ] {
+                    let error = g.run(raw, "generate", &signal).await.err().unwrap();
+                    assert_eq!(error.code, "unsupported_parameter");
+                    assert!(requests.lock().unwrap().is_empty());
+                }
+            }
+            let alias = g
+                .run(
+                    json!({"prompt":"draw","model":"alias/model","size":"1024x1024"}),
+                    "edit",
+                    &signal,
+                )
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(alias.code, "unsupported_parameter");
+            assert!(requests.lock().unwrap().is_empty());
+            for (index, model) in NINE_ROUTER_GEMINI_IMAGES.iter().enumerate() {
+                let receipt = g
+                    .run(
+                        json!({"prompt":"draw","model":model,"request_id":format!("gemini-{index}")}),
+                        "generate",
+                        &signal,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(receipt.status(), "completed");
+            }
+            assert_eq!(requests.lock().unwrap().len(), 3);
+        },
+    )
+    .await;
+}
+
 fn ignored_batch(adapter: &str) {
     let workspace = Workspace::new();
     let config = config(
