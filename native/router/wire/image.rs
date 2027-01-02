@@ -58,7 +58,29 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                         }
                         "v2/image/generate/ideogram-4-6"
                     }
-                    "ideogram-4.5" | "ideogram-4-5" => "v2/image/generate/ideogram-4-5",
+                    "ideogram-4.5" | "ideogram-4-5" => {
+                        if input.refs.len() > 5 {
+                            return Err(invalid("Ideogram 4.5 accepts up to 5 source images."));
+                        }
+                        let mask_count = input.refs.iter().filter(|r| r.role == "mask").count();
+                        if mask_count > 0 {
+                            let non_mask_count = input.refs.len() - mask_count;
+                            if mask_count > 1 || non_mask_count == 0 || non_mask_count > 4 {
+                                return Err(invalid(
+                                    "Ideogram 4.5 mask edits accept 1 base image, 1 mask, and up to 3 references.",
+                                ));
+                            }
+                            if obj.get("size").is_some()
+                                || obj.get("resolution").is_some()
+                                || obj.get("aspect_ratio").is_some()
+                            {
+                                return Err(invalid(
+                                    "Ideogram 4.5 mask edits derive dimensions from the base image; omit size, resolution, and aspect_ratio.",
+                                ));
+                            }
+                        }
+                        "v2/image/generate/ideogram-4-5"
+                    }
                     "ideogram-4.0" | "ideogram-4" => {
                         if edit {
                             return Err(invalid(

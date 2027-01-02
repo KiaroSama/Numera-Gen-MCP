@@ -24,6 +24,61 @@ fn call(
 }
 
 #[test]
+fn ideogram_45_catalog_accepts_masks_and_enforces_source_contract() {
+    let row = crate::router::catalog::get()
+        .unwrap()
+        .model("ideogram", "ideogram-4-5")
+        .unwrap();
+    assert_eq!(row.limits["mask"], true);
+    assert_eq!(row.limits["max_references"], 5);
+
+    // Synthetic 256x256 PNGs: an opaque base and a two-tone mask.
+    let source = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQAAAAB0CZXLAAAANUlEQVR42u3KoQEAAAgDoOn/P+sHZgNkanLrCIIgCIIgCIIgCIIgCIIgCIIgCIIgCIIgCIIgvA4LAt8C/7gxw98AAAAASUVORK5CYII=";
+    let mask_data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQAAAAB0CZXLAAAAOUlEQVR42u3KoQ0AAAjAMOD/n8FjkJjOLWnGqtdXHAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPyCAfLgAv/vK8bYAAAAAElFTkSuQmCC";
+    let base = ref_item(Kind::Image, "base", source);
+    let mask = ref_item(Kind::Image, "mask", mask_data);
+    let extra = ref_item(Kind::Image, "reference", source);
+    let conn = cjson!({});
+    let edit = |params, refs: &[Reference]| {
+        call(row, "image-to-image", Some("edit region"), params, refs, &conn)
+    };
+
+    let pair = [base.clone(), mask.clone()];
+    let op = edit(json!({}), &pair).unwrap();
+    assert_eq!(op.path, "v2/image/generate/ideogram-4-5");
+    assert!(op.multipart);
+    assert_eq!(op.identity()["parts"], json!(["images", "mask"]));
+    assert_eq!(op.files[0].1, source);
+    assert_eq!(op.files[1].1, mask_data);
+    assert!(op.data().get("size").is_none());
+
+    let mut masked = pair.to_vec();
+    masked.extend([extra.clone(), extra.clone(), extra.clone()]);
+    assert_eq!(
+        edit(json!({}), &masked).unwrap().identity()["parts"],
+        json!(["images", "mask", "images", "images", "images"])
+    );
+    masked.push(extra.clone());
+    assert!(edit(json!({}), &masked).is_err());
+
+    let mut unmasked = vec![base.clone()];
+    unmasked.extend([extra.clone(), extra.clone(), extra.clone(), extra.clone()]);
+    assert!(edit(json!({}), &unmasked).is_ok());
+    unmasked.push(extra);
+    assert!(edit(json!({}), &unmasked).is_err());
+
+    for size in ["1024x1024", "source", "auto"] {
+        assert!(edit(json!({"size":size}), &pair).is_err());
+    }
+    assert!(edit(json!({}), &[mask.clone(), base.clone()]).is_err());
+    assert!(edit(json!({}), &[base, mask.clone(), mask]).is_err());
+    let text = call(row, "text-to-image", Some("a geometric shape"), json!({}), &[], &conn)
+        .unwrap();
+    assert_eq!(text.path, "v2/image/generate/ideogram-4-5");
+    assert!(text.files.is_empty());
+}
+
+#[test]
 fn image_engines_cover_every_edit_mask_and_provider_clause() {
     let png = png_data();
     let img = ref_item(Kind::Image, "image", &png);
