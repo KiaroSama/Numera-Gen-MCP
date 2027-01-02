@@ -154,7 +154,7 @@ pub fn engine_supports_mode(engine: &str, mode: &str) -> bool {
             "text-to-video" | "image-to-video" | "video-to-video" | "audio-to-video"
         ),
         "fal-queue" | "fal-schema" => true,
-        "kling-draft" | "grok-edit" => mode == "video-to-video",
+        "kling-draft" | "grok-edit" | "deep-ltx-upscale" => mode == "video-to-video",
         "pixai-video" => mode == "image-to-video",
         "deep-video" => matches!(mode, "text-to-video" | "image-to-video"),
         "gemini-music" => is_aud || mode == "image-to-audio",
