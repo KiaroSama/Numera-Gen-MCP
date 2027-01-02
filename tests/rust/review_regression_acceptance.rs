@@ -151,6 +151,90 @@ fn exact_source_nine_router_rejects_nonforwarded_quality() {
     nonforwarded("9router", "antigravity/model", "quality", "high");
 }
 
+#[tokio::test]
+async fn nine_router_codex_batch_limit_precedes_submission_even_with_overrides() {
+    let workspace = Workspace::new();
+    let encoded = STANDARD.encode(original());
+    wire::serve(
+        |request| {
+            assert_eq!(request.method, "POST");
+            assert_eq!(request.path, "/v1/images/generations");
+            let body =
+                Value::parse_with_limit(std::str::from_utf8(&request.body).unwrap(), 1048576)
+                    .unwrap();
+            assert_eq!(body["model"], "cx/model");
+            assert_eq!(body["n"], 1);
+            assert!(body.get("count").is_none());
+            wire::json_reply(json!({"data":[{"b64_json":encoded}]}))
+        },
+        |origin, requests| async move {
+            let config = Arc::new(config(
+                &workspace.0,
+                "openai-images",
+                json!({
+                    "gateway":"9router","baseUrl":format!("{origin}/v1"),
+                    "modelOverrides":{
+                        "codex/model":{"maxCount":2},
+                        "cx/model":{"maxCount":2},
+                        "other/model":{"maxCount":2}
+                    }
+                }),
+            ));
+            let logger = Arc::new(Logger::new(&workspace.0.join("logs"), "ERROR"));
+            let store = Store::open(&workspace.0.join("state")).unwrap();
+            let g = generation(config, store, &workspace.0, logger);
+            let (_, c) = g.config.select(None).unwrap();
+            let signal = CancellationToken::new();
+            for model in ["codex/model", "cx/model"] {
+                assert_eq!(
+                    capabilities::capabilities(&c, &model.into())["max_count"],
+                    1
+                );
+                for raw in [
+                    json!({"prompt":"draw","model":model,"count":2}),
+                    json!({"prompt":"draw","model":model,"count":1,"provider_options":{"n":2}}),
+                    json!({"prompt":"draw","model":model,"count":1,"provider_options":{"count":2}}),
+                ] {
+                    let error = g.run(raw, "generate", &signal).await.err().unwrap();
+                    assert_eq!(error.code, "unsupported_parameter");
+                    assert!(requests.lock().unwrap().is_empty());
+                }
+            }
+            let neighbor = "other/model".into();
+            let batch = request::parse(json!({"prompt":"draw","count":2})).unwrap();
+            assert_eq!(capabilities::capabilities(&c, &neighbor)["max_count"], 2);
+            capabilities::effective_request(&c, &batch, &neighbor).unwrap();
+            let mut direct = c.clone();
+            direct.as_object_mut().unwrap().remove("gateway");
+            assert_eq!(
+                capabilities::capabilities(&direct, &"cx/model".into())["max_count"],
+                2
+            );
+            capabilities::effective_request(&direct, &batch, &"cx/model".into()).unwrap();
+            direct["gateway"] = json!("omniroute");
+            assert_eq!(
+                capabilities::capabilities(&direct, &"cx/model".into())["max_count"],
+                2
+            );
+            assert!(
+                capabilities::effective_request(&direct, &batch, &"cx/model".into()).is_err()
+            );
+
+            let receipt = g
+                .run(
+                    json!({"prompt":"draw","model":"cx/model","count":1}),
+                    "generate",
+                    &signal,
+                )
+                .await
+                .unwrap();
+            assert_eq!(receipt.status(), "completed");
+            assert_eq!(requests.lock().unwrap().len(), 1);
+        },
+    )
+    .await;
+}
+
 fn missing_async_id(adapter: &str) {
     let workspace = Workspace::new();
     let config = config(&workspace.0, adapter, json!({}));
