@@ -215,6 +215,13 @@ pub(super) fn prepare(input: &Input<'_>) -> Result<Operation> {
                 config["imageConfig"] = image;
             }
             let path = if input.model.provider == "vertex" {
+                if id == "gemini-nano-banana-3"
+                    && input.connection["location"].as_str() != Some("global")
+                {
+                    return Err(invalid(
+                        "Nano Banana 3 on Vertex requires location global. Use the standard global Cloud endpoint with an OAuth access token (not an Express mode API key).",
+                    ));
+                }
                 format!("{}:generateContent", vertex(input)?)
             } else {
                 format!("models/{id}:generateContent")
