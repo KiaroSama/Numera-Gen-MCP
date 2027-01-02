@@ -11055,7 +11055,7 @@
       ],
       "engine": "runway-3d",
       "disposition": "api",
-      "note": "Runway documented 3D or realtime avatar selector.",
+      "note": "Runway Trellis 2 image-to-mesh: one existing HTTPS image, one output, no prompt; provider defaults only.",
       "docs": "https://docs.dev.runwayml.com/"
     },
     {
