@@ -46,7 +46,7 @@ fn adobe_path<'a>(handle: &'a Value, id: &str) -> Result<&'a str> {
     Ok(path)
 }
 
-fn bfl_base(origin: &str) -> Result<String> {
+pub(super) fn bfl_base(origin: &str) -> Result<String> {
     let url = url::Url::parse(origin).map_err(|_| unexpected())?;
     let allowed = url.host_str().is_some_and(|s| {
         s == "api.bfl.ai"

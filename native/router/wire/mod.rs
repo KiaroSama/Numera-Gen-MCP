@@ -15,6 +15,8 @@ mod tests_catalog_matrix;
 #[cfg(test)]
 mod tests_image;
 #[cfg(test)]
+mod tests_image_bfl_erase;
+#[cfg(test)]
 mod tests_media_more;
 #[cfg(test)]
 mod tests_prepare;
@@ -103,6 +105,9 @@ pub struct Input<'a> {
 }
 
 fn allowed(model: &Model) -> &'static str {
+    if bfl_erase(model) {
+        return "dilate_pixels output_format";
+    }
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
             "size quality n background output_format output_compression moderation input_fidelity user"
@@ -211,6 +216,10 @@ fn allowed(model: &Model) -> &'static str {
     }
 }
 
+pub(super) fn bfl_erase(model: &Model) -> bool {
+    model.provider == "bfl" && model.engine == "bfl-image" && model.id == "flux-erase"
+}
+
 /// Shared prompt requirement rule across Studio HTML, JS, CLI, MCP, and wire preflight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptRule {
@@ -233,7 +242,7 @@ pub fn prompt_rule(model: Option<&Model>) -> PromptRule {
             PromptRule::Forbidden
         };
     }
-    if m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
+    if bfl_erase(m) || m.engine == "venice-upscale" || contracts_ext::prompt_forbidden(m) {
         return PromptRule::Forbidden;
     }
     if matches!(m.engine.as_str(), "kling-draft")
@@ -375,6 +384,7 @@ fn valid_field(key: &str, value: &Value) -> bool {
         "negative_prompt" | "negativePrompts" | "instructions" | "enhancePrompt" | "lyrics"
         | "lyrics_prompt" => string(32768),
         "defry" => int(0, 5),
+        "dilate_pixels" => int(0, 25),
         "output_format" | "format" | "response_format" => matches!(
             value.as_str(),
             Some(
