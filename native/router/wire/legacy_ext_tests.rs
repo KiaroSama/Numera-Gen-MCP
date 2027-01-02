@@ -239,6 +239,78 @@ fn legacy_ext_encodes_all_official_contracts() {
 }
 
 #[test]
+fn topaz_standard_v2_validates_documented_controls_before_multipart() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let standard = catalog.model("topaz", "Standard V2").unwrap();
+    let fidelity = catalog.model("topaz", "High Fidelity V2").unwrap();
+    use crate::router::wire::tests_prepare::{input_ref, png_data, prep, ref_item, req};
+    let conn = ConfigValue::from_serde(&json!({})).unwrap();
+    let refs = [ref_item(Kind::Image, "image", &png_data())];
+    let prepare_model = |model: &Model, params: &Value| {
+        let request = req(
+            "image-to-image",
+            Some("upscale"),
+            params.clone(),
+            vec![input_ref(Kind::Image, "image", "https://example.com/image.png")],
+        );
+        prep(model, &request, &refs, &conn)
+    };
+    let absent = prepare_model(standard, &json!({})).unwrap();
+    assert_eq!(absent.path, "enhance/async");
+    assert!(absent.multipart);
+    assert_eq!(absent.data, json!({"model": "Standard V2"}));
+    let check = |key: &str, value: Value, valid: bool| {
+        let mut params = json!({});
+        params[key] = value.clone();
+        let result = prepare_model(standard, &params);
+        if valid {
+            let op = result.unwrap();
+            assert_eq!(op.data[key], value);
+            assert_eq!(op.path, "enhance/async");
+            assert!(op.multipart);
+            assert_eq!(op.files.len(), 1);
+        } else {
+            let error = result.err().expect("invalid control must be rejected");
+            assert_eq!(error.code, "invalid_input");
+        }
+        // Scope regression: do not change other Topaz model contracts here.
+        let op = prepare_model(fidelity, &params).unwrap();
+        assert_eq!(op.data[key], value);
+    };
+    for key in [
+        "sharpen",
+        "denoise",
+        "fix_compression",
+        "face_enhancement_strength",
+    ] {
+        for value in [json!(0), json!(0.5), json!(1)] {
+            check(key, value, true);
+        }
+        for value in [
+            json!(-0.1),
+            json!(1.1),
+            json!("0.5"),
+            Value::Null,
+            json!(true),
+        ] {
+            check(key, value, false);
+        }
+    }
+    for value in [json!(true), json!(false)] {
+        check("face_enhancement", value, true);
+    }
+    for value in [json!("false"), Value::Null, json!(0)] {
+        check("face_enhancement", value, false);
+    }
+    for value in ["All", "Foreground", "Background"] {
+        check("subject_detection", json!(value), true);
+    }
+    for value in [json!("all"), Value::Null, json!(1)] {
+        check("subject_detection", value, false);
+    }
+}
+
+#[test]
 fn legacy_ext_rejects_missing_vertex_project_and_unknown_engines() {
     let empty = ConfigValue::from_serde(&json!({})).unwrap();
     let vertex = model(
