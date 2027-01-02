@@ -173,9 +173,16 @@ pub fn capabilities(connection: &Value, model: &JsString) -> Value {
                 connection["edit"]["maxReferences"].as_u64().unwrap_or(1)
             }
         });
+    let max_count = if gateway == Some("9router") && codex(model) {
+        // The inspected Codex gateway submits one image, even with a configured override.
+        limitations.push("9Router Codex returns a single image per request; batch count is unsupported.");
+        1
+    } else {
+        overrides.and_then(|v| v["maxCount"].as_u64()).unwrap_or(1)
+    };
     let mut cap = json!({"model":{"text_to_image":"unknown","image_to_image":"unknown"}, "gateway_forwarding":forwarding,
         "account_availability":"unknown", "max_references":max_refs,
-        "max_count":overrides.and_then(|v| v["maxCount"].as_u64()).unwrap_or(1),
+        "max_count":max_count,
         "parameters":overrides.and_then(|v| v.get("supportedParameters")).cloned().unwrap_or(Value::Null),
         "evidence":[{"kind":if overrides.is_some(){"configured"}else{"documented"}, "gateway_version":connection.get("gatewayVersion"),
             "source":match gateway {Some("9router")=>Some("https://github.com/decolua/9router"),Some("omniroute")=>Some("https://github.com/diegosouzapw/OmniRoute"),_=>None}}],
@@ -347,6 +354,12 @@ pub fn effective_request(connection: &Value, request: &Value, model: &JsString) 
         return Err(NumeraError::new(
             "unsupported_parameter",
             "This native adapter has no documented batch field; count must be 1.",
+        ));
+    }
+    if connection["gateway"] == "9router" && codex(model) && count > 1 {
+        return Err(NumeraError::new(
+            "unsupported_parameter",
+            "9Router Codex returns one image per request; count must be 1.",
         ));
     }
     if count > cap["max_count"].as_u64().unwrap_or(1) {
