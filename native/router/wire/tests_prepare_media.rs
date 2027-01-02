@@ -683,3 +683,82 @@ fn media_error_and_edge_branches() {
         .is_err()
     );
 }
+
+#[test]
+fn elevenlabs_v4_models_reject_unsupported_style_and_speed() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = cjson!({});
+    for id in ["eleven_v4", "eleven_v4_turbo"] {
+        let m = catalog.model("elevenlabs", id).unwrap();
+        let controls = super::controls(m);
+        for key in ["style", "speed"] {
+            assert!(!controls.iter().any(|control| control == key));
+        }
+        for key in [
+            "voice_id",
+            "language_code",
+            "output_format",
+            "stability",
+            "similarity_boost",
+            "use_speaker_boost",
+        ] {
+            assert!(controls.iter().any(|control| control == key));
+        }
+        for params in [
+            json!({"voice_id":"v1","style":0.2}),
+            json!({"voice_id":"v1","speed":1.1}),
+        ] {
+            let request = req("text-to-audio", Some("Hello"), params, vec![]);
+            let Err(error) = prep(m, &request, &[], &conn) else {
+                panic!("unsupported voice setting accepted by {id}");
+            };
+            assert_eq!(error.code, "invalid_input");
+        }
+        let request = req(
+            "text-to-audio",
+            Some("Hello"),
+            json!({"voice_id":"v1","stability":0.4,"similarity_boost":0.8,"use_speaker_boost":false,"language_code":"en","output_format":"wav"}),
+            vec![],
+        );
+        let operation = prep(m, &request, &[], &conn).unwrap();
+        assert_eq!(operation.path, "text-to-speech/v1");
+        assert_eq!(operation.query, json!({"output_format":"wav_44100"}));
+        assert_eq!(
+            operation.data,
+            json!({"model_id":id,"text":"Hello","language_code":"en","voice_settings":{"stability":0.4,"similarity_boost":0.8,"use_speaker_boost":false}})
+        );
+
+        let request = req(
+            "text-to-audio",
+            Some("Hello"),
+            json!({"voice_id":"v1"}),
+            vec![],
+        );
+        let operation = prep(m, &request, &[], &conn).unwrap();
+        assert_eq!(operation.data, json!({"model_id":id,"text":"Hello"}));
+        assert_eq!(operation.query, json!({"output_format":"mp3_44100_128"}));
+    }
+}
+
+#[test]
+fn elevenlabs_v4_control_restrictions_leave_legacy_speech_unchanged() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let conn = cjson!({});
+    for id in ["eleven_flash_v2_5", "eleven_multilingual_v2"] {
+        let m = catalog.model("elevenlabs", id).unwrap();
+        let controls = super::controls(m);
+        assert!(controls.iter().any(|key| key == "speed"));
+        assert!(controls.iter().any(|key| key == "style"));
+        let request = req(
+            "text-to-audio",
+            Some("Hello"),
+            json!({"voice_id":"v1","speed":1.1,"style":0.2}),
+            vec![],
+        );
+        let op = prep(m, &request, &[], &conn).unwrap();
+        assert_eq!(
+            op.data,
+            json!({"model_id":id,"text":"Hello","voice_settings":{"speed":1.1,"style":0.2}})
+        );
+    }
+}

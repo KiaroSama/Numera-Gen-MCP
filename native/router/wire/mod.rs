@@ -191,6 +191,12 @@ fn allowed(model: &Model) -> &'static str {
         "venice-speech" | "surplus-speech" => "voice response_format speed",
         "grok-speech" => "voice_id language",
         "deep-speech" => "voice speed",
+        "eleven"
+            if model.provider == "elevenlabs"
+                && matches!(model.id.as_str(), "eleven_v4" | "eleven_v4_turbo") =>
+        {
+            "voice_id output_format language_code stability similarity_boost use_speaker_boost"
+        }
         "eleven" => {
             "voice_id output_format language_code stability similarity_boost style use_speaker_boost speed"
         }
