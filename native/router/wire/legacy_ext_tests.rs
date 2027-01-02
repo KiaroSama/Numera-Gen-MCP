@@ -540,3 +540,50 @@ fn legacy_ext_covers_image_video_and_audio_reference_branches() {
     assert!(parse_sync("eleven-voice-design", Kind::Audio, &json!({"previews": []})).is_err());
     assert!(parse_sync("openrouter-audio", Kind::Audio, &json!({"choices": []})).is_err());
 }
+
+#[test]
+fn pollinations_registered_routes_preserve_identity_and_unknown_usd_price() {
+    let catalog = crate::router::catalog::get().unwrap();
+    let provider = catalog.provider("pollinations").unwrap();
+    assert_eq!(provider.base.as_deref(), Some("https://gen.pollinations.ai"));
+    assert_eq!(provider.credential.as_deref(), Some("bearer"));
+
+    let request = req("text-to-image", "sun");
+    let parameters = json!({});
+    let connection = ConfigValue::from_serde(&json!({})).unwrap();
+    for id in ["flux", "tongyi-mai/z-image-turbo"] {
+        let row = catalog.model("pollinations", id).unwrap();
+        assert_eq!(row.availability(), "api");
+        assert!(row.limits.get("unit_usd").is_none());
+        let op = Input {
+            model: row,
+            request: &request,
+            refs: &[],
+            parameters: &parameters,
+            connection: &connection,
+        }
+        .prepare()
+        .unwrap();
+        assert_eq!(op.path, "v1/images/generations");
+        assert_eq!(
+            op.data(),
+            &json!({"model": id, "prompt": "sun", "response_format": "b64_json"})
+        );
+    }
+
+    let legacy = catalog.model("pollinations", "turbo").unwrap();
+    assert_eq!(legacy.availability(), "needs_contract");
+    assert!(legacy.limits.get("unit_usd").is_none());
+    assert!(legacy.require("text-to-image").is_err());
+    assert!(
+        Input {
+            model: legacy,
+            request: &request,
+            refs: &[],
+            parameters: &parameters,
+            connection: &connection,
+        }
+        .prepare()
+        .is_err()
+    );
+}

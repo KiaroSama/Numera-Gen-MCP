@@ -2,10 +2,10 @@
   "schema_version": 1,
   "version": "3.1.0",
   "provider_count": 45,
-  "route_count": 1669,
+  "route_count": 1670,
   "summary": {
     "api": 1606,
-    "needs_contract": 22,
+    "needs_contract": 23,
     "offline": 29,
     "website": 1,
     "local_workflow": 2,
@@ -284,9 +284,9 @@
       "local_workflow": 0
     },
     "pollinations": {
-      "total": 2,
+      "total": 3,
       "api": 2,
-      "needs_contract": 0,
+      "needs_contract": 1,
       "offline": 0,
       "cookie": 0,
       "gflow": 0,
@@ -9276,7 +9276,18 @@
       ],
       "engine": "pollinations-image",
       "disposition": "api",
-      "note": "Official gen.pollinations.ai POST /v1/images/generations contract (Bearer sk_... key required).",
+      "note": "Official gen.pollinations.ai POST /v1/images/generations contract; flux is an alias of black-forest-labs/flux.1-schnell. Pollen pricing is not a verified USD unit price.",
+      "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md"
+    },
+    {
+      "provider": "pollinations",
+      "id": "tongyi-mai/z-image-turbo",
+      "modes": [
+        "text-to-image"
+      ],
+      "engine": "pollinations-image",
+      "disposition": "api",
+      "note": "Official gen.pollinations.ai POST /v1/images/generations contract (Bearer sk_... key required); canonical provider ID. Pollen pricing is not a verified USD unit price.",
       "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md"
     },
     {
@@ -9285,9 +9296,9 @@
       "modes": [
         "text-to-image"
       ],
-      "engine": "pollinations-image",
-      "disposition": "api",
-      "note": "Official gen.pollinations.ai POST /v1/images/generations contract (Bearer sk_... key required).",
+      "engine": "catalog",
+      "disposition": "needs_contract",
+      "note": "Legacy bare turbo model ID is absent from the current provider registry. Select tongyi-mai/z-image-turbo explicitly; no automatic model substitution.",
       "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md"
     },
     {
