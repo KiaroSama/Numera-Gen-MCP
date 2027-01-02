@@ -373,15 +373,41 @@ pub fn check_dimensions(row: &Model, params: &Value) -> Result<()> {
         if params.get("size").is_some() || params.get("aspect_ratio").is_some() {
             return Err(invalid("Choose either dimensions or a preset size."));
         }
-        dimensions(
-            row,
-            params["width"]
-                .as_u64()
-                .ok_or_else(|| invalid("Supply a numeric width."))?,
-            params["height"]
-                .as_u64()
-                .ok_or_else(|| invalid("Supply a numeric height."))?,
-        )?;
+        let width = params.get("width");
+        let height = params.get("height");
+        // HF Inference defaults each missing axis independently. Do not guess
+        // the other dimension when a model has a cross-axis constraint.
+        if row.provider == "huggingface"
+            && row.engine == "hf-image"
+            && (width.is_none() || height.is_none())
+            && ["max_ratio", "min_pixels", "max_pixels"]
+                .iter()
+                .all(|key| limits[*key].is_null())
+        {
+            let axis = width
+                .or(height)
+                .and_then(Value::as_u64)
+                .filter(|n| (1..=32768).contains(n))
+                .ok_or_else(|| invalid("Use a positive bounded dimension."))?;
+            if !axis.is_multiple_of(limits["step"].as_u64().unwrap_or(1))
+                || limits["min_side"].as_u64().is_some_and(|v| axis < v)
+                || limits["max_side"].as_u64().is_some_and(|v| axis > v)
+            {
+                return Err(invalid(
+                    "Dimension exceeds the selected route's step or side limits.",
+                ));
+            }
+        } else {
+            dimensions(
+                row,
+                params["width"]
+                    .as_u64()
+                    .ok_or_else(|| invalid("Supply a numeric width."))?,
+                params["height"]
+                    .as_u64()
+                    .ok_or_else(|| invalid("Supply a numeric height."))?,
+            )?;
+        }
     }
     Ok(())
 }
