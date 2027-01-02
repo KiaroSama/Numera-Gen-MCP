@@ -10415,12 +10415,11 @@
       "provider": "runway",
       "id": "gen4_turbo",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "runway-video",
       "disposition": "api",
-      "note": "Runway documented video selector. Check /guides/models for contract.",
+      "note": "Runway Gen4 Turbo supports image-to-video only; provide a starting image.",
       "docs": "https://docs.dev.runwayml.com/"
     },
     {

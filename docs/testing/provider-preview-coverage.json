@@ -29169,7 +29169,6 @@
       "provider": "runway",
       "model": "gen4_turbo",
       "modes": [
-        "text-to-video",
         "image-to-video"
       ],
       "engine": "runway-video",
@@ -29184,13 +29183,6 @@
       "implementation_paths": [],
       "conditions": [],
       "contracts": [
-        {
-          "mode": "text-to-video",
-          "transport": "https+polling",
-          "endpoint": null,
-          "support_status": "unknown",
-          "evidence_scope": "unverified"
-        },
         {
           "mode": "image-to-video",
           "transport": "https+polling",
@@ -51975,5 +51967,5 @@
   ],
   "audited_at": "2026-12-30",
   "evidence_policy": "Availability is conditional on exact endpoint, transport and runtime gates. Offline contract fixtures do not prove account access, model availability or paid live behavior. Unknown never means supported.",
-  "mode_contract_count": 2123
+  "mode_contract_count": 2122
 }

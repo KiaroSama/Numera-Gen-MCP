@@ -43,6 +43,33 @@ fn dummy_req(model: &str, mode: &str, prompt: Option<&str>, urls: &[&str]) -> Re
 }
 
 #[test]
+fn runway_gen4_turbo_requires_image_to_video() {
+    let cat = catalog::get().unwrap();
+    let model = cat.model("runway", "gen4_turbo").unwrap();
+    let conn = crate::compat::value::json!({});
+    let params = json!({"ratio":"1280:720","duration":5});
+    let text = dummy_req("gen4_turbo", "text-to-video", Some("Slow pan"), &[]);
+    let input = make_input(model, &text, &[], &params, &conn);
+    assert_eq!(input.prepare().err().unwrap().code, "invalid_input");
+    assert_eq!(model.modes.len(), 1);
+    assert_eq!(model.modes[0], "image-to-video");
+
+    let url = "https://example.invalid/start.png";
+    let image = dummy_req("gen4_turbo", "image-to-video", Some("Slow pan"), &[url]);
+    let refs = [Reference {
+        kind: Kind::Image,
+        role: "image".into(),
+        url: url.into(),
+    }];
+    let op = make_input(model, &image, &refs, &params, &conn)
+        .prepare()
+        .unwrap();
+    assert_eq!(op.path, "image_to_video");
+    assert_eq!(op.data["model"], "gen4_turbo");
+    assert_eq!(op.data["promptImage"], url);
+}
+
+#[test]
 fn tripo_suno_venice_deepinfra_google_and_runway_prepare_and_reject() {
     let conn = crate::compat::value::json!({});
     let cat = catalog::get().unwrap();
