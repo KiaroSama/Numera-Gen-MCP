@@ -160,6 +160,73 @@ fn missing_tools_and_find_program_cover_branches() {
 
 #[cfg(unix)]
 #[test]
+fn media_reconciliation_requires_exact_structured_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("numera-gflow-reconcile-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("gflow");
+    let image = build_media_args("nano-banana-2", "text-to-image", "test", Path::new("x.png"), None)
+        .unwrap();
+    let video = build_media_args("veo-lite", "text-to-video", "test", Path::new("x.mp4"), None)
+        .unwrap();
+    let report = json!({
+        "status": "fail",
+        "error": {
+            "type": "https://gflow-cli.dev/errors/transport-timeout",
+            "class": "TransportTimeoutError",
+            "exit_code": 9,
+            "exit_code_legacy": 9,
+            "retryable": false,
+            "charged": "maybe",
+            "next_action": "reconcile"
+        }
+    });
+    let run = |args: &[String], code: i32, stdout: &str| {
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nprintf '%s\\n' '{stdout}'\nexit {code}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        run_media_with(script.to_str(), args, Duration::from_secs(2)).unwrap_err()
+    };
+    for (args, code) in [(&image, 9), (&video, 44)] {
+        let mut value = report.clone();
+        value["error"]["exit_code"] = json!(code);
+        value["error"]["detail"] = json!("not authenticated; synthetic private diagnostic");
+        let error = run(args, code, &value.to_string());
+        assert_eq!(error.code, "outcome_unknown");
+        assert_eq!(error.stage, "network");
+        assert!(error.next_action.contains("Do not resubmit."));
+        assert!(!error.message.contains("synthetic private diagnostic"));
+    }
+    for (key, value) in [
+        ("retryable", json!(true)),
+        ("next_action", json!("retry")),
+        ("charged", json!("no")),
+        ("class", json!("OtherError")),
+        ("exit_code", json!(44)),
+    ] {
+        let mut invalid = report.clone();
+        invalid["error"][key] = value;
+        assert_eq!(run(&image, 9, &invalid.to_string()).code, "upstream_error");
+    }
+    assert_eq!(run(&image, 9, "{bad json").code, "upstream_error");
+    assert_eq!(
+        run(
+            &["auth".into(), "status".into(), "--json".into()],
+            9,
+            &report.to_string()
+        )
+        .code,
+        "upstream_error"
+    );
+    assert_eq!(run(&image, 1, &report.to_string()).code, "upstream_error");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
 fn unix_fake_gflow_and_uv_cover_runtime_branches() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!("numera-gflow-unix-{}", uuid::Uuid::new_v4()));
