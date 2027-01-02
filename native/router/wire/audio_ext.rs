@@ -200,7 +200,19 @@ pub(super) fn prepare_audio(input: &Input<'_>) -> Result<Operation> {
             if let Some(dur) = obj.get("duration_seconds").or_else(|| obj.get("duration")) {
                 body["duration_seconds"] = dur.clone();
             }
-            Ok(Operation::new("sound-generation", body))
+            let mut operation = Operation::new("sound-generation", body);
+            if super::direct_eleven_sfx_v3(input.model)
+                && let Some(format) = obj.get("output_format")
+            {
+                let wire_format = match format.as_str() {
+                    Some("mp3") => "mp3_44100_128",
+                    // ElevenLabs requires Pro or higher for this WAV format.
+                    Some("wav") => "wav_44100",
+                    _ => return Err(invalid("Choose MP3 or WAV for this sound effects model.")),
+                };
+                operation.query["output_format"] = json!(wire_format);
+            }
+            Ok(operation)
         }
         "eleven-music" => {
             let mut body = json!({ "prompt": prompt });

@@ -102,6 +102,12 @@ pub struct Input<'a> {
     pub connection: &'a ConfigValue,
 }
 
+fn direct_eleven_sfx_v3(model: &Model) -> bool {
+    model.provider == "elevenlabs"
+        && model.id == "eleven_text_to_sound_v3"
+        && model.engine == "eleven-sfx"
+}
+
 fn allowed(model: &Model) -> &'static str {
     match model.engine.as_str() {
         "openai-image" | "relay-image" => {
@@ -187,6 +193,7 @@ fn allowed(model: &Model) -> &'static str {
             "voice response_format sample_rate speed"
         }
         "qwen-speech" => "voice response_format speed",
+        "eleven-sfx" if direct_eleven_sfx_v3(model) => "duration duration_seconds output_format",
         "eleven-sfx" | "eleven-music" => "duration duration_seconds",
         "venice-speech" | "surplus-speech" => "voice response_format speed",
         "grok-speech" => "voice_id language",
@@ -272,6 +279,9 @@ pub fn control_specs(model: &Model) -> Value {
         }),
         "gemini-music" if model.provider == "google" => {
             json!({"output_format":{"type":"string","values":model.limits["formats"]}})
+        }
+        "eleven-sfx" if direct_eleven_sfx_v3(model) => {
+            json!({"output_format":{"type":"string","values":["mp3","wav"]}})
         }
         "novel-tool" if model.id == "augment-image" => {
             json!({"req_type":{"type":"string","values":["lineart","sketch","declutter","colorize","emotion","bg-removal"]}})
